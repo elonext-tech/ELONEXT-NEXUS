@@ -250,7 +250,7 @@ As ferramentas rodaram fora do repositório, sem virar dependência. O servidor 
 
 ## Pendências que dependem do proprietário
 
-1. Entrar uma vez com Google em `/entrar`. O App Check da Web já funciona; falta o login de uma pessoa.
+1. Registrar os aplicativos Android no Firebase, com Play Integrity.
 2. Decidir quando exigir o App Check e quando abrir o cadastro público. Os dois continuam desligados.
 3. Conferir colaboradores do GitHub e o alcance do token da Cloudflare.
 4. Decidir sobre Cloudflare Access e cifra de ponta a ponta.
