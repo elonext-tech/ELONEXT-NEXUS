@@ -14,7 +14,7 @@ export function findSecrets(file: string, text: string): string[] {
 }
 if (process.argv[1] === import.meta.filename) {
   const arg = process.argv[2], git = (...a: string[]) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28 }), staged = arg === '--staged';
-  const files = staged ? git('diff', '--cached', '--name-only', '--diff-filter=ACMR').split('\n') : arg ? readdirSync(arg, { recursive: true, withFileTypes: true }).filter((x) => x.isFile()).map((x) => join(x.parentPath, x.name)) : git('ls-files').split('\n');
-  const bad = files.filter(Boolean).flatMap((f) => { try { return findSecrets(f, staged ? git('show', ':' + f) : readFileSync(f, 'utf8')); } catch { return findSecrets(f, ''); } });
+  const files = staged ? git('diff', '--cached', '--name-only', '-z', '--diff-filter=ACMR').split('\0') : arg ? readdirSync(arg, { recursive: true, withFileTypes: true }).filter((x) => x.isFile()).map((x) => join(x.parentPath, x.name)) : git('ls-files', '-z').split('\0');
+  const bad = files.filter(Boolean).flatMap((f) => { try { return findSecrets(f, staged ? git('show', ':' + f) : readFileSync(f, 'utf8')); } catch (x) { if ((x as NodeJS.ErrnoException).code !== 'ENOENT' && (x as NodeJS.ErrnoException).code !== 'EISDIR') throw x; return findSecrets(f, ''); } });
   if (bad.length) { console.error('Credencial encontrada; nada foi enviado:\n' + bad.join('\n')); process.exitCode = 1; } else console.log(`${files.filter(Boolean).length} arquivos sem credencial`);
 }

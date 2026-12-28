@@ -1,8 +1,10 @@
 /** Critérios do ELONEXT SECURITY SHIELD que a central precisa cumprir sozinha. Tudo aqui roda contra o simulador local. */
 import { afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { findSecrets } from '../../../scripts/secrets.ts';
 import { Nexus, ORIGIN, SECRETS, chat, empty, totp } from './harness.ts';
 let n: Nexus; const start = async (vars: Record<string, string> = {}) => { n = await Nexus.start(vars); n.net = () => empty; return n; }; afterEach(() => n?.stop());
@@ -32,6 +34,11 @@ describe('arquivos', () => {
     for (const [data, mime] of [[btoa('<svg onload=alert(1)>'), 'image/png'], [btoa('MZ executavel'), 'image/jpeg'], [png, 'image/svg+xml'], [png, 'image/jpeg'], ['não é base64!', 'image/png']] as const) expect((await send(data, mime)).status, mime).toBe(415);
     expect((await send(png)).status).toBe(200);
   });
+  test('base64 quebrado em linhas, como o do Android, continua aceito', async () => { await start(); const { token } = await n.device(); expect((await n.ask(token, 'o que tem nesta imagem?', { attachments: [{ type: 'image', mime: 'image/png', data: png.slice(0, 8) + '\n' + png.slice(8) + '\n' }] })).status).toBe(200); });
+  test('dado pessoal bem no corte do anexo não escapa pela metade', async () => {
+    await start({ GROQ_API_KEY: 'x' }); n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Resumo.') : empty); const { token } = await n.device(), many = 'cliente@exemplo-de-empresa.com.br '.repeat(40);
+    for (const at of [24_000, 24_100, 25_000]) { n.bodies = []; const data = many + 'a '.repeat(20_000).slice(0, at - many.length - 8) + '4111 1111 1111 1111 fim ' + 'b '.repeat(3000); expect((await n.ask(token, 'resume este arquivo ' + at, { attachments: [{ type: 'text', data }] })).status).toBe(200); const sent = JSON.stringify(n.bodies); expect(sent).toContain('a a a'); expect(sent, String(at)).not.toMatch(/4111/); }
+  });
   test('texto com conteúdo binário é recusado', async () => { await start(); const { token } = await n.device(); expect((await n.ask(token, 'resume', { attachments: [{ type: 'text', name: 'x.txt', data: 'PK\u0003\u0004\u0000\u0000' }] })).status).toBe(415); });
   test('dado pessoal no nome do arquivo não vai ao provedor', async () => {
     await start({ GROQ_API_KEY: 'x' }); n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Resumo.') : empty); const { token } = await n.device();
@@ -55,6 +62,11 @@ describe('Firebase', () => {
   });
 });
 
+test('Google fora do ar não vira login inválido nem fica guardado', async () => {
+  await start({ FIREBASE_PROJECT_ID: 'p1' }); let down = true; n.net = () => (down ? { status: 503, json: { error: 'x' } } : jwks); const { token } = await n.device(), id_token = jwt({ iss: 'https://securetoken.google.com/p1', aud: 'p1', sub: 'uid-8', iat: now - 5, exp: now + 3000, auth_time: now - 5 }), link = () => n.call('POST', '/v1/account/firebase', { id_token }, { token });
+  expect((await link()).status).toBe(503); down = false; expect((await link()).status).toBe(200);
+});
+
 describe('App Check', () => {
   const good = { iss: 'https://firebaseappcheck.googleapis.com/123', aud: ['projects/123', 'projects/p1'], sub: '1:123:android:abc', iat: now - 5, exp: now + 3000 };
   const ask = (token: string, check?: string) => n.ask(token, 'oi', {}, check ? { 'x-firebase-appcheck': check } : {});
@@ -66,6 +78,13 @@ describe('App Check', () => {
     for (const bad of [undefined, jwt({ ...good, iss: 'https://firebaseappcheck.googleapis.com/9' }), jwt({ ...good, exp: now - 1 }), jwt(good, 'k1', generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)]) expect((await ask(token, bad)).status).toBe(403);
     expect((await ask(token, jwt(good))).status).toBe(200);
   });
+});
+
+test('App Check: Google fora do ar não derruba ninguém enquanto só mede, e cadastro barrado não grava', async () => {
+  await start({ FIREBASE_PROJECT_NUMBER: '123' }); n.net = () => ({ status: 503 }); const check = jwt({ iss: 'https://firebaseappcheck.googleapis.com/123', aud: ['projects/123'], exp: now + 3000 }), { token } = await n.device();
+  expect((await n.ask(token, 'oi', {}, { 'x-firebase-appcheck': check })).status).toBe(200);
+  for (let i = 0; i < 15; i++) await n.call('POST', '/v1/devices/register', { platform: 'web', invite: 'x' }, { headers: { 'cf-connecting-ip': '9.9.9.9' } });
+  expect((await n.sql("SELECT value FROM metrics WHERE name='appcheck.web.missing'"))[0]?.value).toBe(10);
 });
 
 describe('painel', () => {
@@ -115,11 +134,17 @@ describe('sessão e retenção', () => {
 });
 
 describe('repositório', () => {
-  const root = new URL('../../../', import.meta.url).pathname; let files: string[]; beforeAll(() => { files = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean); });
+  const root = new URL('../../../', import.meta.url).pathname; let files: string[]; beforeAll(() => { files = execFileSync('git', ['ls-files', '-coz', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean); });
   test('o detector acha credenciais e ignora exemplos', () => {
     const j = (...x: string[]) => x.join('');   // montadas aos pedaços para este arquivo não ser o achado
     for (const s of [j('gsk', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7'), j('ghp', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7xY9zA1bC3dE5'), j('AI', 'za', 'SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'), j('sb_', 'secret_', 'aB3dE5gH7jK9mN1pQ3sT5v'), j('-----BEGIN ', 'PRIVATE KEY-----')]) expect(findSecrets('x.ts', s), s.slice(0, 6)).toHaveLength(1);
     expect(findSecrets('x.ts', "GROQ_API_KEY: 'a', token: process.env.TOKEN")).toEqual([]); expect(findSecrets('app/keystore.properties', '')).toHaveLength(1); expect(findSecrets('x.jks', '')).toHaveLength(1); expect(findSecrets('.env.example', 'A=')).toEqual([]);
+  });
+  test('arquivo com acento no nome também é lido', () => {
+    const d = mkdtempSync(join(tmpdir(), 'nx-')); try {
+      const git = (...a: string[]) => execFileSync('git', ['-C', d, ...a], { stdio: 'pipe' }); git('init', '-q'); writeFileSync(join(d, 'configuração.ts'), 'const k = "gsk_' + 'a1B2'.repeat(8) + '"'); git('add', '-A');
+      for (const args of [[], ['--staged']]) { const r = spawnSync(process.execPath, [root + 'scripts/secrets.ts', ...args], { cwd: d, encoding: 'utf8' }); expect(r.status, r.stdout).toBe(1); expect(r.stderr).toContain('configuração.ts:1: Groq'); }
+    } finally { rmSync(d, { recursive: true, force: true }); }
   });
   test('nenhum arquivo do repositório tem credencial', () => { const bad = files.filter((f) => !/\.(?:png|ico|icns|jar|lock)$/.test(f)).flatMap((f) => { try { return findSecrets(f, readFileSync(root + f, 'utf8')); } catch { return []; } }); expect(bad).toEqual([]); expect(files.length).toBeGreaterThan(100); });
   test('regras do Firebase negam tudo nos três bancos que o NEXUS não usa', () => {

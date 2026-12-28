@@ -15,13 +15,19 @@ export function totp(secret: string, at = Date.now()): string {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
 }
 export class Admin {
-  base: string; cookie = '';
+  base: string; cookie = ''; secret = '';
   constructor(base: string) { this.base = new URL(base).origin; }
   async call(method: string, path: string, body?: unknown): Promise<Response> {
     const r = await fetch(this.base + path, { method, headers: { origin: this.base, 'content-type': 'application/json', cookie: this.cookie }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    if (!r.ok) throw new Error(`${path}: ${r.status} ${((await r.json().catch(() => ({}))) as any).title ?? ''}`); return r;
+    if (r.ok) return r; const x = (await r.json().catch(() => ({}))) as any;
+    if (x.code === 'reauth_required' && this.secret) { await this.confirm(); return this.call(method, path, body); }
+    throw new Error(`${path}: ${r.status} ${x.title ?? ''}`);
   }
-  async login(token: string, secret: string): Promise<this> { this.cookie = (await this.call('POST', '/admin/v1/login', { token, totp: totp(secret) })).headers.get('set-cookie')!.split(';')[0]!; return this; }
+  /** Cópias longas passam dos cinco minutos da confirmação. Cada código vale uma vez; se o atual já foi usado, a central aceita o seguinte. */
+  async confirm(): Promise<void> {
+    const code = (at: number) => this.call('POST', '/admin/v1/confirm', { totp: totp(this.secret, at) }); await code(Date.now()).catch(() => code(Date.now() + 30_000));
+  }
+  async login(token: string, secret: string): Promise<this> { this.secret = secret; this.cookie = (await this.call('POST', '/admin/v1/login', { token, totp: totp(secret) })).headers.get('set-cookie')!.split(';')[0]!; return this; }
   async json(method: string, path: string, body?: unknown): Promise<any> { return (await this.call(method, '/admin/v1/' + path, body)).json(); }
   async export(): Promise<string> {
     let all = '', after = '0';

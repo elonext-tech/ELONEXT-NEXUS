@@ -13,3 +13,8 @@ test('perda total: a cópia externa refaz o conhecimento numa central vazia, pel
   expect((await b.sql("SELECT COUNT(*) n FROM knowledge_fts WHERE knowledge_fts MATCH 'acentuacao'"))[0].n).toBe(450);
 });
 test('cópia adulterada é recusada', async () => { await expect(fromSupabase('https://x', 'k', (async () => new Response(JSON.stringify([{ first_after: 0, ndjson: 'x', sha256: 'errado' }]))) as unknown as typeof fetch)).rejects.toThrow(/corrompida/); });
+test('exportação e restauração longas renovam a confirmação sozinhas', async () => {
+  const n = await Nexus.start(); try { await n.sql("INSERT INTO knowledge(hash,title,body,source,license,confidence,status,verified_at,created_at) VALUES(printf('%064x',1),'Item','Corpo','teste','CC0',0.9,'active',1,1)");
+    const admin = await open(n), expire = () => n.sql('UPDATE admin_sessions SET confirmed_until=0'); await expire(); const copy = await admin.export(); expect(verify(copy)).toBe(1);
+    await expire(); await n.sql("DELETE FROM quota WHERE bucket LIKE 'totp%'"); expect(await admin.restore(copy)).toEqual({ restored: 0, skipped: 1 }); } finally { await n.stop(); }
+});

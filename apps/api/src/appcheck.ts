@@ -9,8 +9,8 @@ import { count } from './limits.ts';
  */
 export async function appCheck(e: Env, f: Record<string, string>, r: Request, platform: string): Promise<void> {
   const on = f['appcheck.' + platform] === 'on', number = e.FIREBASE_PROJECT_NUMBER; if (!number && !on) return;
-  const token = r.headers.get('x-firebase-appcheck'), ok = !!(token && number && await verifyJwt(token, 'https://firebaseappcheck.googleapis.com/v1/jwks',
-    (c, h) => h.typ === 'JWT' && c.iss === 'https://firebaseappcheck.googleapis.com/' + number && Array.isArray(c.aud) && c.aud.includes('projects/' + number) && c.exp > now()));
+  const token = r.headers.get('x-firebase-appcheck'), valid = async () => !!(token && number && await verifyJwt(token, 'https://firebaseappcheck.googleapis.com/v1/jwks',
+    (c, h) => h.typ === 'JWT' && c.iss === 'https://firebaseappcheck.googleapis.com/' + number && Array.isArray(c.aud) && c.aud.includes('projects/' + number) && c.exp > now())), ok = await valid().catch((x) => { if (on) throw x; return false; });
   await count(e, [`appcheck.${platform}.${ok ? 'ok' : token ? 'invalid' : 'missing'}`]);
   if (on && !ok) throw new ApiError('forbidden', 'Use o aplicativo oficial.');
 }

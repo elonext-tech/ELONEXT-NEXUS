@@ -71,7 +71,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/homologation': { GET: async (c) => { if ((await flags(c.e))['homologation.public'] !== 'on') await admin(c.e, c.r); return json(await homologation(c.e)); } },
   '/v1/openapi.json': { GET: async () => json(PUBLIC_API) },
   '/v1/devices/register': { POST: async (c) => {
-    const { body } = await readBody<Register>(c.r, 'RegisterRequest', 4 * KB); await appCheck(c.e, await flags(c.e), c.r, body.platform); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
+    const { body } = await readBody<Register>(c.r, 'RegisterRequest', 4 * KB); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
     if (c.r.headers.get('origin') !== c.url.origin) throw new ApiError('forbidden', 'Origem não permitida.');
     return json({ device_id: d.device_id, account_id: d.account_id }, { 'set-cookie': setCookie(COOKIE, d.token, SESSION) });
   } },

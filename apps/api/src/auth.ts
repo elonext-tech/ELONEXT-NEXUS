@@ -1,6 +1,7 @@
 import { db, now, today, type Env } from './env.ts';
 import { randomId, sameSecret, sha256, totpStep } from './crypto.ts';
 import { ApiError, egress } from './http.ts';
+import { appCheck } from './appcheck.ts';
 import { verifyJwt } from './jwt.ts';
 import { audit, burst, flags, incident, limitOf, take } from './limits.ts';
 
@@ -30,6 +31,7 @@ export async function principal(e: Env, r: Request): Promise<Principal> {
 export interface Register { platform: string; app_version?: string; name?: string; invite?: string; link_code?: string; cookie?: boolean }
 export async function register(e: Env, r: Request, b: Register): Promise<{ device_id: string; account_id: string; token: string }> {
   if (!(await take(e, 'register:' + await address(r), 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
+  await appCheck(e, await flags(e), r, b.platform);   // depois do limite por endereço, porque grava medida
   let account = '';
   if (b.link_code) {
     const c = await db.one<{ account_id: string }>(e, 'DELETE FROM link_codes WHERE code_hash=? AND expires_at>? RETURNING account_id', await sha256(b.link_code.toUpperCase().replace(/[^A-Z0-9]/g, '')), now());
@@ -62,6 +64,7 @@ export async function firebaseUid(e: Env, token: string): Promise<string> {
   if (!c) throw no();
   if (e.FIREBASE_WEB_API_KEY) {
     const r = await egress('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(e.FIREBASE_WEB_API_KEY), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: token }) }), u = ((await r.json().catch(() => ({}))) as any).users?.[0];
+    if (r.status >= 500) throw new ApiError('unavailable', 'O serviço de login não respondeu.');
     if (!r.ok || u?.localId !== c.sub || u.disabled || Number(u.validSince ?? 0) > c.auth_time) throw no();
   }
   return c.sub;
