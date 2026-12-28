@@ -83,6 +83,12 @@ describe('provedores e custo zero', () => {
     n = await Nexus.start(); const h = await n.admin(), { token } = await n.device(), vote = (verdict: string) => n.call('POST', '/v1/feedback', { answer_id: 'x1', verdict }, { token });
     await vote('good'); await vote('good'); expect((await view(h)).quality).toMatchObject({ good: 1, bad: 0 }); await vote('wrong'); expect((await view(h)).quality).toMatchObject({ good: 0, bad: 1 });
   });
+  test('a avaliação é da conta, não do aparelho: o Android aponta erro, a Web corrige, e fica uma só', async () => {
+    n = await Nexus.start(); const h = await n.admin(), a = await n.device(), code = (await n.call('POST', '/v1/devices/link', undefined, { token: a.token })).json.code, w = await n.device({ platform: 'web', invite: undefined, link_code: code }); expect(w.account_id).toBe(a.account_id);
+    const vote = (token: string, verdict: string) => n.call('POST', '/v1/feedback', { answer_id: 'x9', verdict }, { token }), quality = async () => (await view(h)).quality;
+    await vote(a.token, 'wrong'); expect(await quality()).toMatchObject({ good: 0, bad: 1, unhelpful: 0 }); await vote(w.token, 'unhelpful'); expect(await quality()).toMatchObject({ good: 0, bad: 0, unhelpful: 1 }); await vote(w.token, 'good'); expect(await quality()).toMatchObject({ good: 1, bad: 0, unhelpful: 0 });
+    expect(await n.sql('SELECT account_id,verdict FROM feedback')).toEqual([{ account_id: a.account_id, verdict: 'good' }]); await vote((await n.device()).token, 'wrong'); expect(await quality()).toMatchObject({ good: 1, bad: 1 }); expect(await view(h)).toMatchObject({ accounts: 2, active_devices: 3 });
+  });
   test('teste reprovado segura o OpenRouter; aprovado, libera', async () => {
     n = await Nexus.start({ NEXUS_ENV: 'homologacao', OPENROUTER_API_KEY: 'b', GROQ_API_KEY: 'a' }); const h = await n.admin(), { token } = await n.device(); await agree(token); let good = false;
     n.net = (u) => (u.pathname.endsWith('/key') ? { json: { data: { is_free_tier: true } } } : u.pathname.endsWith('/endpoints') ? { json: { data: { endpoints: [{}] } } } : u.hostname === 'openrouter.ai' && !good ? { status: 404 } : u.hostname === 'openrouter.ai' ? chat('42') : { status: 500 });
