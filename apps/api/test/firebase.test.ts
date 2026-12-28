@@ -30,6 +30,7 @@ describe('nomes das variáveis', () => {
   test('App ID gravado com outro nome é achado pelo formato, que é só dele', () => {
     expect(firebaseNames({ MEU_APLICATIVO: APP }).FIREBASE_APP_ID).toBe(APP); expect(firebaseNames({ OUTRO: '1:999:web:abc', FIREBASE_PROJECT_NUMBER: '123' }).FIREBASE_APP_ID).toBeUndefined(); expect(firebaseNames({ OUTRO: SITE }).RECAPTCHA_SITE_KEY).toBeUndefined();
   });
+  test('com mais de um aplicativo no projeto, a central não escolhe por conta própria', () => { expect(firebaseNames({ UM: APP, DOIS: '1:123:web:def' }).FIREBASE_APP_ID).toBeUndefined(); expect(firebaseNames({ UM: '1:123:web:def', FIREBASE_APP_ID: APP }).FIREBASE_APP_ID).toBe(APP); });
   test('valor guardado no Secrets Store chega como objeto e também é lido', async () => {
     const e = { FIREBASE_APP_ID: { get: async () => APP }, RECAPTCHA_SITE_KEY: { get: async () => { throw new Error('sem acesso'); } }, HOT: { get: async () => 'não ler' } }; const r = await stored(e); expect(r.FIREBASE_APP_ID).toBe(APP); expect(r.HOT).toBe(e.HOT); expect(firebaseNames(r).FIREBASE_APP_ID).toBe(APP); expect(firebaseIgnored(r)).toEqual(['RECAPTCHA_SITE_KEY']);
   });
@@ -85,6 +86,17 @@ describe('App Check na Web', () => {
   });
 });
 
+describe('App Check no Android', () => {
+  const A = '1:123:android:aaa', B = '1:123:android:bbb', join = (check?: string) => n.call('POST', '/v1/devices/register', { platform: 'android', invite: SECRETS.INVITE_CODE }, { headers: check ? { 'x-firebase-appcheck': check } : {} }), on = (p: string) => n.sql(`INSERT INTO flags(key,value) VALUES('appcheck.${p}','on')`);
+  test('ligado, só aceita os aplicativos Android cadastrados; a prova da Web não serve', async () => {
+    await start({ ...PUBLIC, FIREBASE_ANDROID_APP_IDS: `${A}, ${B}` }); await on('android'); expect((await join(proof(A))).status).toBe(200); expect((await join(proof(B))).status).toBe(200); for (const p of [undefined, proof(APP), proof('1:123:android:ccc'), 'falsa']) expect((await join(p)).status).toBe(403);
+  });
+  test('ligado sem o aplicativo esperado, recusa em vez de aceitar qualquer um do projeto', async () => {
+    await start(); await on('android'); expect((await join(proof(A))).status).toBe(403); await n.stop();
+    const { FIREBASE_APP_ID: _, ...rest } = PUBLIC as any; await start({ ...rest, FIREBASE_PROJECT_NUMBER: '123' }); await on('web'); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof())).status).toBe(403);
+  });
+  test('desligado, mede a prova da Web usada no Android como inválida', async () => { await start(); expect((await join(proof(APP))).status).toBe(200); expect((await join(proof(A))).status).toBe(200); expect(await n.sql("SELECT name,value FROM metrics WHERE name LIKE 'appcheck%' ORDER BY name")).toEqual([{ name: 'appcheck.android.invalid', value: 1 }, { name: 'appcheck.android.ok', value: 1 }]); });
+});
 describe('cadastro pelo Google sem convite', () => {
   const MAIL = 'dona@exemplo.com', g = (email: string, o: object = {}) => ({ email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...o }), V = { ...PUBLIC, ADMIN_EMAIL: MAIL };
   test('na homologação, só a conta principal cria cadastro sem convite', async () => {

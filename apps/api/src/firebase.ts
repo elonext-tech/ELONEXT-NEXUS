@@ -9,6 +9,7 @@ const NAMES: Array<[string, RegExp, RegExp]> = [
   ['FIREBASE_PROJECT_NUMBER', /^FIREBASE_(?:PROJECT_NUMBER|(?:MESSAGING_)?SENDER_ID)$/, /^\d{1,20}$/],
   ['FIREBASE_WEB_API_KEY', /^FIREBASE_(?:WEB_)?API_?KEY$/, /^AIza[\w-]{35}$/],
   ['FIREBASE_APP_ID', /^FIREBASE_(?:WEB_)?APP_?ID$/, /^1:\d+:web:[0-9a-f]+$/],
+  ['FIREBASE_ANDROID_APP_IDS', /^FIREBASE_ANDROID_APP_?IDS?$/, /^1:\d+:android:[0-9a-f]+(?:\s*,\s*1:\d+:android:[0-9a-f]+){0,9}$/],
   ['FIREBASE_AUTH_DOMAIN', /^FIREBASE_AUTH_?DOMAIN$/, /^[a-z0-9-]+\.(?:firebaseapp\.com|web\.app)$/],
   ['RECAPTCHA_SITE_KEY', /^(?:FIREBASE_)?(?:RECAPTCHA|APP_?CHECK)[A-Z_]*KEY(?:_ID)?$/, /^6L[\w-]{38}$/],
 ];
@@ -26,8 +27,8 @@ export function firebaseNames(vars: object): Record<string, string> {
   for (const [name, accepts, shape] of NAMES) {
     const found = all.filter(([k, v]) => accepts.test(k) && !/SECRET|PRIVATE/.test(k) && shape.test(v)), best = found.find(([, , k]) => k === name) ?? found[0]; if (best) out[name] = best[1];
   }
-  // O formato do App ID é só dele e o valor é público: serve com qualquer nome, se for do mesmo projeto.
-  const app = all.find(([, v]) => /^1:\d+:web:[0-9a-f]+$/.test(v) && (!out.FIREBASE_PROJECT_NUMBER || v.split(':')[1] === out.FIREBASE_PROJECT_NUMBER))?.[1]; if (app) out.FIREBASE_APP_ID ??= app;
+  // O formato do App ID é só dele e o valor é público: serve com qualquer nome, se for do mesmo projeto e o único. Com dois aplicativos, escolher seria adivinhar.
+  const apps = [...new Set(all.filter(([, v]) => /^1:\d+:web:[0-9a-f]+$/.test(v) && (!out.FIREBASE_PROJECT_NUMBER || v.split(':')[1] === out.FIREBASE_PROJECT_NUMBER)).map(([, v]) => v))]; if (apps.length === 1) out.FIREBASE_APP_ID ??= apps[0]!;
   const number = out.FIREBASE_APP_ID?.split(':')[1]; if (number) out.FIREBASE_PROJECT_NUMBER ??= number;
   const id = out.FIREBASE_AUTH_DOMAIN?.match(/^(.+)\.firebaseapp\.com$/)?.[1]; if (id) out.FIREBASE_PROJECT_ID ??= id; if (out.FIREBASE_PROJECT_ID && out.FIREBASE_WEB_API_KEY) out.FIREBASE_AUTH_DOMAIN ??= out.FIREBASE_PROJECT_ID + '.firebaseapp.com';
   return out;

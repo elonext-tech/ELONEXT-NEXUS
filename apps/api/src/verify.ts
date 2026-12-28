@@ -1,4 +1,4 @@
-import { tokens } from '@nexus/core';
+import { fold, tokens } from '@nexus/core';
 const numbers = (t: string): string[] => (t.replace(/\[\d+\]/g, ' ').replace(/(\d)[.\s](?=\d{3}(?!\d))/g, '$1').replace(/(\d),(\d)/g, '$1.$2').match(/\d+(?:\.\d+)?/g) ?? []).map((x) => String(Number(x)));
 export interface Verdict { ok: boolean; reason?: 'sem citação' | 'citação inexistente' | 'número fora da fonte' | 'afirmação fora da fonte'; cited: number[] }
 /** Verification + Citation: cada número tem de estar nas fontes citadas, e a maior parte do conteúdo também. Não substitui leitura humana. */
@@ -18,4 +18,10 @@ export function attribute(answer: string, evidence: string[]): string {
   if (/\[\d{1,2}\]/.test(answer) || !evidence.length) return answer;
   const said = tokens(answer), score = evidence.map((e) => { const have = new Set(tokens(e)); return said.filter((w) => have.has(w)).length; });
   return `${answer.trimEnd()} [${score.indexOf(Math.max(...score)) + 1}]`;
+}
+
+/** Nomes próprios da pergunta, quando nenhum deles aparece no que a pesquisa trouxe. Texto todo em maiúsculas não diz o que é nome. */
+export function unknownNames(question: string, seen: string): string[] {
+  if (!/\p{Ll}/u.test(question)) return []; const have = fold(seen), names = [...question.matchAll(/(?<=[\p{L}\d,] )\p{Lu}[\p{L}\d]{3,}/gu)].map((m) => m[0]);
+  return names.some((x) => have.includes(fold(x))) ? [] : [...new Set(names)].slice(0, 3);
 }

@@ -10,14 +10,14 @@ export async function disputed(e: Env, key: string, account: string): Promise<Di
   // Sem fontes, a contestação veio só da palavra do aplicativo: entra na fila, mas não marca a resposta para as outras pessoas.
   return r ? { open: r.status === 'open' && r.sources !== '[]' && r.fixed === null, mine: [...JSON.parse(r.excluded), ...(r.status === 'open' ? JSON.parse(r.mine) : [])], fixed: r.fixed } : { open: false, mine: [], fixed: null };
 }
-export interface Contested { key: string; answerId: string; question?: string | null; answer?: string | null; sources: number[]; verdict: string; comment?: string | null }
+export interface Contested { key: string; answerId: string; question?: string | null; answer?: string | null; sources: number[]; verdict: string; comment?: string | null; /** A mesma conta já tinha apontado esta resposta: atualiza, não soma. */ again?: boolean }
 /** Pergunta e resposta só entram na fila se não tiverem dado pessoal. Nunca guarda de quem veio. */
 export async function contest(e: Env, account: string, c: Contested): Promise<boolean> {
   if (!(await take(e, 'review:' + account, 20))) return false;
   const safe = (t: string | null | undefined, max: number): string | null => (t && shareable(t) ? t.slice(0, max) : null);
   await db.run(e, `INSERT INTO reviews(key,answer_id,question,answer,sources,verdict,comment,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-    ON CONFLICT(key) DO UPDATE SET answer_id=?2,question=COALESCE(?3,question),answer=COALESCE(?4,answer),sources=CASE WHEN ?5='[]' AND status='open' THEN sources ELSE ?5 END,verdict=?6,comment=COALESCE(?7,comment),reports=reports+1,status=CASE status WHEN 'right' THEN 'right' ELSE 'open' END`,
-  c.key, c.answerId, safe(c.question, 500), safe(c.answer, 4000), JSON.stringify(c.sources), c.verdict, c.comment ? redact(c.comment).slice(0, 1000) : null, now());
+    ON CONFLICT(key) DO UPDATE SET answer_id=?2,question=COALESCE(?3,question),answer=COALESCE(?4,answer),sources=CASE WHEN ?5='[]' AND status='open' THEN sources ELSE ?5 END,verdict=?6,comment=COALESCE(?7,comment),reports=reports+?9,status=CASE status WHEN 'right' THEN 'right' ELSE 'open' END`,
+  c.key, c.answerId, safe(c.question, 500), safe(c.answer, 4000), JSON.stringify(c.sources), c.verdict, c.comment ? redact(c.comment).slice(0, 1000) : null, now(), c.again ? 0 : 1);
   return true;
 }
 export async function listReviews(e: Env) {

@@ -76,7 +76,7 @@ async function commons(e: Env, subject: string, signal?: AbortSignal): Promise<N
 }
 export const pictures = async (e: Env, subject: string, signal?: AbortSignal): Promise<Item[]> => (await ingest(e, await commons(e, subject, signal), 'pesquisa')).items.filter((i) => i.status === 'active').slice(0, 4);
 const FILLER = /^(?:qual|quais|que|o|a|os|as|e|foi|sao|quem|quando|onde|como|quanto|quantos|por|significa|explica|fale|sobre|me|um|uma|de|do|da)$/;
-export const terms = (q: string): string => { const w = normalize(q).split(' '); while (w.length > 1 && FILLER.test(w[0]!)) w.shift(); return w.join(' ').slice(0, 120); };
+export const terms = (q: string): string => { const w = normalize(q).replace(/^para (?:o )?que (?=(?:se )?(?:serve|usa))/, '').split(' '); while (w.length > 1 && FILLER.test(w[0]!)) w.shift(); while (w.length > 1 && /^(?:funcionam?|servem?|trabalham?|o|a|os|as)$/.test(w[0]!)) w.shift(); return w.join(' ').slice(0, 120); };
 
 /** Um assunto de uma comparação: só a enciclopédia, com o nome puro. */
 export async function lookUp(e: Env, subject: string, lang: string, signal?: AbortSignal): Promise<Item[]> { return (await ingest(e, await wikipedia(e, subject, lang, 'stable', signal), 'pesquisa')).items.filter((i) => i.status === 'active'); }

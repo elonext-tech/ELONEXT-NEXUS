@@ -73,7 +73,7 @@ describe('App Check', () => {
   const good = { iss: 'https://firebaseappcheck.googleapis.com/123', aud: ['projects/123', 'projects/p1'], sub: '1:123:android:abc', iat: now - 5, exp: now + 3000 };
   const ask = (token: string, check?: string) => n.ask(token, 'oi', {}, check ? { 'x-firebase-appcheck': check } : {});
   test('primeiro só mede; ligado, recusa quem não prova o aplicativo', async () => {
-    await start({ FIREBASE_PROJECT_NUMBER: '123' }); n.net = () => jwks; const { token } = await n.device();
+    await start({ FIREBASE_PROJECT_NUMBER: '123', FIREBASE_ANDROID_APP_IDS: good.sub }); n.net = () => jwks; const { token } = await n.device();
     expect((await ask(token)).status).toBe(200); expect((await ask(token, jwt(good))).status).toBe(200); expect((await ask(token, jwt({ ...good, aud: ['projects/9'] }))).status).toBe(200);
     const seen = async (k: string) => (await n.sql('SELECT value FROM metrics WHERE name=?', 'appcheck.android.' + k))[0]?.value; expect([await seen('missing'), await seen('ok'), await seen('invalid')]).toEqual([2, 1, 1]);   // o cadastro também conta
     await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.android','on')");

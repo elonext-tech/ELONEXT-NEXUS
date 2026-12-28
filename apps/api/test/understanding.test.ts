@@ -47,6 +47,12 @@ describe('a fonte precisa responder ao que foi perguntado', () => {
     n.net = (u) => (u.hostname === 'api.groq.com' ? chat('É a Fulana.') : empty); const a = (await n.ask(t, 'quem é o prefeito atual de Zelandir?')).json; expect(a.kind).toBe('unavailable'); expect(n.calls).not.toContain('api.groq.com');
   });
 });
+describe('“como funciona X” usa o artigo sobre X', () => {
+  test.each([['Como funciona o cérebro humano?', 'Cérebro humano', 'O cérebro humano é o órgão central do sistema nervoso, formado por neurônios.', 'cerebro humano'], ['pra que serve a energia solar?', 'Energia solar', 'Energia solar é a energia do Sol, usada para gerar eletricidade e calor.', 'energia solar']])('%s', async (q, title, body, search) => {
+    let asked = ''; await n.sql('DELETE FROM answers'); n.net = (u) => { if (u.hostname === 'pt.wikipedia.org') { asked = u.searchParams.get('gsrsearch')!; return pages([title, body]); } return u.hostname === 'api.groq.com' ? chat(body + ' [1]') : empty; };
+    const a = (await n.ask(t, q)).json; expect(asked).toBe(search); expect(a.verified).toBe(true); expect(a.citations.map((c: any) => c.title)).toEqual([title]);
+  });
+});
 describe('comparação', () => {
   const WIFI: [string, string] = ['Wi-Fi', 'Wi-Fi é uma tecnologia de rede sem fio que liga aparelhos à internet a dezenas de metros.'], BLUE: [string, string] = ['Bluetooth', 'Bluetooth é uma tecnologia sem fio de curto alcance que liga aparelhos próximos com pouca energia.'], WIMAX: [string, string] = ['WiMAX', 'WiMAX é um padrão de banda larga sem fio. Difere do Wi-Fi e do Bluetooth pelo alcance.'];
   const web = (u: URL) => { const q = u.searchParams.get('gsrsearch') ?? ''; return /blue/i.test(q) && /wi/i.test(q) ? pages(WIMAX) : /blue/i.test(q) ? pages(BLUE) : pages(WIMAX, WIFI); };
@@ -131,4 +137,30 @@ test('recuperação do Supabase com dados inventados não toca no conhecimento',
   globalThis.fetch = (async (u: any, i: any) => { const url = new URL(String(u.url ?? u)); if (i?.method === 'POST') { const b = JSON.parse(i.body); table.set(String(b.first_after), b); return new Response(null, { status: 201 }); } return new Response(JSON.stringify([table.get(url.searchParams.get('first_after')!.slice(3))])); }) as typeof fetch;
   try { const r = await drill({ DB, SUPABASE_URL: 'https://projetoteste1.supabase.co', SUPABASE_SERVICE_KEY: 'x' }); expect(r).toEqual({ items: 3, lost: 3, restored: 3, identical: true, checksum: true, damaged_copy_refused: true, production_changed: false }); } finally { globalThis.fetch = real; }
   expect(await n.sql('SELECT * FROM knowledge')).toEqual(before); expect(await n.sql('SELECT * FROM restore_drill')).toEqual([]); expect([...table.values()][0].saved_at).toMatch(/^1970/);
+});
+
+describe('perguntas do proprietário que não podem inventar', () => {
+  test('nome que nenhuma fonte conhece não vai para o modelo', async () => {
+    n.net = (u) => u.hostname === 'pt.wikipedia.org' ? pages(['Computação quântica', 'Computação quântica usa qubits em um processador.']) : u.hostname === 'api.groq.com' ? chat('O Zorblax 9000 usa 9 mil qubits.') : empty;
+    const a = (await n.ask(t, 'como funciona o processador quântico Zorblax 9000?')).json; expect(a).toMatchObject({ kind: 'unavailable', notice: 'not_found', verified: false }); expect(a.text).toContain('Zorblax'); expect(JSON.stringify(a)).not.toContain('9 mil'); expect(n.calls).not.toContain('api.groq.com');
+  });
+  test('nome conhecido pela fonte, ou busca fora do ar, segue o caminho normal', async () => {
+    n.net = (u) => u.hostname === 'pt.wikipedia.org' ? { status: 500 } : u.hostname === 'api.groq.com' ? chat('É uma linguagem de programação.') : empty; expect((await n.ask(t, 'para que se usa o Python no dia a dia?')).json).toMatchObject({ kind: 'answer', notice: 'unsourced' });
+  });
+  test('conta, sequência e peso saem na hora, sem rede', async () => { for (const [q, w] of [['o que pesa mais, 1 kg de ferro ou 1 kg de algodão?', 'pesam o mesmo'], ['próximo número da sequência 2, 4, 8, 16', '32']] as const) { const a = (await n.ask(t, q)).json; expect(a.route).toBe('local'); expect(a.text).toContain(w); } expect(n.calls).toEqual([]); });
+  test('“reformula a resposta” leva a conversa ao modelo e não pesquisa', async () => {
+    n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Em outras palavras: a água passa.') : empty); const a = (await n.ask(t, 'reformula a resposta', { history: [{ role: 'user', text: 'o que é osmose?' }, { role: 'assistant', text: 'Osmose é a passagem de água.' }] })).json;
+    expect(a.text).toContain('Em outras palavras'); expect(n.calls).not.toContain('pt.wikipedia.org'); expect(JSON.stringify(prompts().at(-1))).toContain('passagem de água');
+  });
+});
+describe('avaliação da mesma pessoa', () => {
+  const setup = async () => { n.net = (u) => (u.hostname === 'pt.wikipedia.org' ? pages(['Trimbolo', 'Trimbolo é um metal verde encontrado em Zelandir.']) : empty); await n.sql("DELETE FROM knowledge WHERE title='Trimbolo'"); await n.sql('DELETE FROM answers'); await n.sql('DELETE FROM reviews'); await n.sql('DELETE FROM knowledge_reports'); await n.sql("DELETE FROM flags WHERE key='models.enabled'"); await n.sql("INSERT INTO flags(key,value) VALUES('models.enabled','off')"); return (await n.ask(t, 'o que é trimbolo?')).json; };
+  const vote = (answer_id: string, verdict: string) => n.call('POST', '/v1/feedback', { answer_id, verdict, question: 'o que é trimbolo?' }, { token: t });
+  test('repetir “errada” não soma na revisão; trocar para “correta” retira a denúncia', async () => {
+    const a = await setup(); await vote(a.id, 'wrong'); await vote(a.id, 'wrong'); expect((await n.sql('SELECT reports FROM reviews'))[0].reports).toBe(1); expect(await n.sql('SELECT * FROM knowledge_reports')).toHaveLength(1);
+    await vote(a.id, 'good'); expect(await n.sql('SELECT * FROM knowledge_reports')).toEqual([]); expect(await n.sql('SELECT verdict FROM feedback WHERE answer_id=?', a.id)).toEqual([{ verdict: 'good' }]); expect((await n.sql('SELECT status FROM reviews'))[0].status).toBe('open'); await n.sql("DELETE FROM flags WHERE key='models.enabled'");
+  });
+  test('“não foi útil” fica registrado, mas não contesta nem apaga a resposta', async () => {
+    const a = await setup(); expect((await vote(a.id, 'unhelpful')).json).toEqual({ accepted: true, effect: 'registrado' }); expect(await n.sql('SELECT * FROM reviews')).toEqual([]); expect(await n.sql('SELECT * FROM knowledge_reports')).toEqual([]); expect(await n.sql('SELECT id FROM answers')).toEqual([{ id: a.id }]); await n.sql("DELETE FROM flags WHERE key='models.enabled'");
+  });
 });

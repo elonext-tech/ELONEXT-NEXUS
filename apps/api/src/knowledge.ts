@@ -70,6 +70,8 @@ export function coverage(q: string[], text: string): number {
 /** Reciprocal Rank Fusion: junta listas pela posição, sem comparar notas de escalas diferentes. */
 export function rrf(lists: number[][], k = 60): Map<number, number> { const s = new Map<number, number>(); for (const l of lists) l.forEach((id, i) => s.set(id, (s.get(id) ?? 0) + 1 / (k + i + 1))); return s; }
 
+/** O jeito de perguntar não é o assunto: o artigo "Cérebro humano" serve para "como funciona o cérebro humano" sem ter a palavra "funciona". */
+const HOW = /^(?:#\w+|como|funcionam?|funcionar|servem?|servir|trabalham?)$/;
 /** Knowledge + Semantic + Freshness: busca híbrida. Vencidos voltam marcados, para uso só quando não houver nada melhor. */
 export async function search(e: Env, f: Record<string, string>, q: string, k: number, o: { topic?: string; offset?: number; after?: 'relevant' | 'any' } = {}): Promise<Hit[]> {
   const match = ftsQuery(q); if (!match) return [];
@@ -78,7 +80,7 @@ export async function search(e: Env, f: Record<string, string>, q: string, k: nu
   const near = o.offset ? [] : await nearest(e, f, q, 12), rows = new Map(text.map((r) => [r.id, r]));
   const missing = near.filter((id) => !rows.has(id));
   if (missing.length) for (const r of await db.all<Item>(e, `SELECT k.* FROM json_each(?) JOIN knowledge k ON k.id=json_each.value WHERE k.status='active'`, JSON.stringify(missing))) rows.set(r.id, r);
-  const score = rrf([text.map((r) => r.id), near]), want = tokens(q), t = now(), semantic = new Set(near.slice(0, 3));
+  const score = rrf([text.map((r) => r.id), near]), all = tokens(q), topic = all.filter((w) => !HOW.test(w)), want = topic.length ? topic : all, t = now(), semantic = new Set(near.slice(0, 3));
   return [...rows.values()].map((r) => ({ ...r, score: score.get(r.id) ?? 0, coverage: coverage(want, r.title + ' ' + r.body), stale: r.expires_at !== null && r.expires_at < t }))
     .filter((r) => o.after === 'any' || (r.coverage >= 0.6 || semantic.has(r.id) && r.coverage >= 0.3) && fits(q, r.title)).sort((a, b) => b.score * (0.5 + b.coverage) - a.score * (0.5 + a.coverage)).slice(0, k);
 }

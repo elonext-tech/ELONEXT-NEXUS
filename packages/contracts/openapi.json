@@ -1915,8 +1915,10 @@
        "good",
        "wrong",
        "outdated",
-       "unsafe"
-      ]
+       "unsafe",
+       "unhelpful"
+      ],
+      "description": "unhelpful (não foi útil) só é registrado; wrong, outdated e unsafe abrem revisão. Avaliar de novo substitui a avaliação anterior."
      },
      "comment": {
       "type": "string",
