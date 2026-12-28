@@ -4,7 +4,7 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 376 de 376, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 382 de 382, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6`, `28ab24d` e `fbdbc3d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
 
@@ -12,7 +12,7 @@ A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d
 
 | O quê | Resultado |
 |---|---|
-| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 19 de 19 etapas: entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
+| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 20 de 20 etapas: robô, entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
 | Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 11 de 11 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
@@ -124,7 +124,7 @@ Oito passos novos: 3 técnicos, todos aprovados, e 5 de conteúdo, 4 certos e 1 
 | Sem prova, prova falsa e prova malformada | Provado: recusadas, com a exigência ligada só dentro do teste. O Firebase também recusou um pedido falso |
 | Provedor Google e domínio da central | Provado: ligado e autorizado |
 | Login do painel com Google | 2 logins reais aceitos, 0 recusados |
-| Login de uma pessoa em `/entrar` | **Não executado**: nenhum até agora |
+| Login de uma pessoa em `/entrar` | Nenhum até 22:26 UTC; provado depois, abaixo |
 | Gemini gratuito | Provado de novo: "Vermelho.", certo; 1.100 tokens de entrada, 3 de saída, 5.119 ms |
 | Ferro e algodão, sequência, "FF", previsão do tempo | Certas: 4 respostas locais, 0 token |
 | "Como funciona a energia solar?" e "O que é memória RAM?" | Certas, com fonte. A segunda terminava com uma pergunta sem sentido, corrigida |
@@ -138,16 +138,23 @@ Oito passos novos: 3 técnicos, todos aprovados, e 5 de conteúdo, 4 certos e 1 
 | Verificação | Resultado |
 |---|---|
 | "Como funciona o cérebro humano?" | Certa: fala do cérebro, com a página "Cérebro" como fonte; 1.766 tokens |
-| "O que é memória RAM?" | Certa no conteúdo, com fonte; 1.635 tokens. O acabamento ficou ruim: "[1]" solto no começo e o rótulo "Explicação:". Correção pronta, ainda não publicada |
+| "O que é memória RAM?" | Certa no conteúdo, com fonte; 1.635 tokens. O acabamento ficou ruim: "[1]" solto no começo e o rótulo "Explicação:". Corrigido no PR 19 |
 | A resposta antiga sobre o cérebro | Conta como errada na página e no painel |
 | Verificações externas | 30 de 30 |
 | App Check verdadeiro | Terceira prova aceita |
+
+### Depois do PR 19 (28/12/2026, 23:14 UTC, publicado em `f62064e`)
+
+| Verificação | Resultado |
+|---|---|
+| Login de uma pessoa em `/entrar` | Provado: 1 login real com Google. As provas válidas do App Check subiram de 3 para 4, e as entradas sem prova não mudaram |
+| "O que é memória RAM?" | Certa, com fonte, sem "[1]" solto nem rótulo; 1.621 tokens. A frase começa com "Diz que", estilo do modelo pequeno |
+| Verificações externas | 30 de 30 |
 
 ## 5. Não executados
 
 | O quê | Falta |
 |---|---|
-| Login real de uma pessoa em `/entrar` | O proprietário entrar uma vez. A contagem aparece em `/v1/homologation`, campo `web.logins` |
 | Prova verdadeira de outro aplicativo contra a central publicada | Um segundo projeto do Firebase. A recusa foi provada só com assinatura simulada |
 | App Check e login do Google no Android | Registro do aplicativo Android no Firebase, SDK novo no aplicativo e um aparelho |
 | Turso | Adiado pelo proprietário |

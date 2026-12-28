@@ -15,7 +15,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Homologação real com credenciais: 40 passos, 35 aprovados, 1 falha (OpenRouter), 4 pendentes. Detalhes em TEST_REPORT.md, seção 4.
 - Painel só com a conta Google do proprietário, com um login real registrado. Consumo e resultado por provedor.
 - Gemini gratuito gerando, só para quem autoriza provedores que usam o conteúdo.
-- Login com Google e App Check na Web, na página `/entrar`. App Check provado com o Google real em 28/12/2026; falta o login de uma pessoa.
+- Login com Google e App Check na Web, na página `/entrar`. App Check e um login de pessoa provados com o Google real em 28/12/2026.
 - Cadastro com Google sem convite: só a conta principal. O cadastro público está pronto e desligado, em Resumo, Funções.
 - Issue 15: App Check por aplicativo, raciocínio exato, nome desconhecido, avaliação sem repetir, "não foi útil", painel sem zero falso e SDK Java com Google, prova e saída.
 - Inteligência (PR 8): relevância da fonte, comparação, sentidos, gíria, pedido incompleto, continuação, resposta com as próprias palavras e aviso quando não há fonte.
@@ -25,20 +25,21 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Proteções do Security Shield e relatório dos 80 critérios, publicados.
 - Verificação automática no GitHub (`ci.yml`), aprovada nos PRs 17 e 18.
 - Contrato do design system.
+- Robô oficial, Ghost Signature, na conversa da Web. Testado só no Chromium, sem aparelho físico.
 - Imagens do Wikimedia Commons, com autor e licença de cada arquivo.
 
 ## Em execução
 
-Acabamento da resposta: citação solta no começo e rótulos. Pronto e testado; falta publicar. Depois, `entende.ram.3` roda sozinha, com resultado em `/v1/homologation`.
+Nada. As provas terminaram às 23:14 UTC de 28/12/2026 (TEST_REPORT.md, seção 4).
 
 ## Bloqueado
 
 | Item | Depende de |
 |---|---|
 | OpenRouter | Causa do 404 provada: a conta não permite modelos gratuitos que usam o conteúdo. O proprietário decide em openrouter.ai/settings/privacy ou deixa parado |
-| Exigir App Check e abrir o cadastro público | Decisão do proprietário, depois de um login real em `/entrar`. Até lá a central só mede |
+| Exigir App Check e abrir o cadastro público | Decisão do proprietário. Até lá a central só mede |
 | App Check e Google no Android | O proprietário registra os aplicativos `tech.elonext.ai` e `tech.elonext.ai.homologacao` no Firebase, com o SHA-256 do certificado e o Play Integrity |
-| Robô, Logotipo A, ícones C e animações | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
+| Logotipo A e ícones C | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android com o SDK novo | O agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md). O aplicativo 0.16.0 já usa a central com o SDK anterior |
 | Windows e macOS homologados | Instalador gerado e teste em cada sistema |
 

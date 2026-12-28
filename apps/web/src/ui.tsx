@@ -1,20 +1,22 @@
 import { blocks, spans } from './markdown.ts';
 import { identity, type RobotState } from '@nexus/design';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 /** Ícone oficial quando houver; até lá, só o texto. */
 export const Icon = ({ name }: { name: string }) => identity.icons[name] ? <img src={identity.icons[name]} alt="" width={22} height={22} /> : null;
 export const Brand = ({ title }: { title: string }) => <h1>{identity.logo ? <img class="brand" src={identity.logo} alt={title} /> : title}</h1>;
 /** Lugar do robô oficial: imagem parada primeiro, 3D só quando a tela está livre, visível e com movimento permitido. */
-export function Robot({ state }: { state: RobotState }) {
-  const el = useRef<HTMLDivElement>(null), live = useRef<{ state(s: RobotState): void; stop(): void } | null>(null), r = identity.robot;
+export function Robot({ state, label }: { state: RobotState; label: string }) {
+  const el = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null), text = useRef<HTMLSpanElement>(null), first = useRef(state),  live = useRef<{ state(s: RobotState): void; stop(): void } | null>(null), r = identity.robot;
   useEffect(() => {
     if (!r || matchMedia('(prefers-reduced-motion:reduce)').matches) return; let gone = false;
-    const seen = new IntersectionObserver((e) => { if (!e[0]?.isIntersecting) return; seen.disconnect(); setTimeout(() => void r.load().then((m) => { if (!gone && el.current) live.current = m.mount(el.current); }), 500); }); seen.observe(el.current!);
+    const seen = new IntersectionObserver((e) => { if (!e[0]?.isIntersecting) return; seen.disconnect(); setTimeout(() => void r.load().then((m) => { if (!gone && el.current) { live.current = m.mount(el.current); live.current.state(first.current); } }, () => {}), 500); }); seen.observe(el.current!);
     return () => { gone = true; seen.disconnect(); live.current?.stop(); };
   }, []);
-  useEffect(() => live.current?.state(state), [state]);
-  return <div class="robot" ref={el}>{r ? <img src={r.poster} alt="" /> : null}</div>;
+  useEffect(() => { first.current = state; live.current?.state(state); }, [state]);
+  useLayoutEffect(() => { if (box.current) box.current.style.width = `${44 + (text.current?.offsetWidth ?? 0)}px`; }, [label]);
+  /* O leitor de tela já ouve o resultado na conversa; repetir aqui seria ruído. */
+  return r ? <div class="robot" ref={box} data-state={state} aria-hidden="true"><span ref={el}><img src={r.poster} alt="" /></span>{label && <span ref={text}>{label}</span>}</div> : null;
 }
 export const Field = ({ label, children }: { label: string; children: ComponentChildren }) => <label><span class="soft">{label}</span>{children}</label>;
 export const formData = (e: Event): Record<string, string> => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget as HTMLFormElement)) as Record<string, string>; };

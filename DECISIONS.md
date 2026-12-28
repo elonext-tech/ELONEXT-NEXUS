@@ -41,3 +41,4 @@
 | 37 | Nome próprio que nenhuma fonte conhece não vai para o modelo | O modelo descrevia como real uma tecnologia que não existe | Um nome real, mas muito novo, também recebe "não encontrei" |
 | 38 | O painel mostra "Não registrado" quando ninguém mediu | Zero parecia resultado | "Perguntas sem avaliação" não aparece: apagar a conta apaga as avaliações dela, e a diferença seria estimativa |
 | 39 | Instituição com o nome do assunto sai das fontes quando a página do próprio assunto foi encontrada | "Instituto Allen para Ciência do Cérebro" respondia por "cérebro" | Sem a página do assunto, a instituição continua valendo; quem pergunta por ela a encontra |
+| 40 | O robô é um shader próprio de 6,6 KB, carregado depois da tela, com imagem parada de reserva | Versão C aprovada pelo proprietário; sem biblioteca 3D e sem gastar quadros em repouso | Azul e âmbar entram só no robô; o esmeralda continua como destaque da interface |
