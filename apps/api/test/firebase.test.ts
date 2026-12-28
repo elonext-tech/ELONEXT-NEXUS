@@ -1,6 +1,6 @@
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, test } from 'vitest';
-import { firebaseNames } from '../src/firebase.ts';
+import { firebaseIgnored, firebaseNames } from '../src/firebase.ts';
 import { chosen, configure, own } from '../../../scripts/deploy.ts';
 import { Nexus, ORIGIN, SECRETS } from './harness.ts';
 
@@ -20,6 +20,9 @@ describe('nomes das variáveis', () => {
     const want = { FIREBASE_PROJECT_ID: 'p1', FIREBASE_PROJECT_NUMBER: '123', FIREBASE_WEB_API_KEY: API, FIREBASE_APP_ID: APP, FIREBASE_AUTH_DOMAIN: 'p1.firebaseapp.com', RECAPTCHA_SITE_KEY: SITE };
     expect(firebaseNames(PUBLIC)).toEqual(want); expect(firebaseNames({ VITE_FIREBASE_API_KEY: ` ${API} `, VITE_FIREBASE_AUTH_DOMAIN: 'p1.firebaseapp.com', VITE_FIREBASE_APP_ID: APP, VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: SITE })).toEqual(want);
     expect(firebaseNames({ FIREBASE_MESSAGING_SENDER_ID: '123', FIREBASE_APPCHECK_SITE_KEY: SITE })).toEqual({ FIREBASE_PROJECT_NUMBER: '123', RECAPTCHA_SITE_KEY: SITE });
+  });
+  test('valor colado com aspas serve, e o que não serve é apontado só pelo nome', () => {
+    expect(firebaseNames({ FIREBASE_APP_ID: `"${APP}",` }).FIREBASE_APP_ID).toBe(APP); expect(firebaseIgnored({ ...PUBLIC, RECAPTCHA_SITE_KEY: 'curta', FIREBASE_MEASUREMENT_ID: 'G-1' })).toEqual(['FIREBASE_MEASUREMENT_ID', 'RECAPTCHA_SITE_KEY']);
   });
   test('segredo e chave de outro serviço nunca viram valor público', () => {
     expect(firebaseNames({ RECAPTCHA_SECRET_KEY: SITE, GEMINI_API_KEY: API, FIREBASE_PRIVATE_KEY: 'x', FIREBASE_SERVICE_ACCOUNT: '{}', FIREBASE_WEB_API_KEY: 'senha-colada-errado', RECAPTCHA_SITE_KEY: 'curta' })).toEqual({});

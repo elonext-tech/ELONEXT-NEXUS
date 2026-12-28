@@ -3,7 +3,7 @@ import { clip } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, webConfig } from './firebase.ts';
-import { ask, tokensOf, checkFiles, type Answer, type AskRequest } from './ask.ts';
+import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Ctx, type Env } from './env.ts';
@@ -28,7 +28,7 @@ async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Pro
   if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
   if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
 }
-const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : [])], { tokens: tokensOf(a) }).catch(() => {}));
+const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : [])]).catch(() => {}));
 
 /** Mesma chave, mesma resposta por 24 horas. A chave é da conta, e um corpo diferente com a mesma chave é erro do cliente. */
 async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>): Promise<Response> {
@@ -105,7 +105,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/logout': { POST: async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions WHERE token_hash=?', await admin(c.e, c.r)); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); } },
   '/admin/v1/confirm': { POST: async (c) => { const session = await admin(c.e, c.r), { body } = await readBody<{ totp: string }>(c.r, 'AdminConfirm', KB); await confirm(c.e, session, body.totp); return json({ ok: true }); } },
   '/admin/v1/sessions': { DELETE: owner(async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions'); await audit(c.e, 'administrador', 'encerrar sessões', ''); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); }) },
-  '/admin/v1/overview': { GET: owner(async (c) => json(await overview(c.e, await flags(c.e)))) },
+  '/admin/v1/overview': { GET: owner(async (c) => json(await overview(c.e, await flags(c.e, true)))) },
   '/admin/v1/knowledge': { GET: owner(async (c) => json(await listKnowledge(c.e, c.url.searchParams))), POST: sensitive(async (c) => { const { body } = await readBody<{ items: NewItem[] }>(c.r, 'AdminIngest', 500 * KB), r = await ingest(c.e, body.items, 'administrador'); await audit(c.e, 'administrador', 'incluir', '', `${r.added} itens`); return json({ added: r.added, rejected: r.rejected }); }) },
   '/admin/v1/knowledge/:id': { GET: owner(async (c) => json(await knowledgeItem(c.e, itemId(c)))), POST: sensitive(async (c) => { const { body } = await readBody<any>(c.r, 'AdminKnowledge', 40 * KB); return json(await changeKnowledge(c.e, itemId(c), body)); }) },
   '/admin/v1/reviews': { GET: owner(async (c) => json(await listReviews(c.e))) },
@@ -114,8 +114,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100') })) },
   '/admin/v1/export': { GET: sensitive(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },
   '/admin/v1/restore': { POST: sensitive(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
-  '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e)))) },
-  '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e), c.id))) },
+  '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e, true)))) },
+  '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e, true), c.id))) },
   '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
 };
 function route(path: string): { methods: Record<string, Handler>; id: string } | null {

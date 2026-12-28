@@ -119,6 +119,7 @@ export async function confirmed(e: Env, r: Request): Promise<void> {
   if (!(await db.one(e, 'SELECT 1 FROM admin_sessions WHERE token_hash=? AND confirmed_until>?', await admin(e, r), now()))) throw new ApiError('reauth_required');
 }
 export async function confirm(e: Env, session: string, code: string): Promise<void> {
+  if (e.ADMIN_RECOVERY !== 'on') throw new ApiError('forbidden', 'Confirme com a conta Google autorizada.');
   if (!(await take(e, 'confirm:' + session, 5, 1, 900))) { await incident(e, 'painel', 'códigos errados demais numa sessão'); throw new ApiError('rate_limited', '', 900); }
   const step = await totpStep(e.ADMIN_TOTP_SECRET ?? '', code); if (step === null || !(await take(e, 'totp:' + step, 1))) { await audit(e, 'painel', 'confirmação recusada', ''); throw new ApiError('forbidden', 'Código incorreto ou já usado.'); }
   await db.run(e, 'UPDATE admin_sessions SET confirmed_until=? WHERE token_hash=?', now() + CONFIRMED, session); await audit(e, 'administrador', 'confirmação', '');

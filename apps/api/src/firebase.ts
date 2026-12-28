@@ -10,8 +10,11 @@ const NAMES: Array<[string, RegExp, RegExp]> = [
   ['FIREBASE_AUTH_DOMAIN', /^FIREBASE_AUTH_?DOMAIN$/, /^[a-z0-9-]+\.(?:firebaseapp\.com|web\.app)$/],
   ['RECAPTCHA_SITE_KEY', /^(?:FIREBASE_)?(?:RECAPTCHA|APP_?CHECK)(?:_[A-Z]+)*_KEY$/, /^6L[\w-]{38}$/],
 ];
+const clear = (v: string): string => v.trim().replace(/[,;]$/, '').replace(/^(["'`])(.*)\1$/, '$2').trim();
+/** Só nomes, nunca valores: o que foi gravado e não serviu, para dizer o que corrigir em vez de pedir tudo de novo. */
+export const firebaseIgnored = (vars: object): string[] => Object.entries(vars).filter(([k, v]) => /FIREBASE|CAPTCHA|APP_?CHECK/i.test(k) && typeof v === 'string' && v.trim() && !Object.values(firebaseNames(vars)).includes(clear(v))).map(([k]) => k.slice(0, 60)).sort();
 export function firebaseNames(vars: object): Record<string, string> {
-  const out: Record<string, string> = {}, all = Object.entries(vars).filter((x): x is [string, string] => typeof x[1] === 'string').map(([k, v]) => [k.replace(/^(?:VITE|NEXT_PUBLIC|REACT_APP|PUBLIC)_/, ''), v.trim(), k] as const);
+  const out: Record<string, string> = {}, all = Object.entries(vars).filter((x): x is [string, string] => typeof x[1] === 'string').map(([k, v]) => [k.toUpperCase().replace(/^(?:VITE|NEXT_PUBLIC|REACT_APP|PUBLIC)_/, ''), clear(v), k] as const);
   for (const [name, accepts, shape] of NAMES) {
     const found = all.filter(([k, v]) => accepts.test(k) && !/SECRET|PRIVATE/.test(k) && shape.test(v)), best = found.find(([, , k]) => k === name) ?? found[0]; if (best) out[name] = best[1];
   }

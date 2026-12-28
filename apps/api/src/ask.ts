@@ -5,7 +5,7 @@ import { ApiError } from './http.ts';
 import { generate, type Message, type NoModel } from './providers.ts';
 import { forget, safeBody, search, type Hit, type Item } from './knowledge.ts';
 import { fromGraph, imageSubject, lookUp, pictures, relation, research, terms } from './research.ts';
-import { limitOf, take } from './limits.ts';
+import { count, limitOf, take } from './limits.ts';
 import { disputed } from './review.ts';
 import { attribute, verify } from './verify.ts';
 import type { Principal } from './auth.ts';
@@ -215,12 +215,13 @@ async function write(e: Env, f: Record<string, string>, who: Principal, w: Writi
     ...(s ? { signal: s.signal, onReset: s.reset, ...(grounded ? {} : { onDelta: s.delta }) } : {}) });
   if (typeof g === 'string') { w.steps.push('modelo:' + g); return fallback(knowledge && g === 'no_provider' && w.researched && !w.failed ? 'not_found' : g); }
   w.steps.push('modelo:' + g.provider, ...(g.tokens ? ['tokens:' + g.tokens] : []));
+  const judged = (r: string): Promise<void> => count(e, [`provider.${g.provider}.answer.${r}`]).catch(() => {});
   // Sem trechos enviados, um "[1]" aponta para uma fonte que não existe.
-  if (!grounded) { const text = knowledge ? g.text.replace(/ \[\d{1,2}\](?=[\s.,;:!?]|$)/g, '') : g.text; if (text !== g.text) { s?.reset(); s?.delta(text); }
+  if (!grounded) { await judged(knowledge ? 'unsourced' : 'free'); const text = knowledge ? g.text.replace(/ \[\d{1,2}\](?=[\s.,;:!?]|$)/g, '') : g.text; if (text !== g.text) { s?.reset(); s?.delta(text); }
     return done({ id: w.id, kind: 'answer', text, route: 'model', confidence: knowledge ? 0.4 : 0.7, verified: false, direct: false, citations: [], learned: false, model: g.model, steps: w.steps, ...(knowledge ? { notice: 'unsourced' } : {}) }); }
   // Trechos que não respondem não podem travar uma pergunta comum: outra tentativa, sem eles e marcada como sem fonte.
-  if (/NAO_ENCONTRADO/.test(g.text)) { w.steps.push('verificacao:sem resposta nas fontes'); return knowledge && !w.pair ? write(e, f, who, { ...w, open: true }, done, s) : fallback('not_found'); }
-  const texts = ev.map((x) => `${x.title} ${safeBody(x)}`), text = attribute(g.text, texts), check = verify(text, texts, w.question); w.steps.push('verificacao:' + (check.ok ? 'ok' : check.reason));
+  if (/NAO_ENCONTRADO/.test(g.text)) { await judged('declined'); w.steps.push('verificacao:sem resposta nas fontes'); return knowledge && !w.pair ? write(e, f, who, { ...w, open: true }, done, s) : fallback('not_found'); }
+  const texts = ev.map((x) => `${x.title} ${safeBody(x)}`), text = attribute(g.text, texts), check = verify(text, texts, w.question); w.steps.push('verificacao:' + (check.ok ? 'ok' : check.reason)); await judged(check.ok ? 'verified' : 'rejected');
   if (!check.ok) return fallback('not_found');
   const out: Omit<Answer, 'latency_ms' | 'language'> = { id: w.id, kind: 'answer', text, route: 'model', confidence: Math.min(...check.cited.map((n) => ev[n - 1]!.confidence)) * 0.95, verified: true, direct: false, citations: ev.map((x, i) => cite(x, i + 1)).filter((c) => check.cited.includes(c.n)), model: g.model, learned: false, steps: w.steps };
   s?.delta(out.text);
