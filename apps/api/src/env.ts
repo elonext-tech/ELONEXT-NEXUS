@@ -1,6 +1,6 @@
 export interface Env {
   DB: D1; HOT?: KV; AI?: { run(model: string, input: unknown): Promise<any> }; VECTORS?: Vectorize; ASSETS?: { fetch(r: Request): Promise<Response> };
-  INVITE_CODE?: string; ADMIN_TOKEN?: string; ADMIN_TOTP_SECRET?: string; FIREBASE_PROJECT_ID?: string; /** Públicos no Firebase; firebase.ts aceita outros nomes e deduz o que falta. */ FIREBASE_PROJECT_NUMBER?: string; FIREBASE_WEB_API_KEY?: string; FIREBASE_APP_ID?: string; FIREBASE_AUTH_DOMAIN?: string; RECAPTCHA_SITE_KEY?: string;
+  INVITE_CODE?: string; ADMIN_TOKEN?: string; ADMIN_TOTP_SECRET?: string; /** Troca a conta Google do painel sem publicar código. */ ADMIN_EMAIL?: string; /** 'on' reabre a entrada de emergência por segredo e código. */ ADMIN_RECOVERY?: string; FIREBASE_PROJECT_ID?: string; /** Públicos no Firebase; firebase.ts aceita outros nomes e deduz o que falta. */ FIREBASE_PROJECT_NUMBER?: string; FIREBASE_WEB_API_KEY?: string; FIREBASE_APP_ID?: string; FIREBASE_AUTH_DOMAIN?: string; RECAPTCHA_SITE_KEY?: string;
   GROQ_API_KEY?: string; GEMINI_API_KEY?: string; OPENROUTER_API_KEY?: string;
   SUPABASE_URL?: string; SUPABASE_SERVICE_KEY?: string; /** 'homologacao' ou 'producao' na central publicada. Sem isto, todo diagnóstico é marcado como simulado. */ NEXUS_ENV?: string; DATABASE?: string; TURSO_URL?: string; TURSO_TOKEN?: string; FLAGS_TTL_MS?: string; HTTP_USER_AGENT?: string; APP_VERSION?: string;
 }

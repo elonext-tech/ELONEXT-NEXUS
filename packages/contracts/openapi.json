@@ -827,7 +827,7 @@
   },
   "/admin/v1/login": {
    "post": {
-    "summary": "Entra no painel (segredo + código TOTP)",
+    "summary": "Entrada de emergência do painel (segredo + código), fechada por padrão",
     "security": [],
     "requestBody": {
      "required": true,
@@ -835,6 +835,44 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/AdminLogin"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/google": {
+   "post": {
+    "summary": "Entra no painel com a conta Google autorizada",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminGoogle"
        }
       }
      }
@@ -2223,6 +2261,20 @@
     "required": [
      "token",
      "totp"
+    ],
+    "additionalProperties": false
+   },
+   "AdminGoogle": {
+    "type": "object",
+    "properties": {
+     "id_token": {
+      "type": "string",
+      "maxLength": 4096,
+      "minLength": 1
+     }
+    },
+    "required": [
+     "id_token"
     ],
     "additionalProperties": false
    },

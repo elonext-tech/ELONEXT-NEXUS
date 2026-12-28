@@ -4,7 +4,7 @@ import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnow
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, webConfig } from './firebase.ts';
 import { ask, tokensOf, checkFiles, type Answer, type AskRequest } from './ask.ts';
-import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
+import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Ctx, type Env } from './env.ts';
 import { listReviews, resolveReview } from './review.ts';
@@ -101,6 +101,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); if (who.platform === 'web') await appCheck(c.e, await flags(c.e), c.r, 'web'); const account_id = await linkFirebase(c.e, who, await firebaseUid(c.e, body.id_token, c.url.origin)); await count(c.e, ['firebase.login']); return json({ account_id }); }) },
 
   '/admin/v1/login': { POST: async (c) => { const { body } = await readBody<{ token: string; totp: string }>(c.r, 'AdminLogin', 2 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminLogin(c.e, c.r, body), 3600) }); } },
+  '/admin/v1/google': { POST: async (c) => { const { body } = await readBody<{ id_token: string }>(c.r, 'AdminGoogle', 8 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminGoogle(c.e, c.r, body.id_token), 3600) }); } },
   '/admin/v1/logout': { POST: async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions WHERE token_hash=?', await admin(c.e, c.r)); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); } },
   '/admin/v1/confirm': { POST: async (c) => { const session = await admin(c.e, c.r), { body } = await readBody<{ totp: string }>(c.r, 'AdminConfirm', KB); await confirm(c.e, session, body.totp); return json({ ok: true }); } },
   '/admin/v1/sessions': { DELETE: owner(async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions'); await audit(c.e, 'administrador', 'encerrar sessões', ''); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); }) },

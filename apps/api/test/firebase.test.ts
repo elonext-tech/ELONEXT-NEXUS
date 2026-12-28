@@ -67,3 +67,22 @@ describe('App Check na Web', () => {
     expect((await n.call('POST', '/v1/ask', { question: 'oi' }, { headers })).status).toBe(200); expect((await n.call('POST', '/v1/account/firebase', { id_token: login('u3') }, { headers })).status).toBe(403);
   });
 });
+
+describe('painel com a conta Google', () => {
+  const MAIL = 'dona@exemplo.com', google = { email: MAIL, email_verified: true, firebase: { sign_in_provider: 'google.com' } }, V = { FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: API, ADMIN_EMAIL: MAIL, ADMIN_RECOVERY: '' };
+  const go = (id_token: string, origin = ORIGIN) => n.call('POST', '/admin/v1/google', { id_token }, { headers: { origin } });
+  test('só a conta autorizada entra, com e-mail verificado, pelo Google e sempre com o mesmo UID', async () => {
+    await start(V); for (const o of [{ email: 'outra@exemplo.com' }, { email: undefined }, { email_verified: false }, { email_verified: 'true' }, { firebase: { sign_in_provider: 'password' } }, { firebase: undefined }]) expect((await go(login('dona', { ...google, ...o }))).status, JSON.stringify(o)).toBe(403);
+    expect(await n.sql('SELECT * FROM admin_sessions')).toEqual([]); expect(await n.sql("SELECT * FROM flags WHERE key LIKE 'admin.uid.%'")).toEqual([]);
+    const r = await go(login('dona', google)); expect(r.status).toBe(200); const cookie = r.headers.get('set-cookie')!; expect(cookie).toMatch(/HttpOnly; Secure; SameSite=Strict/); const headers = { cookie: cookie.split(';')[0]!, origin: ORIGIN };
+    expect((await n.call('GET', '/admin/v1/overview', undefined, { headers })).status).toBe(200); expect((await n.call('POST', '/admin/v1/flags', { key: 'ask.enabled', value: 'on' }, { headers })).status).toBe(200);
+    expect((await go(login('outro-uid', google))).status).toBe(403); expect((await go(login('dona', { ...google, email: 'DONA@exemplo.com' }))).status).toBe(200);
+  });
+  test('token falso, antigo, de outro projeto ou de outra origem não entra', async () => {
+    await start(V); const [h, c] = login('dona', google).split('.'); expect((await go(`${h}.${c}.AAAA`)).status).toBe(401); expect((await go(login('dona', { ...google, auth_time: now - 900 }))).status).toBe(401); expect((await go(login('dona', { ...google, aud: 'p2' }))).status).toBe(401); expect((await go(login('dona', google), 'https://outro.invalid')).status).toBe(403);
+  });
+  test('sem ADMIN_EMAIL vale a conta fixa do código, e a entrada por segredo fica fechada', async () => {
+    await start({ ...V, ADMIN_EMAIL: '' }); expect((await go(login('dona', google))).status).toBe(403); await expect(n.admin()).rejects.toThrow('Entre com a conta Google autorizada'); expect((await n.call('GET', '/v1/config')).json).toEqual({ firebase: { apiKey: API, authDomain: 'p1.firebaseapp.com', projectId: 'p1' }, recaptcha_site_key: null });
+  });
+  test('quem tem conta comum na central não ganha o painel', async () => { await start(V); const { token } = await n.device(); expect((await n.call('GET', '/admin/v1/overview', undefined, { token })).status).toBe(401); });
+});

@@ -9,7 +9,7 @@ export interface SyncItem { collection: string; id: string; rev: number; deleted
 export interface SyncResult { rev: number; more: boolean; items: SyncItem[]; conflicts: SyncItem[]; rejected: Array<{ id: string; reason: string }> }
 export interface Hit { id: number; title: string; excerpt: string; url?: string; source?: string; license?: string; topic?: string; confidence?: number }
 export interface Live { status?(text: string): void; delta?(text: string): void; /** Troca tudo o que já foi mostrado. */ replace?(text: string): void }
-export interface WebConfig { firebase: { apiKey: string; authDomain: string; projectId: string; appId: string; messagingSenderId: string } | null; recaptcha_site_key: string | null }
+export interface WebConfig { firebase: { apiKey: string; authDomain: string; projectId: string; appId?: string; messagingSenderId?: string } | null; recaptcha_site_key: string | null }
 /** Onde a credencial fica. Sem isto, vale o cookie HttpOnly do navegador, que o código da página não lê. */
 export interface TokenStore { load(): Promise<string | null>; save(token: string | null): Promise<void> }
 export const memoryToken = (t: string | null = null): TokenStore => ({ load: async () => t, save: async (v) => { t = v; } });

@@ -45,6 +45,11 @@ try {
   const b = await open({ captcha: false, popup: false });
   await step('fechar a janela do Google não mostra erro', async () => { await b.p.goto(URL0 + '/entrar'); await b.google('Entrar com Google'); await b.p.waitForFunction(() => !document.querySelector('button[disabled]'), null, { timeout: 15000 }); assert.equal(await b.p.getByRole('alert').count(), 0); });
   await step('com o reCAPTCHA bloqueado, o convite ainda entra', async () => { await field(b.p).fill(vars.INVITE_CODE); await b.p.getByRole('button', { name: 'Entrar', exact: true }).click(); await b.p.getByLabel('Mensagem').waitFor({ timeout: 15000 }); });
+  const d = await open();
+  await step('painel: /admin mostra só o botão do Google, e a central recusa a assinatura falsa', async () => {
+    await d.p.goto(URL0 + '/admin'); await d.p.waitForURL(/\/entrar#adm$/); assert.equal(await d.p.locator('input').count(), 0); if (shots) await d.p.screenshot({ path: `${shots}/adm.png` });
+    const [req] = await Promise.all([d.p.waitForRequest('**/admin/v1/google'), d.google('Entrar com Google')]); assert.equal(req.postDataJSON().id_token, ID); await d.p.getByText('Login inválido ou antigo').waitFor(); assert.ok(!(await d.c.cookies()).some((c) => c.name.includes('admin')));
+  });
   await step('nenhum erro de página nem bloqueio de segurança', async () => assert.deepEqual(problems, []));
   console.log(`${ok} etapas aprovadas`);
 } catch (x) { console.error(x.message, problems, log.slice(-1200)); process.exitCode = 1; } finally { await browser.close(); try { process.kill(-server.pid); } catch { /* já saiu */ } rmSync(dir, { recursive: true, force: true }); }
