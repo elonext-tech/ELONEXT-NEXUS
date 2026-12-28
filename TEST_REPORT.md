@@ -4,7 +4,7 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 376 de 376, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 382 de 382, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6`, `28ab24d` e `fbdbc3d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
 
@@ -12,7 +12,7 @@ A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d
 
 | O quê | Resultado |
 |---|---|
-| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 19 de 19 etapas: entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
+| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 20 de 20 etapas: robô, entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
 | Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 11 de 11 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |

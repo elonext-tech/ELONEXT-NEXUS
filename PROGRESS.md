@@ -25,6 +25,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Proteções do Security Shield e relatório dos 80 critérios, publicados.
 - Verificação automática no GitHub (`ci.yml`), aprovada nos PRs 17 e 18.
 - Contrato do design system.
+- Robô oficial, Ghost Signature, na conversa da Web. Testado só no Chromium, sem aparelho físico.
 - Imagens do Wikimedia Commons, com autor e licença de cada arquivo.
 
 ## Em execução
@@ -38,7 +39,7 @@ Nada. As provas terminaram às 23:14 UTC de 28/12/2026 (TEST_REPORT.md, seção 
 | OpenRouter | Causa do 404 provada: a conta não permite modelos gratuitos que usam o conteúdo. O proprietário decide em openrouter.ai/settings/privacy ou deixa parado |
 | Exigir App Check e abrir o cadastro público | Decisão do proprietário. Até lá a central só mede |
 | App Check e Google no Android | O proprietário registra os aplicativos `tech.elonext.ai` e `tech.elonext.ai.homologacao` no Firebase, com o SHA-256 do certificado e o Play Integrity |
-| Robô, Logotipo A, ícones C e animações | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
+| Logotipo A e ícones C | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android com o SDK novo | O agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md). O aplicativo 0.16.0 já usa a central com o SDK anterior |
 | Windows e macOS homologados | Instalador gerado e teste em cada sistema |
 

@@ -9,6 +9,7 @@ import { Offline } from './offline.ts';
 import { platform, type Files, type Found, type Platform } from './platform.ts';
 import { Store, agenda, type Item, type Outcome } from './store.ts';
 import { Brand, Field, Icon, Markdown, Picture, Robot, Source, formData, when } from './ui.tsx';
+import { mood } from './mood.ts';
 import { canListen, canSpeak, listen, silence, speak } from './voice.ts';
 
 interface Turn { q: string; a?: Answer; text: string; status?: string; problem?: string; pending?: Command }
@@ -34,6 +35,9 @@ function Enter({ app, onDone }: { app: App; onDone(): void }) {
 function Chat({ app, settings, id }: { app: App; settings: Settings; id: string }) {
   const [turns, setTurns] = useState<Turn[]>(() => (app.store.get('conversation', id)?.data.turns ?? []) as Turn[]), [text, setText] = useState(''), [files, setFiles] = useState<Attachment[]>([]), [busy, setBusy] = useState(false), [ears, setEars] = useState<(() => void) | null>(null), [note, setNote] = useState('');
   const stop = useRef<AbortController | null>(null), end = useRef<HTMLDivElement>(null), aloud = useRef(false); useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [turns]); useEffect(() => () => { stop.current?.abort(); silence(); }, []);
+  const [online, setOnline] = useState(navigator.onLine), [fresh, setFresh] = useState(false), was = useRef(false);
+  useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
+  useEffect(() => { const ended = was.current && !busy; was.current = busy; setFresh(ended); if (!ended) return; const t = setTimeout(() => setFresh(false), 1900); return () => clearTimeout(t); }, [busy]);
   const last = (f: (t: Turn) => Turn) => setTurns((all) => { const n = [...all.slice(0, -1), f(all.at(-1)!)]; return n; });
   const finish = (t: Partial<Turn>) => setTurns((all) => { const { status: _, ...old } = all.at(-1)!, n = [...all.slice(0, -1), { ...old, ...t }]; void app.store.put('conversation', { turns: n.slice(-40).map(({ q, a, text }) => ({ q, text, ...(a ? { a: { ...a, steps: undefined } } : {}) })) }, id, !settings.sync_conversations); if (aloud.current && t.text) speak(t.text); return n; });
 
@@ -68,7 +72,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   }
   const attach = async (e: Event) => { const i = e.currentTarget as HTMLInputElement; try { const next = await Promise.all([...i.files ?? []].slice(0, 4).map(readFile)); setFiles(next); setNote(''); } catch (x) { setNote(say(x)); } i.value = ''; };
   const hear = () => { if (ears) { ears(); setEars(null); return; } silence(); const off = listen({ text: (t, final) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p) => { setEars(null); if (p) setNote(p); } }); setEars(() => off); };
-  return <><main><div class="column" aria-live="polite"><Robot state={ears ? 'listening' : busy ? 'thinking' : 'idle'} />{!turns.length && <p class="soft">Pergunte algo, anote uma ideia ou peça uma conta.</p>}
+  return <><main><div class="column" aria-live="polite"><Robot {...mood({ ears: !!ears, busy, online, fresh, pending: !!turns.at(-1)?.pending, problem: !!turns.at(-1)?.problem })} />{!turns.length && <p class="soft">Pergunte algo, anote uma ideia ou peça uma conta.</p>}
     {turns.map((t, i) => <><p class="me" key={'q' + i}>{t.q}</p><Reply key={'a' + i} t={t} app={app} onRun={async (yes) => finish({ text: yes ? await execute(t.pending!) : 'Cancelado.', pending: undefined as never })} /></>)}<div ref={end} /></div></main>
     <form class="composer" onSubmit={(e) => { e.preventDefault(); aloud.current = false; void send(text); }}>{note && <p class="warning" role="status">{note}</p>}{files.length > 0 && <div class="row soft">{files.map((f) => f.name).join(', ')}<button type="button" class="plain" onClick={() => setFiles([])}>Retirar</button></div>}
       <div class="row"><textarea class="grow" rows={1} aria-label="Mensagem" placeholder="Mensagem" value={text} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form!.requestSubmit(); } }} /></div>
