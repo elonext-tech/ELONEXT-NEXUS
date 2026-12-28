@@ -2,7 +2,7 @@ export interface Env {
   DB: D1; HOT?: KV; AI?: { run(model: string, input: unknown): Promise<any> }; VECTORS?: Vectorize; ASSETS?: { fetch(r: Request): Promise<Response> };
   INVITE_CODE?: string; ADMIN_TOKEN?: string; ADMIN_TOTP_SECRET?: string; FIREBASE_PROJECT_ID?: string;
   GROQ_API_KEY?: string; GEMINI_API_KEY?: string; OPENROUTER_API_KEY?: string;
-  SUPABASE_URL?: string; SUPABASE_SERVICE_KEY?: string; FLAGS_TTL_MS?: string; HTTP_USER_AGENT?: string; APP_VERSION?: string;
+  SUPABASE_URL?: string; SUPABASE_SERVICE_KEY?: string; DATABASE?: string; TURSO_URL?: string; TURSO_TOKEN?: string; FLAGS_TTL_MS?: string; HTTP_USER_AGENT?: string; APP_VERSION?: string;
 }
 export type Param = string | number | null;
 export interface Statement { bind(...p: Param[]): Statement; all<T = Record<string, any>>(): Promise<{ results: T[]; meta?: { changes?: number } }>; run(): Promise<{ meta?: { changes?: number } }>; first<T = Record<string, any>>(): Promise<T | null> }

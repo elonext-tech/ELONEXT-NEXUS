@@ -10,6 +10,7 @@ import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
 import { audit, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
+import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
 
 interface Call { e: Env; r: Request; ctx: Ctx; url: URL; id: string }
@@ -106,8 +107,12 @@ function route(path: string): { methods: Record<string, Handler>; id: string } |
 /** Registro sem conteúdo: só o caminho e o nome do erro. Perguntas, notas e credenciais nunca vão para o log. */
 const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify({ path: c.url.pathname.replace(/\/[\w-]{16,}$/, '/:id'), error: x instanceof Error ? `${x.name}: ${clip(x.message, 160)}` : 'erro' }));
 
+/** D1 é o banco. DATABASE=turso troca para a reserva, por decisão de quem opera (docs/RECOVERY.md); nunca sozinho, para não dividir os dados. */
+const withDatabase = (e: Env): Env => e.DATABASE === 'turso' && e.TURSO_URL && e.TURSO_TOKEN ? { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) } : e;
+
 export default {
-  async fetch(r: Request, e: Env, ctx: Ctx): Promise<Response> {
+  async fetch(r: Request, env: Env, ctx: Ctx): Promise<Response> {
+    const e = withDatabase(env);
     const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
     const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};
     if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-max-age': '86400' } : {}) } });
@@ -125,5 +130,5 @@ export default {
     for (const [k, v] of Object.entries({ ...cors, 'x-request-id': id, 'strict-transport-security': 'max-age=31536000' })) res.headers.set(k, v);
     return res;
   },
-  async scheduled(_: unknown, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(maintain(e).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
+  async scheduled(_: unknown, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(maintain(withDatabase(e)).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
 };

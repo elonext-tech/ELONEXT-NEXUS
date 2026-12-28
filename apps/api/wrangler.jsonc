@@ -1,0 +1,18 @@
+{
+  // Homologação privada. Sem rota própria: só o endereço workers.dev, com cadastro por convite.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "elonext-nexus",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // D1 e KV sem id: o Wrangler cria os dois na primeira publicação.
+  "d1_databases": [{ "binding": "DB", "database_name": "elonext-nexus", "migrations_dir": "migrations" }],
+  "kv_namespaces": [{ "binding": "HOT" }],
+  "ai": { "binding": "AI" },
+  // Vectorize fica fora: a documentação se contradiz sobre o plano gratuito (FREE_TIER_MATRIX.md).
+  "assets": { "directory": "../web/dist", "binding": "ASSETS", "run_worker_first": ["/v1/*", "/admin/v1/*"], "not_found_handling": "none" },
+  "triggers": { "crons": ["17 6 * * *"] },
+  "vars": { "DATABASE": "d1" },
+  "observability": { "enabled": true, "head_sampling_rate": 0.1 }
+}

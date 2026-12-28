@@ -1,0 +1,70 @@
+/** Cliente da central para navegador e computador. Sem dependências. */
+export interface Citation { n: number; title: string; excerpt: string; url: string; source: string; license: string; author?: string; date?: string }
+export interface Command { name: string; args: Record<string, unknown>; confirm: boolean }
+export interface Answer { id: string; kind: 'answer' | 'command' | 'unavailable'; text: string; language: string; route: string; confidence: number; verified: boolean; direct: boolean; citations: Citation[]; command?: Command; model?: string; learned: boolean; notice?: string; latency_ms: number }
+export interface Question { question: string; language?: 'pt' | 'en' | 'es'; history?: Array<{ role: 'user' | 'assistant'; text: string }>; attachments?: Array<{ type: 'text' | 'image'; name?: string; mime?: string; data: string }>; mode?: 'auto' | 'stored_only'; share?: boolean }
+export interface Settings { sync_conversations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
+export interface Change { collection: string; id: string; base_rev: number; deleted?: boolean; data?: Record<string, unknown> }
+export interface SyncItem { collection: string; id: string; rev: number; deleted: boolean; data?: Record<string, any>; updated_at: number }
+export interface SyncResult { rev: number; more: boolean; items: SyncItem[]; conflicts: SyncItem[]; rejected: Array<{ id: string; reason: string }> }
+export interface Hit { id: number; title: string; excerpt: string; url?: string; source?: string; license?: string; topic?: string; confidence?: number }
+export interface Live { status?(text: string): void; delta?(text: string): void; /** Troca tudo o que já foi mostrado. */ replace?(text: string): void }
+/** Onde a credencial fica. Sem isto, vale o cookie HttpOnly do navegador, que o código da página não lê. */
+export interface TokenStore { load(): Promise<string | null>; save(token: string | null): Promise<void> }
+export const memoryToken = (t: string | null = null): TokenStore => ({ load: async () => t, save: async (v) => { t = v; } });
+
+export class NexusError extends Error {
+  readonly status: number; readonly code: string; readonly retryAfter: number;
+  constructor(status: number, code: string, message: string, retryAfter = 0) { super(message); this.name = 'NexusError'; this.status = status; this.code = code; this.retryAfter = retryAfter; }
+}
+export interface Options { base?: string; token?: TokenStore; fetch?: typeof fetch; signedOut?(): void }
+
+export class NexusClient {
+  private o: Options;
+  constructor(o: Options = {}) { this.o = o; }
+
+  private async send(method: string, path: string, body?: unknown, signal?: AbortSignal, headers: Record<string, string> = {}): Promise<Response> {
+    const token = await this.o.token?.load(); let r: Response;
+    try {
+      r = await (this.o.fetch ?? fetch)((this.o.base ?? '') + path, { method, credentials: this.o.token ? 'omit' : 'same-origin', ...(signal ? { signal } : {}),
+        headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    } catch { throw signal?.aborted ? new NexusError(0, 'cancelled', 'Cancelado.') : new NexusError(0, 'offline', 'Sem conexão com a central.'); }
+    if (r.ok) return r;
+    const p = await r.json().catch(() => ({})) as { code?: string; title?: string; detail?: string; retry_after?: number };
+    if (r.status === 401) { await this.o.token?.save(null); this.o.signedOut?.(); }
+    throw new NexusError(r.status, p.code ?? 'http_' + r.status, p.detail ?? p.title ?? `A central respondeu ${r.status}.`, p.retry_after ?? 0);
+  }
+  private json = async <T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> => (await this.send(method, path, body, signal, headers)).json() as Promise<T>;
+
+  async register(b: { platform: 'web' | 'windows' | 'linux' | 'macos'; app_version?: string; name?: string; invite?: string; link_code?: string }): Promise<void> {
+    const r = await this.json<{ token?: string }>('POST', '/v1/devices/register', { ...b, ...(this.o.token ? {} : { cookie: true }) }); if (this.o.token) await this.o.token.save(r.token ?? null);
+  }
+  async ask(q: Question, live: Live = {}, signal?: AbortSignal): Promise<Answer> {
+    const r = await this.send('POST', '/v1/ask/stream', q, signal, { accept: 'text/event-stream' }), reader = r.body!.pipeThrough(new TextDecoderStream() as any).getReader() as ReadableStreamDefaultReader<string>; let buf = '';
+    try {
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break; buf += value;
+        for (let i; (i = buf.indexOf('\n\n')) >= 0; buf = buf.slice(i + 2)) {
+          const event = /^event: (.*)$/m.exec(buf.slice(0, i))?.[1], data = JSON.parse(/^data: (.*)$/m.exec(buf.slice(0, i))?.[1] ?? '{}');
+          if (event === 'status') live.status?.(data.text); else if (event === 'delta') live.delta?.(data.text); else if (event === 'replace') live.replace?.(data.text);
+          else if (event === 'done') return data as Answer; else if (event === 'error') throw new NexusError(data.status, data.code, data.title);
+        }
+      }
+    } catch (x) { if (x instanceof NexusError) throw x; throw signal?.aborted ? new NexusError(0, 'cancelled', 'Cancelado.') : new NexusError(0, 'incomplete', 'A resposta parou antes do fim.'); } finally { reader.cancel().catch(() => {}); }
+    throw new NexusError(0, 'incomplete', 'A resposta parou antes do fim.');
+  }
+  async sync(since: number, changes: Change[] = []): Promise<SyncResult> {
+    const key = crypto.randomUUID(), run = () => this.json<SyncResult>('POST', '/v1/sync', { since, ...(changes.length ? { changes } : {}) }, undefined, { 'idempotency-key': key });
+    try { return await run(); } catch (x) { if (x instanceof NexusError && (x.status === 0 || x.status >= 500)) return run(); throw x; }   // mesma chave: não repete o efeito
+  }
+  search = (query: string, cursor?: string) => this.json<{ items: Hit[]; next_cursor?: string }>('POST', '/v1/search', { query, ...(cursor ? { cursor } : {}) });
+  feedback = (answer_id: string, verdict: 'good' | 'wrong' | 'outdated' | 'unsafe', comment?: string) => this.json('POST', '/v1/feedback', { answer_id, verdict, ...(comment ? { comment } : {}) });
+  account = () => this.json<{ id: string; device_id: string; settings: Settings }>('GET', '/v1/account');
+  settings = (s: Settings) => this.json<{ id: string; settings: Settings }>('PATCH', '/v1/account', s);
+  devices = () => this.json<{ current: string; items: Array<{ id: string; platform: string; name: string | null; created_at: number }> }>('GET', '/v1/devices');
+  removeDevice = (id: string) => this.json('DELETE', '/v1/devices/' + id);
+  link = () => this.json<{ code: string; expires_at: number }>('POST', '/v1/devices/link');
+  capabilities = () => this.json('GET', '/v1/capabilities');
+  exportAccount = async () => (await this.send('GET', '/v1/account/export')).blob();
+  async deleteAccount(): Promise<void> { await this.json('DELETE', '/v1/account'); await this.o.token?.save(null); }
+}
