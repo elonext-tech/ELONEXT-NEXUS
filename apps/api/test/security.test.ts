@@ -1,0 +1,156 @@
+/** Critérios do ELONEXT SECURITY SHIELD que a central precisa cumprir sozinha. Tudo aqui roda contra o simulador local. */
+import { afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { findSecrets } from '../../../scripts/secrets.ts';
+import { Nexus, ORIGIN, SECRETS, chat, empty, totp } from './harness.ts';
+let n: Nexus; const start = async (vars: Record<string, string> = {}) => { n = await Nexus.start(vars); n.net = () => empty; return n; }; afterEach(() => n?.stop());
+const now = Math.floor(Date.now() / 1000), { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const jwt = (claims: object, kid = 'k1', key = privateKey) => { const b = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url'), m = `${b({ alg: 'RS256', typ: 'JWT', kid })}.${b(claims)}`; return `${m}.${sign('RSA-SHA256', Buffer.from(m), key).toString('base64url')}`; };
+const jwks = { json: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] } };
+const freshCode = () => n.sql("DELETE FROM quota WHERE bucket LIKE 'totp%'");
+
+describe('limites', () => {
+  test('um endereço só não derruba a central nem chega ao banco depois do teto', async () => {
+    await start(); const headers = { 'cf-connecting-ip': '203.0.113.50' }, s: number[] = []; for (let i = 0; i < 305; i++) s.push((await n.call('GET', '/v1/health', undefined, { headers })).status);
+    expect(s.slice(0, 200).every((x) => x === 200)).toBe(true); expect(s.at(-1)).toBe(429); expect((await n.call('GET', '/v1/health', undefined, { headers: { 'cf-connecting-ip': '203.0.113.51' } })).status).toBe(200);
+  });
+  test('um aparelho só também tem teto, mesmo trocando de endereço', async () => {
+    await start(); const { token } = await n.device(); let last = 0; for (let i = 0; i < 125; i++) last = (await n.call('GET', '/v1/account', undefined, { token, headers: { 'cf-connecting-ip': `198.51.100.${i}` } })).status; expect(last).toBe(429);
+  });
+  test('o mesmo convite não cria contas sem fim num dia', async () => {
+    await start(); await n.sql("INSERT INTO flags(key,value) VALUES('limits.accounts_per_day','2')"); await n.device(); const { token } = await n.device(); await expect(n.device()).rejects.toThrow(/quota_exhausted/);
+    const code = (await n.call('POST', '/v1/devices/link', undefined, { token })).json.code; expect((await n.device({ invite: undefined, link_code: code })).token).toBeTruthy();   // juntar aparelho não é conta nova
+  });
+});
+
+describe('arquivos', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64');
+  test('imagem é reconhecida pelo conteúdo, não pelo nome nem pelo tipo declarado', async () => {
+    await start(); const { token } = await n.device(), send = (data: string, mime = 'image/png') => n.ask(token, 'o que tem nesta imagem?', { attachments: [{ type: 'image', mime, data }] });
+    for (const [data, mime] of [[btoa('<svg onload=alert(1)>'), 'image/png'], [btoa('MZ executavel'), 'image/jpeg'], [png, 'image/svg+xml'], [png, 'image/jpeg'], ['não é base64!', 'image/png']] as const) expect((await send(data, mime)).status, mime).toBe(415);
+    expect((await send(png)).status).toBe(200);
+  });
+  test('base64 quebrado em linhas, como o do Android, continua aceito', async () => { await start(); const { token } = await n.device(); expect((await n.ask(token, 'o que tem nesta imagem?', { attachments: [{ type: 'image', mime: 'image/png', data: png.slice(0, 8) + '\n' + png.slice(8) + '\n' }] })).status).toBe(200); });
+  test('dado pessoal bem no corte do anexo não escapa pela metade', async () => {
+    await start({ GROQ_API_KEY: 'x' }); n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Resumo.') : empty); const { token } = await n.device(), many = 'cliente@exemplo-de-empresa.com.br '.repeat(40);
+    for (const at of [24_000, 24_100, 25_000]) { n.bodies = []; const data = many + 'a '.repeat(20_000).slice(0, at - many.length - 8) + '4111 1111 1111 1111 fim ' + 'b '.repeat(3000); expect((await n.ask(token, 'resume este arquivo ' + at, { attachments: [{ type: 'text', data }] })).status).toBe(200); const sent = JSON.stringify(n.bodies); expect(sent).toContain('a a a'); expect(sent, String(at)).not.toMatch(/4111/); }
+  });
+  test('texto com conteúdo binário é recusado', async () => { await start(); const { token } = await n.device(); expect((await n.ask(token, 'resume', { attachments: [{ type: 'text', name: 'x.txt', data: 'PK\u0003\u0004\u0000\u0000' }] })).status).toBe(415); });
+  test('dado pessoal no nome do arquivo não vai ao provedor', async () => {
+    await start({ GROQ_API_KEY: 'x' }); n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Resumo.') : empty); const { token } = await n.device();
+    await n.ask(token, 'resume este arquivo', { attachments: [{ type: 'text', name: 'cliente 529.982.247-25.txt', data: 'texto' }] }); const sent = JSON.stringify(n.bodies); expect(sent).toContain('cliente'); expect(sent).not.toContain('529.982.247-25');
+  });
+});
+
+describe('Firebase', () => {
+  const good = { iss: 'https://securetoken.google.com/p1', aud: 'p1', sub: 'uid-9', iat: now - 5, exp: now + 3000, auth_time: now - 5 }, link = (token: string, id_token: string) => n.call('POST', '/v1/account/firebase', { id_token }, { token });
+  test('vincular conta exige login recente', async () => {
+    await start({ FIREBASE_PROJECT_ID: 'p1' }); n.net = () => jwks; const { token } = await n.device();
+    expect((await link(token, jwt({ ...good, auth_time: now - 3600 }))).status).toBe(401); expect((await link(token, jwt(good))).status).toBe(200);
+  });
+  test('com a chave pública do projeto, conta desativada ou sessão revogada é recusada', async () => {
+    await start({ FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: 'publica' }); let user: any; n.net = (u) => (u.hostname === 'identitytoolkit.googleapis.com' ? { json: user } : jwks); const { token } = await n.device(), u = (o: object) => ({ users: [{ localId: 'uid-9', validSince: String(now - 100), ...o }] });
+    for (user of [u({ disabled: true }), u({ validSince: String(now) }), u({ localId: 'outro' }), { users: [] }]) expect((await link(token, jwt(good))).status, JSON.stringify(user)).toBe(401);
+    user = u({}); expect((await link(token, jwt(good))).status).toBe(200);
+  });
+  test('chave desconhecida não faz a central buscar as chaves do Google a cada pedido', async () => {
+    await start({ FIREBASE_PROJECT_ID: 'p1' }); n.net = () => jwks; const { token } = await n.device(); for (let i = 0; i < 5; i++) expect((await link(token, jwt(good, 'k' + (i + 5)))).status).toBe(401); expect(n.calls.length).toBeLessThanOrEqual(1);
+  });
+});
+
+test('Google fora do ar não vira login inválido nem fica guardado', async () => {
+  await start({ FIREBASE_PROJECT_ID: 'p1' }); let down = true; n.net = () => (down ? { status: 503, json: { error: 'x' } } : jwks); const { token } = await n.device(), id_token = jwt({ iss: 'https://securetoken.google.com/p1', aud: 'p1', sub: 'uid-8', iat: now - 5, exp: now + 3000, auth_time: now - 5 }), link = () => n.call('POST', '/v1/account/firebase', { id_token }, { token });
+  expect((await link()).status).toBe(503); down = false; expect((await link()).status).toBe(200);
+});
+
+describe('App Check', () => {
+  const good = { iss: 'https://firebaseappcheck.googleapis.com/123', aud: ['projects/123', 'projects/p1'], sub: '1:123:android:abc', iat: now - 5, exp: now + 3000 };
+  const ask = (token: string, check?: string) => n.ask(token, 'oi', {}, check ? { 'x-firebase-appcheck': check } : {});
+  test('primeiro só mede; ligado, recusa quem não prova o aplicativo', async () => {
+    await start({ FIREBASE_PROJECT_NUMBER: '123' }); n.net = () => jwks; const { token } = await n.device();
+    expect((await ask(token)).status).toBe(200); expect((await ask(token, jwt(good))).status).toBe(200); expect((await ask(token, jwt({ ...good, aud: ['projects/9'] }))).status).toBe(200);
+    const seen = async (k: string) => (await n.sql('SELECT value FROM metrics WHERE name=?', 'appcheck.android.' + k))[0]?.value; expect([await seen('missing'), await seen('ok'), await seen('invalid')]).toEqual([2, 1, 1]);   // o cadastro também conta
+    await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.android','on')");
+    for (const bad of [undefined, jwt({ ...good, iss: 'https://firebaseappcheck.googleapis.com/9' }), jwt({ ...good, exp: now - 1 }), jwt(good, 'k1', generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)]) expect((await ask(token, bad)).status).toBe(403);
+    expect((await ask(token, jwt(good))).status).toBe(200);
+  });
+});
+
+test('App Check: Google fora do ar não derruba ninguém enquanto só mede, e cadastro barrado não grava', async () => {
+  await start({ FIREBASE_PROJECT_NUMBER: '123' }); n.net = () => ({ status: 503 }); const check = jwt({ iss: 'https://firebaseappcheck.googleapis.com/123', aud: ['projects/123'], exp: now + 3000 }), { token } = await n.device();
+  expect((await n.ask(token, 'oi', {}, { 'x-firebase-appcheck': check })).status).toBe(200);
+  for (let i = 0; i < 15; i++) await n.call('POST', '/v1/devices/register', { platform: 'web', invite: 'x' }, { headers: { 'cf-connecting-ip': '9.9.9.9' } });
+  expect((await n.sql("SELECT value FROM metrics WHERE name='appcheck.web.missing'"))[0]?.value).toBe(10);
+});
+
+describe('painel', () => {
+  test('ação sensível pede o código de novo depois de cinco minutos', async () => {
+    await start(); const headers = await n.admin(), flag = () => n.call('POST', '/admin/v1/flags', { key: 'research.enabled', value: 'on' }, { headers }); expect((await flag()).status).toBe(200);
+    await n.sql('UPDATE admin_sessions SET confirmed_until=0'); expect((await flag()).json).toMatchObject({ status: 403, code: 'reauth_required' });
+    for (const [m, p, b] of [['GET', 'export'], ['POST', 'restore', { ndjson: '{}' }], ['POST', 'knowledge/1', { action: 'reject' }], ['POST', 'knowledge', { items: [{ title: 'a', body: 'b', source: 'c', license: 'd' }] }]] as const) expect((await n.call(m, '/admin/v1/' + p, b, { headers })).json?.code, p).toBe('reauth_required');
+    expect((await n.call('GET', '/admin/v1/overview', undefined, { headers })).status).toBe(200);
+    const confirm = (code: string) => n.call('POST', '/admin/v1/confirm', { totp: code }, { headers }); expect((await confirm('000000')).status).toBe(403); expect((await confirm(totp(SECRETS.ADMIN_TOTP_SECRET))).status).toBe(403);   // o código do login não vale duas vezes
+    await freshCode(); expect((await confirm(totp(SECRETS.ADMIN_TOTP_SECRET))).status).toBe(200); expect((await flag()).status).toBe(200);
+  });
+  test('adivinhar o código da confirmação trava', async () => { await start(); const headers = await n.admin(); let last = 0; for (let i = 0; i < 7; i++) last = (await n.call('POST', '/admin/v1/confirm', { totp: '000000' }, { headers })).status; expect(last).toBe(429); });
+  test('encerrar todas as sessões derruba as outras', async () => {
+    await start(); const a = await n.admin(); await freshCode(); const b = await n.admin(); expect((await n.call('DELETE', '/admin/v1/sessions', undefined, { headers: { cookie: a.cookie!, origin: 'https://mau.exemplo' } })).status).toBe(403);
+    expect((await n.call('DELETE', '/admin/v1/sessions', undefined, { headers: a })).status).toBe(200); for (const headers of [a, b]) expect((await n.call('GET', '/admin/v1/overview', undefined, { headers })).status).toBe(401);
+  });
+  test('o registro de alterações não pode ser mudado nem apagado', async () => {
+    await start(); await n.admin(); await expect(n.sql("UPDATE audit SET actor='outro'")).rejects.toThrow(/protegido/); await expect(n.sql('DELETE FROM audit')).rejects.toThrow(/protegido/); expect(await n.sql('SELECT 1 FROM audit')).not.toHaveLength(0);
+  });
+  test('toda rota do painel recusa quem não entrou, inclusive com credencial de aparelho', async () => {
+    await start(); const { token } = await n.device(); const { openapi } = await import('@nexus/contracts'); let seen = 0;
+    for (const [path, ops] of Object.entries(openapi.paths as Record<string, object>)) if (path.startsWith('/admin/') && path !== '/admin/v1/login') for (const m of Object.keys(ops)) { seen++; for (const o of [{}, { token }]) expect((await n.call(m.toUpperCase(), path.replace('{id}', '1'), undefined, { ...o, headers: { origin: ORIGIN } })).status, m + path).toBe(401); }
+    expect(seen).toBeGreaterThan(12);
+  });
+});
+
+describe('informação pública', () => {
+  test('o resultado da homologação fecha sozinho um dia depois da última prova, salvo se for aberto', async () => {
+    await start({ NEXUS_ENV: 'homologacao' }); const open = async () => (await n.call('GET', '/v1/homologation')).status; expect(await open()).toBe(401);   // nada rodou
+    await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('r','x',?,'ok',1,'{}')", now); expect(await open()).toBe(200); await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','off')"); expect(await open()).toBe(401); await n.sql('DELETE FROM flags');
+    await n.sql('UPDATE homologation SET at=at-90000'); expect(await open()).toBe(401); expect((await n.call('GET', '/v1/homologation', undefined, { headers: await n.admin() })).status).toBe(200);
+    await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','on')"); expect((await n.call('GET', '/v1/homologation')).status).toBe(200);
+  });
+  test('o contrato público não lista o painel', async () => { await start(); const r = await n.call('GET', '/v1/openapi.json'); expect(r.json.paths['/v1/ask']).toBeTruthy(); expect(r.text).not.toMatch(/\/admin|Admin/); });
+});
+
+describe('sessão e retenção', () => {
+  test('aparelho parado há um ano perde o acesso, e a manutenção apaga o que ninguém mais alcança', async () => {
+    await start(); const old = await n.device(), live = await n.device(), kept = await n.device();
+    for (const d of [old, live]) await n.call('POST', '/v1/sync', { since: 0, changes: [{ collection: 'note', id: 'n1', base_rev: 0, data: { text: 'oi' } }] }, { token: d.token });
+    await n.sql('UPDATE devices SET last_seen_day=last_seen_day-366 WHERE id IN (?,?)', old.device_id, kept.device_id); await n.sql("UPDATE accounts SET firebase_uid='u' WHERE id=?", kept.account_id); expect((await n.call('GET', '/v1/account', undefined, { token: old.token })).status).toBe(401);
+    await n.call('POST', '/admin/v1/maintenance', undefined, { headers: await n.admin() });
+    expect(await n.sql('SELECT account_id FROM sync_items')).toEqual([{ account_id: live.account_id }]); expect((await n.sql('SELECT id FROM accounts')).map((x) => x.id).sort()).toEqual([live.account_id, kept.account_id].sort());   // quem tem login ainda consegue voltar
+  });
+  test('o cookie do navegador é renovado no uso', async () => {
+    await start(); const r = await n.call('POST', '/v1/devices/register', { platform: 'web', invite: SECRETS.INVITE_CODE, cookie: true }, { headers: { origin: ORIGIN } }), cookie = r.headers.get('set-cookie')!.split(';')[0]!;
+    expect((await n.call('GET', '/v1/account', undefined, { headers: { cookie } })).headers.get('set-cookie')).toMatch(/^__Host-nexus=nxd_.*HttpOnly; Secure; SameSite=Strict/); expect((await n.call('GET', '/v1/account', undefined, { token: (await n.device()).token })).headers.get('set-cookie')).toBeNull();
+  });
+});
+
+describe('repositório', () => {
+  const root = new URL('../../../', import.meta.url).pathname; let files: string[]; beforeAll(() => { files = execFileSync('git', ['ls-files', '-coz', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean); });
+  test('o detector acha credenciais e ignora exemplos', () => {
+    const j = (...x: string[]) => x.join('');   // montadas aos pedaços para este arquivo não ser o achado
+    for (const s of [j('gsk', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7'), j('ghp', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7xY9zA1bC3dE5'), j('AI', 'za', 'SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'), j('sb_', 'secret_', 'aB3dE5gH7jK9mN1pQ3sT5v'), j('-----BEGIN ', 'PRIVATE KEY-----')]) expect(findSecrets('x.ts', s), s.slice(0, 6)).toHaveLength(1);
+    expect(findSecrets('x.ts', "GROQ_API_KEY: 'a', token: process.env.TOKEN")).toEqual([]); expect(findSecrets('app/keystore.properties', '')).toHaveLength(1); expect(findSecrets('x.jks', '')).toHaveLength(1); expect(findSecrets('.env.example', 'A=')).toEqual([]);
+  });
+  test('arquivo com acento no nome também é lido', () => {
+    const d = mkdtempSync(join(tmpdir(), 'nx-')); try {
+      const git = (...a: string[]) => execFileSync('git', ['-C', d, ...a], { stdio: 'pipe' }); git('init', '-q'); writeFileSync(join(d, 'configuração.ts'), 'const k = "gsk_' + 'a1B2'.repeat(8) + '"'); git('add', '-A');
+      for (const args of [[], ['--staged']]) { const r = spawnSync(process.execPath, [root + 'scripts/secrets.ts', ...args], { cwd: d, encoding: 'utf8' }); expect(r.status, r.stdout).toBe(1); expect(r.stderr).toContain('configuração.ts:1: Groq'); }
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  });
+  test('nenhum arquivo do repositório tem credencial', () => { const bad = files.filter((f) => !/\.(?:png|ico|icns|jar|lock)$/.test(f)).flatMap((f) => { try { return findSecrets(f, readFileSync(root + f, 'utf8')); } catch { return []; } }); expect(bad).toEqual([]); expect(files.length).toBeGreaterThan(100); });
+  test('regras do Firebase negam tudo nos três bancos que o NEXUS não usa', () => {
+    const f = (x: string) => readFileSync(root + 'infra/firebase/' + x, 'utf8'), c = JSON.parse(f('firebase.json')); expect(c).toMatchObject({ firestore: { rules: 'firestore.rules' }, database: { rules: 'database.rules.json' }, storage: { rules: 'storage.rules' } });
+    expect(JSON.parse(f('database.rules.json'))).toEqual({ rules: { '.read': false, '.write': false } }); for (const x of ['firestore.rules', 'storage.rules']) expect(f(x).match(/allow [^;]+;/g)).toEqual(['allow read, write: if false;']);
+  });
+});

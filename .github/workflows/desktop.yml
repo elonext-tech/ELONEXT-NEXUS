@@ -28,6 +28,9 @@ jobs:
       - run: npm run build -w apps/desktop
         env:
           NEXUS_SERVER: ${{ inputs.servidor }}
+      - name: Soma de verificação dos instaladores
+        shell: bash
+        run: cd apps/desktop/src-tauri/target/release/bundle && find . -type f \( -name '*.deb' -o -name '*.exe' -o -name '*.dmg' \) -print0 | xargs -0 shasum -a 256 | tee SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: elonext-${{ runner.os }}
@@ -35,4 +38,5 @@ jobs:
             apps/desktop/src-tauri/target/release/bundle/**/*.deb
             apps/desktop/src-tauri/target/release/bundle/**/*.exe
             apps/desktop/src-tauri/target/release/bundle/**/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/SHA256SUMS
           retention-days: 14

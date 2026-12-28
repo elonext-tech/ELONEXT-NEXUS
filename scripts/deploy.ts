@@ -6,9 +6,12 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY'] };
+import { firebaseNames } from '../apps/api/src/firebase.ts';
+export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'FIREBASE_PROJECT_NUMBER', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'FIREBASE_AUTH_DOMAIN', 'RECAPTCHA_SITE_KEY', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY'] };
 type Env = Record<string, string | undefined>;
-export const chosen = (env: Env): Record<string, string> => Object.fromEntries([...SECRETS.need, ...SECRETS.extra].filter((k) => env[k]?.trim()).map((k) => [k, env[k]!.trim()]));
+export const chosen = (raw: Env): Record<string, string> => { const env: Env = { ...raw, ...firebaseNames(raw) }; return Object.fromEntries([...SECRETS.need, ...SECRETS.extra].filter((k) => env[k]?.trim()).map((k) => [k, env[k]!.trim()])); };
+/** O que já existe na central como variável comum fica como está: a Cloudflare recusa um segredo com o mesmo nome. */
+export const own = (mine: Record<string, string>, there: Array<{ name: string; type: string }>): Record<string, string> => { const plain = new Set(there.filter((b) => b.type !== 'secret_text').map((b) => b.name)); return Object.fromEntries(Object.entries(mine).filter(([k]) => !plain.has(k))); };
 /** Tudo que impede publicar, de uma vez, com o nome e nunca com o valor. */
 export function problems(env: Env, partial = false): string[] {
   const out = (partial ? [] : ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', ...SECRETS.need]).filter((k) => !env[k]?.trim()).map((k) => 'Falta ' + k);
@@ -24,7 +27,7 @@ export function configure(jsonc: string, ids: { d1: string; kv: string }): Recor
   const c = JSON.parse(jsonc.replace(/^\s*\/\/.*$/gm, '')); c.d1_databases[0].database_id = ids.d1; c.kv_namespaces[0].id = ids.kv; return c;
 }
 async function main(): Promise<void> {
-  const env = process.env, bad = problems(env, process.argv.includes('--parcial')), own = chosen(env), some = Object.keys(own).length > 0; if (bad.length) throw new Error(bad.join('\n'));
+  const env = process.env, bad = problems(env, process.argv.includes('--parcial')), all = chosen(env); if (bad.length) throw new Error(bad.join('\n'));
   const root = join(import.meta.dirname, '..'), api = join(root, 'apps/api'), file = join(api, 'wrangler.deploy.json'), secrets = join(api, '.secrets.json'), token = env.CLOUDFLARE_API_TOKEN?.trim() || 'injetado-pelo-proxy';
   let account = env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? ''; const cf = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts${account && '/' + account}${path && '/' + path}`, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30_000) }), j = await r.json().catch(() => ({})) as { success?: boolean; result: T; errors?: Array<{ code: number; message: string }> };
@@ -32,11 +35,12 @@ async function main(): Promise<void> {
   };
   if (!account) { const all = await cf<Array<{ id: string }>>('GET', ''); if (all.length !== 1) throw new Error(`O token alcança ${all.length} contas. Limite a uma, ou informe CLOUDFLARE_ACCOUNT_ID.`); account = all[0]!.id; }
   const wrangler = (args: string[], keep = false): string => { const { PATH, HOME, HTTPS_PROXY, HTTP_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS } = env, r = spawnSync(join(root, 'node_modules/.bin/wrangler'), [...args, '-c', 'wrangler.deploy.json'], { cwd: api, encoding: 'utf8', stdio: ['ignore', keep ? 'pipe' : 'inherit', 'inherit'], env: Object.fromEntries(Object.entries({ CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, PATH, HOME, HTTPS_PROXY, HTTP_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, CI: '1', WRANGLER_SEND_METRICS: 'false' }).filter(([, v]) => v)) as any }); if (r.status) throw new Error('wrangler ' + args[0] + ' falhou'); return r.stdout ?? ''; };
-  const name = 'elonext-nexus', dbs = await cf<Array<{ name: string; uuid: string }>>('GET', 'd1/database?name=' + name), d1 = dbs.find((d) => d.name === name)?.uuid ?? (await cf<{ uuid: string }>('POST', 'd1/database', { name })).uuid;
+  const name = 'elonext-nexus', there = await cf<{ bindings?: Array<{ name: string; type: string }> }>('GET', `workers/scripts/${name}/settings`).then((s) => s.bindings ?? [], () => []), send = own(all, there), some = Object.keys(send).length > 0;   // na primeira vez, ainda não existe
+  const dbs = await cf<Array<{ name: string; uuid: string }>>('GET', 'd1/database?name=' + name), d1 = dbs.find((d) => d.name === name)?.uuid ?? (await cf<{ uuid: string }>('POST', 'd1/database', { name })).uuid;
   const kvs = await cf<Array<{ title: string; id: string }>>('GET', 'storage/kv/namespaces?per_page=100'), kv = kvs.find((k) => k.title === name + '-hot')?.id ?? (await cf<{ id: string }>('POST', 'storage/kv/namespaces', { title: name + '-hot' })).id;
   try {
     writeFileSync(file, JSON.stringify(configure(readFileSync(join(api, 'wrangler.jsonc'), 'utf8'), { d1, kv })));
-    if (some) writeFileSync(secrets, JSON.stringify(own), { mode: 0o600 });
+    if (some) writeFileSync(secrets, JSON.stringify(send), { mode: 0o600 });
     wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']); const out = wrangler(['deploy', ...(some ? ['--secrets-file', '.secrets.json'] : [])], true); console.log(out);
     const url = out.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]; if (!url) throw new Error('Publicado, mas sem endereço workers.dev. Ative o subdomínio no painel Workers & Pages.');
     let live = false; for (let i = 0; i < 12 && !live; i++) { live = await fetch(url + '/v1/health', { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false); if (!live) await new Promise((r) => setTimeout(r, 5000)); }

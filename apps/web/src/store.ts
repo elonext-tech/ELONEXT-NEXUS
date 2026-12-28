@@ -25,6 +25,9 @@ export class Store {
   async remove(collection: Collection, id: string): Promise<void> { const old = this.items.get(key(collection, id)); if (old) await this.save([{ ...old, data: {}, deleted: true, dirty: old.dirty + 1, updated: Date.now() }]); }
   async clear(): Promise<void> { this.items.clear(); this.since = 0; await this.kv.clear(); for (const f of this.listeners) f(); }
 
+  /** A conta deste aparelho mudou: o que já estava enviado volta da central; o que ainda não saiu fica e vai para a conta atual. */
+  async adopt(): Promise<void> { const gone = [...this.items].filter(([, i]) => !i.dirty).map(([k]) => k); for (const k of gone) this.items.delete(k); this.since = 0; await this.kv.set([['#since', 0]], gone); for (const f of this.listeners) f(); }
+
   /** Uma sincronização por vez; chamadas simultâneas esperam a mesma. */
   sync(): Promise<Outcome> { return (this.running ??= this.run().finally(() => { this.running = null; })); }
   private async run(): Promise<Outcome> {

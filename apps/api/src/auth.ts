@@ -1,43 +1,51 @@
 import { db, now, today, type Env } from './env.ts';
-import { randomId, sameSecret, sha256, totpStep, unb64url } from './crypto.ts';
+import { randomId, sameSecret, sha256, totpStep } from './crypto.ts';
 import { ApiError, egress } from './http.ts';
-import { audit, flags, incident, take } from './limits.ts';
+import { appCheck } from './appcheck.ts';
+import { verifyJwt } from './jwt.ts';
+import { audit, burst, count, flags, incident, limitOf, take } from './limits.ts';
 
 export interface Settings { sync_conversations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
-export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings }
+export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean }
 export const COOKIE = '__Host-nexus', ADMIN_COOKIE = '__Host-nexus-admin';
 export const DESKTOP_ORIGINS = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']);
-const cookie = (r: Request, name: string): string => (r.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
+export const cookie = (r: Request, name: string): string => (r.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
 export const setCookie = (name: string, v: string, age: number): string => `${name}=${v}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
 /** Pedido com cookie que muda algo precisa vir da própria página. */
 export function sameOrigin(r: Request): void { if (r.method !== 'GET' && r.headers.get('origin') !== new URL(r.url).origin) throw new ApiError('forbidden', 'Origem não permitida.'); }
 const address = async (r: Request): Promise<string> => (await sha256('ip|' + today() + '|' + (r.headers.get('cf-connecting-ip') ?? 'local'))).slice(0, 24);
 
+/** Aparelho parado por um ano perde o acesso; a manutenção apaga o cadastro. */
+export const IDLE_DAYS = 365;
 export async function principal(e: Env, r: Request): Promise<Principal> {
   const h = r.headers.get('authorization'); let token = h?.startsWith('Bearer ') ? h.slice(7) : '';
   if (!h) { token = cookie(r, COOKIE); if (token) sameOrigin(r); }
   if (!/^nxd_[\w-]{40,60}$/.test(token)) throw new ApiError('unauthorized');
-  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', await sha256(token));
-  if (!d) throw new ApiError('unauthorized');
+  const hash = await sha256(token); if (!burst('d' + hash, 120)) throw new ApiError('rate_limited', '', 60);
+  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; google: number }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid IS NOT NULL google FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
+  if (!d || d.last_seen_day < today() - IDLE_DAYS) throw new ApiError('unauthorized');
   if (d.last_seen_day !== today()) await db.run(e, 'UPDATE devices SET last_seen_day=? WHERE id=?', today(), d.id);
-  return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings) };
+  return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings), google: !!d.google };
 }
 
-export interface Register { platform: string; app_version?: string; name?: string; invite?: string; link_code?: string; cookie?: boolean }
+export interface Register { platform: string; app_version?: string; name?: string; invite?: string; link_code?: string; id_token?: string; cookie?: boolean }
 export async function register(e: Env, r: Request, b: Register): Promise<{ device_id: string; account_id: string; token: string }> {
   if (!(await take(e, 'register:' + await address(r), 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
-  let account = '';
+  await appCheck(e, await flags(e), r, b.platform);   // depois do limite por endereço, porque grava medida
+  let account = '', uid: string | null = null;
+  if (b.id_token && !b.link_code) { uid = await firebaseUid(e, b.id_token, new URL(r.url).origin); account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
   if (b.link_code) {
     const c = await db.one<{ account_id: string }>(e, 'DELETE FROM link_codes WHERE code_hash=? AND expires_at>? RETURNING account_id', await sha256(b.link_code.toUpperCase().replace(/[^A-Z0-9]/g, '')), now());
     if (!c) throw new ApiError('forbidden', 'Código inválido ou vencido.'); account = c.account_id;
-  } else {
+  } else if (!account) {
     if ((await flags(e)).registration !== 'invite' || !e.INVITE_CODE) throw new ApiError('forbidden', 'Cadastro fechado.');
-    if (!b.invite || !(await sameSecret(b.invite, e.INVITE_CODE))) throw new ApiError('forbidden', 'Convite inválido.');
+    if (!b.invite || !(await sameSecret(b.invite, e.INVITE_CODE))) throw new ApiError('forbidden', uid && !b.invite ? 'Este login ainda não tem conta. Preencha o convite e entre com Google de novo.' : 'Convite inválido.');
+    if (!(await take(e, 'accounts', limitOf(await flags(e), 'accounts_per_day')))) throw new ApiError('quota_exhausted', 'O limite de contas novas de hoje acabou.', 86_400 - (now() % 86_400));
   }
   const token = randomId('nxd_', 32), device = randomId('dv_'), t = now(), st = [];
-  if (!account) { account = randomId('ac_'); st.push(db.st(e, 'INSERT INTO accounts(id,created_at) VALUES(?,?)', account, t)); }
+  if (!account) { account = randomId('ac_'); st.push(db.st(e, 'INSERT INTO accounts(id,created_at,firebase_uid) VALUES(?,?,?)', account, t, uid)); }
   st.push(db.st(e, 'INSERT INTO devices(id,account_id,token_hash,platform,app_version,name,created_at,last_seen_day) VALUES(?,?,?,?,?,?,?,?)', device, account, await sha256(token), b.platform, b.app_version ?? null, b.name ?? null, t, today()));
-  await e.DB.batch(st); return { device_id: device, account_id: account, token };
+  await e.DB.batch(st); if (uid) await count(e, ['firebase.login']); return { device_id: device, account_id: account, token };
 }
 export async function linkCode(e: Env, who: Principal): Promise<{ code: string; expires_at: number }> {
   if (!(await take(e, 'link:' + who.accountId, 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
@@ -46,19 +54,22 @@ export async function linkCode(e: Env, who: Principal): Promise<{ code: string; 
   return { code: code.slice(0, 5) + '-' + code.slice(5), expires_at };
 }
 
-let keys: { at: number; v: Array<JsonWebKey & { kid: string }> } | undefined;
-/** Confere assinatura, emissor, projeto e validade do login do Firebase. */
-export async function firebaseUid(e: Env, token: string): Promise<string> {
-  if (!e.FIREBASE_PROJECT_ID) throw new ApiError('unavailable', 'Login do Firebase não configurado.');
-  try {
-    const [h, p, s] = token.split('.') as [string, string, string], dec = (x: string) => JSON.parse(new TextDecoder().decode(unb64url(x))), head = dec(h), c = dec(p), t = now();
-    if (head.alg !== 'RS256' || c.iss !== 'https://securetoken.google.com/' + e.FIREBASE_PROJECT_ID || c.aud !== e.FIREBASE_PROJECT_ID || !(c.exp > t) || !(c.iat <= t + 60) || !(c.auth_time <= t + 60) || typeof c.sub !== 'string' || !c.sub) throw 0;
-    if (!keys || Date.now() - keys.at > 3_600_000 || !keys.v.some((k) => k.kid === head.kid)) keys = { at: Date.now(), v: ((await (await egress('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')).json()) as any).keys };
-    const jwk = keys.v.find((k) => k.kid === head.kid); if (!jwk) throw 0;
-    const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty!, n: jwk.n!, e: jwk.e! }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    if (!(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, unb64url(s), new TextEncoder().encode(`${h}.${p}`)))) throw 0;
-    return c.sub;
-  } catch (x) { if (x instanceof ApiError) throw x; throw new ApiError('unauthorized', 'Login inválido.'); }
+const RECENT = 600;
+/**
+ * Confere assinatura, emissor, projeto e validade do login do Firebase. Vincular conta é ação sensível, então o login precisa ter até dez minutos: um
+ * token roubado e antigo não serve. Com FIREBASE_WEB_API_KEY (chave pública do projeto), pergunta também ao Firebase se a conta foi desativada ou a sessão revogada.
+ */
+export async function firebaseUid(e: Env, token: string, origin = ''): Promise<string> {
+  const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'Login do Firebase não configurado.');
+  const c = await verifyJwt(token, 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', (c) => c.iss === 'https://securetoken.google.com/' + p && c.aud === p && c.exp > t && c.iat <= t + 60 && c.auth_time <= t + 60 && c.auth_time > t - RECENT && typeof c.sub === 'string' && !!c.sub);
+  if (!c) throw no();
+  if (e.FIREBASE_WEB_API_KEY) {
+    const r = await egress('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(e.FIREBASE_WEB_API_KEY), { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { referer: origin + '/' } : {}) }, body: JSON.stringify({ idToken: token }) }), u = ((await r.json().catch(() => ({}))) as any).users?.[0];
+    // 403: a chave da web tem restrição que barra a consulta. O login pode ser bom, mas sem conferir ele não entra.
+    if (r.status >= 500 || r.status === 403) throw new ApiError('unavailable', 'O serviço de login não respondeu.');
+    if (!r.ok || u?.localId !== c.sub || u.disabled || Number(u.validSince ?? 0) > c.auth_time) throw no();
+  }
+  return c.sub;
 }
 /** Junta o aparelho à conta do login. O que a conta anônima tinha vai junto; em caso de mesmo item, vale o da conta. */
 export async function linkFirebase(e: Env, who: Principal, uid: string): Promise<string> {
@@ -75,16 +86,26 @@ export async function linkFirebase(e: Env, who: Principal, uid: string): Promise
 }
 
 // ---- painel: segredo longo + TOTP, sessão de uma hora em cookie próprio
+const CONFIRMED = 300;
 export async function adminLogin(e: Env, r: Request, b: { token: string; totp: string }): Promise<string> {
   sameOrigin(r);
   if (!e.ADMIN_TOKEN || e.ADMIN_TOKEN.length < 24 || !e.ADMIN_TOTP_SECRET) throw new ApiError('unavailable', 'Painel não configurado.');
   if (!(await take(e, 'admin:' + await address(r), 5, 1, 900))) { await incident(e, 'painel', 'tentativas demais de um mesmo endereço'); throw new ApiError('rate_limited', '', 900); }
   const step = await totpStep(e.ADMIN_TOTP_SECRET, b.totp), ok = await sameSecret(b.token, e.ADMIN_TOKEN);
   if (!ok || step === null || !(await take(e, 'totp:' + step, 1))) { await audit(e, 'painel', 'login recusado', ''); throw new ApiError('unauthorized', 'Segredo ou código incorreto.'); }
-  const token = randomId('nxa_', 32); await db.run(e, 'INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)', await sha256(token), now() + 3600);
+  const token = randomId('nxa_', 32); await db.run(e, 'INSERT INTO admin_sessions(token_hash,expires_at,confirmed_until) VALUES(?,?,?)', await sha256(token), now() + 3600, now() + CONFIRMED);
   await audit(e, 'administrador', 'login', ''); return token;
 }
 export async function admin(e: Env, r: Request): Promise<string> {
   const h = await sha256(cookie(r, ADMIN_COOKIE)); if (!(await db.one(e, 'SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires_at>?', h, now()))) throw new ApiError('unauthorized');
   sameOrigin(r); return h;
+}
+/** Ação que apaga, exporta, publica ou muda proteção: vale por cinco minutos depois do login ou de um código novo. */
+export async function confirmed(e: Env, r: Request): Promise<void> {
+  if (!(await db.one(e, 'SELECT 1 FROM admin_sessions WHERE token_hash=? AND confirmed_until>?', await admin(e, r), now()))) throw new ApiError('reauth_required');
+}
+export async function confirm(e: Env, session: string, code: string): Promise<void> {
+  if (!(await take(e, 'confirm:' + session, 5, 1, 900))) { await incident(e, 'painel', 'códigos errados demais numa sessão'); throw new ApiError('rate_limited', '', 900); }
+  const step = await totpStep(e.ADMIN_TOTP_SECRET ?? '', code); if (step === null || !(await take(e, 'totp:' + step, 1))) { await audit(e, 'painel', 'confirmação recusada', ''); throw new ApiError('forbidden', 'Código incorreto ou já usado.'); }
+  await db.run(e, 'UPDATE admin_sessions SET confirmed_until=? WHERE token_hash=?', now() + CONFIRMED, session); await audit(e, 'administrador', 'confirmação', '');
 }

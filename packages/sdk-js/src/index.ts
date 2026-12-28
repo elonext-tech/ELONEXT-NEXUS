@@ -9,6 +9,7 @@ export interface SyncItem { collection: string; id: string; rev: number; deleted
 export interface SyncResult { rev: number; more: boolean; items: SyncItem[]; conflicts: SyncItem[]; rejected: Array<{ id: string; reason: string }> }
 export interface Hit { id: number; title: string; excerpt: string; url?: string; source?: string; license?: string; topic?: string; confidence?: number }
 export interface Live { status?(text: string): void; delta?(text: string): void; /** Troca tudo o que já foi mostrado. */ replace?(text: string): void }
+export interface WebConfig { firebase: { apiKey: string; authDomain: string; projectId: string; appId: string; messagingSenderId: string } | null; recaptcha_site_key: string | null }
 /** Onde a credencial fica. Sem isto, vale o cookie HttpOnly do navegador, que o código da página não lê. */
 export interface TokenStore { load(): Promise<string | null>; save(token: string | null): Promise<void> }
 export const memoryToken = (t: string | null = null): TokenStore => ({ load: async () => t, save: async (v) => { t = v; } });
@@ -36,7 +37,7 @@ export class NexusClient {
   }
   private json = async <T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> => (await this.send(method, path, body, signal, headers)).json() as Promise<T>;
 
-  async register(b: { platform: 'web' | 'windows' | 'linux' | 'macos'; app_version?: string; name?: string; invite?: string; link_code?: string }): Promise<void> {
+  async register(b: { platform: 'web' | 'windows' | 'linux' | 'macos'; app_version?: string; name?: string; invite?: string; link_code?: string; id_token?: string }): Promise<void> {
     const r = await this.json<{ token?: string }>('POST', '/v1/devices/register', { ...b, ...(this.o.token ? {} : { cookie: true }) }); if (this.o.token) await this.o.token.save(r.token ?? null);
   }
   async ask(q: Question, live: Live = {}, signal?: AbortSignal): Promise<Answer> {
@@ -59,7 +60,9 @@ export class NexusClient {
   }
   search = (query: string, cursor?: string) => this.json<{ items: Hit[]; next_cursor?: string }>('POST', '/v1/search', { query, ...(cursor ? { cursor } : {}) });
   feedback = (answer_id: string, verdict: 'good' | 'wrong' | 'outdated' | 'unsafe', comment?: string) => this.json('POST', '/v1/feedback', { answer_id, verdict, ...(comment ? { comment } : {}) });
-  account = () => this.json<{ id: string; device_id: string; settings: Settings }>('GET', '/v1/account');
+  config = () => this.json<WebConfig>('GET', '/v1/config');
+  linkGoogle = (id_token: string) => this.json<{ account_id: string }>('POST', '/v1/account/firebase', { id_token });
+  account = () => this.json<{ id: string; device_id: string; google?: boolean; settings: Settings }>('GET', '/v1/account');
   settings = (s: Settings) => this.json<{ id: string; settings: Settings }>('PATCH', '/v1/account', s);
   devices = () => this.json<{ current: string; items: Array<{ id: string; platform: string; name: string | null; created_at: number }> }>('GET', '/v1/devices');
   removeDevice = (id: string) => this.json('DELETE', '/v1/devices/' + id);

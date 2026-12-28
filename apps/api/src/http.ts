@@ -1,6 +1,6 @@
 import { ERRORS, validate } from '@nexus/contracts';
 const TITLES: Record<string, string> = {
-  invalid_request: 'Pedido inválido.', unauthorized: 'Entre novamente.', forbidden: 'Sem permissão.', not_found: 'Não encontrado.', method_not_allowed: 'Método não aceito.', conflict: 'Conflito.',
+  invalid_request: 'Pedido inválido.', unauthorized: 'Entre novamente.', forbidden: 'Sem permissão.', reauth_required: 'Confirme com o código de 6 dígitos.', not_found: 'Não encontrado.', method_not_allowed: 'Método não aceito.', conflict: 'Conflito.',
   payload_too_large: 'Conteúdo grande demais.', unsupported_media: 'Formato não aceito.', rate_limited: 'Muitos pedidos em pouco tempo.', quota_exhausted: 'O limite de hoje acabou.', internal: 'Falha interna.', unavailable: 'Serviço indisponível.',
 };
 export class ApiError extends Error {
@@ -32,7 +32,7 @@ export async function readBody<T>(r: Request, schema: string, max: number): Prom
   return { body: body as T, raw };
 }
 /** Só estes endereços podem ser chamados pela central. Nada vindo do usuário ou de um modelo escolhe o destino. */
-const EGRESS = /^(?:(?:pt|en|es)\.wikipedia\.org|www\.wikidata\.org|commons\.wikimedia\.org|api\.crossref\.org|api\.groq\.com|openrouter\.ai|generativelanguage\.googleapis\.com|www\.googleapis\.com|[a-z0-9]{10,40}\.supabase\.co|[a-z0-9-]+(?:\.[a-z0-9-]+)?\.turso\.io)$/;
+const EGRESS = /^(?:(?:pt|en|es)\.wikipedia\.org|www\.wikidata\.org|commons\.wikimedia\.org|api\.crossref\.org|api\.groq\.com|openrouter\.ai|generativelanguage\.googleapis\.com|www\.googleapis\.com|identitytoolkit\.googleapis\.com|firebaseappcheck\.googleapis\.com|[a-z0-9]{10,40}\.supabase\.co|[a-z0-9-]+(?:\.[a-z0-9-]+)?\.turso\.io)$/;
 export async function egress(url: string, init: RequestInit & { timeoutMs?: number; maxBytes?: number } = {}): Promise<Response> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || u.port || u.username || !EGRESS.test(u.hostname)) throw new ApiError('internal', 'destino não permitido');

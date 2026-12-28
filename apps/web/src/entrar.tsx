@@ -1,0 +1,51 @@
+import 'virtual:tokens.css';
+import './base.css';
+import { NexusClient, NexusError, type WebConfig } from '@nexus/sdk-js';
+import { initializeApp } from 'firebase/app';
+import { ReCaptchaEnterpriseProvider, getToken, initializeAppCheck } from 'firebase/app-check';
+import { GoogleAuthProvider, browserPopupRedirectResolver, inMemoryPersistence, initializeAuth, signInWithPopup, signOut } from 'firebase/auth';
+import { render } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import { Brand, Field } from './ui.tsx';
+/**
+ * Entrada pela Web: convite, código ou conta Google. É a única página com código do Google, e a única que o libera na política de segurança.
+ * O login do Google vive só na memória e termina assim que a central o confere; o acesso continua no cookie da central, que a página não lê.
+ */
+const ERRORS: Record<string, string> = {
+  'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Libere e tente de novo.', 'auth/network-request-failed': 'Sem conexão com o Google.', 'auth/unauthorized-domain': 'Este endereço não está autorizado no Firebase.',
+  'auth/operation-not-allowed': 'O login com Google está desligado no Firebase.', 'auth/user-disabled': 'Esta conta foi desativada.', 'auth/too-many-requests': 'Muitas tentativas. Espere um pouco.',
+};
+const CANCELLED = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled']);
+const say = (x: unknown): string => { const code = (x as { code?: string })?.code ?? ''; return CANCELLED.has(code) ? '' : code.startsWith('auth/') ? ERRORS[code] ?? `O Google recusou o login (${code}).` : x instanceof NexusError ? x.message : 'Algo não funcionou.'; };
+
+function google(c: WebConfig) {
+  if (!c.firebase) return null; const app = initializeApp(c.firebase);
+  // App Check antes do login: assim o próprio Firebase também recebe a prova.
+  const check = c.recaptcha_site_key ? initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(c.recaptcha_site_key), isTokenAutoRefreshEnabled: false }) : null, auth = initializeAuth(app, { persistence: inMemoryPersistence, popupRedirectResolver: browserPopupRedirectResolver }); auth.languageCode = 'pt-BR';
+  return {
+    /** Sem prova, segue sem ela: quem decide se é obrigatória é a central. */
+    proof: async (): Promise<string> => check ? Promise.race([getToken(check).then((r) => r.token), new Promise<string>((ok) => setTimeout(ok, 8000, ''))]).catch(() => '') : '',
+    login: async (): Promise<string> => { const p = new GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); const { user } = await signInWithPopup(auth, p); try { return await user.getIdToken(); } finally { await signOut(auth); } },
+  };
+}
+type Google = ReturnType<typeof google>;
+
+function Entrar({ client, g, account }: { client: NexusClient; g: Google; account: { google?: boolean } | null }) {
+  const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), [code, setCode] = useState(''), [linked, setLinked] = useState(!!account?.google), [ready, setReady] = useState(false);
+  useEffect(() => { void g?.proof().then(() => setReady(true)); }, []);   // a prova vem antes do toque: esperar por ela depois faria o navegador bloquear a janela
+  const run = async (f: () => Promise<void>) => { setBusy(true); setProblem(''); try { await f(); } catch (x) { setProblem(say(x)); } setBusy(false); }, home = () => location.assign('/');
+  const invite = (e: Event) => { e.preventDefault(); const v = code.trim(); void run(async () => { await client.register({ platform: 'web', ...(/^[A-Za-z2-9]{5}-[A-Za-z2-9]{5}$/.test(v) ? { link_code: v } : { invite: v }) }); home(); }); };
+  const withGoogle = () => run(async () => { const id_token = await g!.login(), v = code.trim(); if (account) { await client.linkGoogle(id_token); setLinked(true); } else { await client.register({ platform: 'web', id_token, ...(v ? { invite: v } : {}) }); home(); } });
+  const note = problem && <p class="danger" role="alert">{problem}</p>;
+  if (account) return <main><div class="column"><Brand title="Conta Google" /><p role="status">{linked ? 'Conta vinculada. Em outro aparelho, entre com a mesma conta Google.' : 'Vincule para recuperar seus dados ao trocar de aparelho.'}</p>{!linked && g && <button class="primary" disabled={busy || !ready} onClick={withGoogle}>Vincular conta Google</button>}{note}<a href="/#ajustes">Voltar</a></div></main>;
+  return <main><form class="column" onSubmit={invite}><Brand title="ELONEXT" /><p>Use o convite, ou o código mostrado em outro aparelho seu.</p><Field label="Convite ou código"><input name="code" required autocomplete="off" autocapitalize="none" value={code} onInput={(e) => setCode(e.currentTarget.value)} /></Field><button class="primary" disabled={busy}>Entrar</button>
+    {g && <><button type="button" disabled={busy || !ready} onClick={withGoogle}>Entrar com Google</button><p class="soft">Na primeira vez com Google, preencha também o convite.</p></>}{note}</form></main>;
+}
+
+const root = document.getElementById('app')!, plain = new NexusClient(), config = await plain.config().catch((): WebConfig => ({ firebase: null, recaptcha_site_key: null })), g = google(config);
+const client = new NexusClient({ fetch: async (url, init) => { const token = init?.method === 'POST' && g ? await g.proof() : ''; return fetch(url, { ...init, headers: { ...init?.headers as Record<string, string>, ...(token ? { 'x-firebase-appcheck': token } : {}) } }); } });
+function Page() {
+  const [account, setAccount] = useState<{ google?: boolean } | null | undefined>(undefined); useEffect(() => { plain.account().then(setAccount, () => setAccount(null)); }, []);
+  return account === undefined ? <main><p class="column soft">Abrindo</p></main> : <Entrar client={client} g={g} account={account} />;
+}
+render(<Page />, root);

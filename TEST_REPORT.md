@@ -1,23 +1,26 @@
 # Relatório de testes
 
-28/12/2026, revisão deste commit. Cada linha diz onde rodou. Os serviços com credencial real ainda não foram comprovados. Nada foi testado em emulador Android nem em aparelho físico.
+28/12/2026, revisão deste commit. Cada linha diz onde rodou. Os serviços com credencial real foram provados pela própria central; resultados na seção 4. Nada foi testado em emulador Android nem em aparelho físico.
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 199 de 199, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 243 de 243, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 ## 2. Reais neste computador (Linux x86)
 
 | O quê | Resultado |
 |---|---|
-| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 14 de 14 etapas: entrada, conversa, fontes, dois aparelhos, sem rede, painel, exclusão |
+| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 15 de 15 etapas: entrada, conversa, fontes, dois aparelhos, sem rede, painel, confirmação, exclusão |
+| Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 9 de 9 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
+| Scripts reais do Google em `/entrar`, no Chromium, com chaves falsas | reCAPTCHA e login carregam sem bloqueio da política de segurança; o Google recusa as chaves falsas |
 | SDK Java | 15 de 15 |
 | Adaptador contra o PR 3 do POCO (`c290102d`) | 12 de 12 |
 | Esquema do Supabase em PostgreSQL 16 local | A chave de serviço lê e grava; anônimo e autenticado são recusados |
 | Publicação, `wrangler deploy --dry-run` | Monta: 52 KB comprimidos |
 | `npm audit` | 0 vulnerabilidades conhecidas |
+| ZAP, Semgrep, ESLint, Gitleaks, OSV-Scanner e emulador do Firebase | [SECURITY_REPORT.md](SECURITY_REPORT.md), seção Ferramentas |
 | Varredura de chaves no repositório | Só valores fictícios dos testes |
 | Código do Windows, `cargo check` para `x86_64-pc-windows-gnu` | Sem erros. Só verificação de tipos: não gerou nem abriu instalador |
 
@@ -37,14 +40,50 @@
 | `/v1/health`, 25 pedidos | p50 72 ms, p95 127 ms |
 | `/v1/version`, 25 pedidos | p50 48 ms, p95 81 ms |
 
-## 4. Não executados
+## 4. Reais, com credenciais, executados pela própria central
+
+28/12/2026, 16:10 a 16:56 UTC, revisão `7de2f43`. 24 passos: 19 provados, 1 sem valor, 1 falha e 3 pendentes. Os tempos são medidos dentro da central.
+
+| Passo | Resultado |
+|---|---|
+| D1, gravar e ler | Provado, 356 ms |
+| KV, gravar e ler | Provado, 272 ms |
+| Workers AI | Provado, 168 ms, 5 neurônios |
+| Groq | Provado, 353 ms; 99 de 100 pedidos do dia restantes |
+| Supabase, gravar a cópia | Provado, 1.188 ms |
+| Convite: errado recusado, duas contas criadas | Provado |
+| Painel: login errado e origem estranha recusados | Provado; nenhum login do proprietário até a prova |
+| Agentes locais: conta e comando sem rede | Provado |
+| Troca de provedor | Provado: chave inválida no Groq, OpenRouter falhou, Workers AI respondeu em 2.084 ms |
+| Custo zero | Provado: 3 de 3 provedores pagos bloqueados, 24 de 8.000 neurônios no dia, nenhum custo |
+| Isolamento | Provado: a outra conta não encontra a nota, e nenhuma cópia foi ao coletivo |
+| Limpeza | Provado: contas de teste apagadas |
+| Recuperação da cópia | **Sem valor**: a cópia tinha 0 itens. O passo foi corrigido para exigir itens |
+| OpenRouter | **Falhou**: HTTP 404. Causa não provada: modelo fora do catálogo ou conta sem permissão para modelos gratuitos |
+| Gemini | Pendente: a chave conecta; gerar espera a confirmação do plano gratuito |
+| Firebase, dois passos | Pendente: `FIREBASE_PROJECT_ID` não está no cofre da central |
+
+### Conhecimento coletivo entre duas contas
+
+| Pergunta | Conta | Caminho | Tempo | Chamadas externas | Tokens |
+|---|---|---|---|---|---|
+| O que é osmose? | A | Wikipédia | 1.610 ms | 1 | 0 |
+| A mesma | B | Cache | 143 ms | 0 | 0 |
+| Com outras palavras | B | Cache | 133 ms | 0 | 0 |
+| Com IA e pesquisa desligadas | B | Cache | 161 ms | 0 | 0 |
+| Para que serve o baço? | A | Wikipédia e modelo | 2.576 ms | 2 | 1.234 |
+| A mesma | B | Cache | 131 ms | 0 | 0 |
+
+A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token. O item ficou guardado com fonte, licença e validade. São duas perguntas: provam o mecanismo, não a economia média de uso.
+
+## 5. Não executados
 
 | O quê | Falta |
 |---|---|
 | Verificação no GitHub (`ci.yml`) | A máquina não iniciou: pagamento pendente ou limite de gasto na conta da organização |
-| Escrita no D1, KV, Workers AI, Groq, OpenRouter, Supabase, conhecimento coletivo entre duas contas, troca de provedor | Aceite do PR com a homologação automática |
+| OpenRouter, Firebase (login falso, provedor Google, domínio e App Check) e recuperação com itens, contra os serviços reais | Aceite do PR; rodam sozinhos em cerca de 10 minutos |
 | Imagem pelo Gemini | Confirmação humana do Free tier |
-| Login real no Firebase | Uma pessoa entrar com a conta de teste |
+| Login real com Google e prova real do App Check | Aceite do PR e uma pessoa entrar em `/entrar`; a contagem aparece em `/v1/homologation`, campo `web` |
 | Turso | Adiado pelo proprietário |
 | Pesquisa nas fontes reais | A rede desta sessão bloqueia a Wikimedia |
 | Android em emulador e aparelho | Integração no projeto POCO |
@@ -52,7 +91,7 @@
 | Voz no navegador, leitor de tela | Teste humano |
 | Limite de 10 ms de CPU do plano gratuito nas perguntas | A homologação automática acusa passo interrompido |
 
-## 5. Medições
+## 6. Medições
 
 `node benchmarks/run.ts`, resultado em `benchmarks/result.json`. Servidor e banco locais, sem rede, 5.000 itens sintéticos, 4 núcleos Xeon 2,60 GHz. Não vale como desempenho da Cloudflare nem de celular.
 
@@ -66,7 +105,7 @@
 
 A primeira execução foi descartada: media limites de uso e um endereço errado. O programa agora reprova quando isso acontece.
 
-## 6. Defeitos encontrados pelos testes e corrigidos
+## 7. Defeitos encontrados pelos testes e corrigidos
 
 - Modelos aceitos pelo formato do nome, e não por lista.
 - "O que é fotossíntese?" herdava o assunto da mensagem anterior.
@@ -76,7 +115,7 @@ A primeira execução foi descartada: media limites de uso e um endereço errado
 - O teste do Gemini gerava conteúdo antes da confirmação da cota gratuita.
 - O ícone do computador impedia a compilação.
 
-## 7. Qualidade por área
+## 8. Qualidade por área
 
 Não atribuo nota 9 sem prova. A coluna conta critérios com evidência; a área só fecha com todos.
 

@@ -43,7 +43,7 @@ describe('linguagem', () => {
 describe('privacidade', () => {
   test.each([
     ['meu cpf é 529.982.247-25', 'cpf'], ['cartão 4111 1111 1111 1111', 'card'], ['escreve para ana@exemplo.com', 'email'],
-    ['liga para (11) 98765-4321', 'phone'], ['minha senha é azul123', 'secret'], ['chave sk-abcdefghijklmnopqrstuvwxyz123456', 'secret'],
+    ['liga para (11) 98765-4321', 'phone'], ['minha senha é azul123', 'secret'], ['chave sk-' + 'abcdefghijklmnopqrstuvwxyz123456', 'secret'],
     ['estou em -23.55052, -46.633308', 'location'], ['empresa 11.222.333/0001-81', 'cnpj'],
   ])('%s → %s', (t, kind) => { expect(scan(t).kinds).toContain(kind); expect(redact(t)).toContain('[removido]'); });
   test('números comuns não são dados pessoais', () => {
@@ -77,6 +77,7 @@ describe('intenção', () => {
   ])('comando local: %s', (t, name, args) => {
     const i = detectIntent(t); expect(i.type).toBe('command'); expect(i.command).toMatchObject({ name, args });
   });
+  test('texto enorme de pontos não gasta o processador', () => { const x = 'quanto é ' + '.'.repeat(3980) + '1', t = performance.now(); for (let i = 0; i < 50; i++) detectIntent(x); expect(performance.now() - t).toBeLessThan(400); });
   test('ação sensível pede confirmação', () => expect(detectIntent('manda uma mensagem para o João dizendo cheguei').command).toMatchObject({ name: 'send_message', confirm: true }));
   test.each([
     ['quem descobriu o Brasil', 'knowledge'], ['escreve um poema sobre o mar', 'creative'], ['traduz bom dia para inglês', 'translate'],
@@ -88,6 +89,7 @@ describe('intenção', () => {
 describe('cálculo sem modelo', () => {
   test.each([['quanto é 15% de 200', 30], ['2 + 3 * 4', 14], ['(2+3)*4', 20], ['raiz quadrada de 144', 12], ['10 dividido por 4', 2.5],
     ['7 vezes 8', 56], ['2 elevado a 10', 1024], ['1.250,50 + 9,50', 1260], ['-3 + 5', 2]])('%s = %s', (t, v) => expect(calculate(t)).toBeCloseTo(v as number));
+  test('sequência enorme de algarismos não gasta o processador', () => { const t = performance.now(); for (let i = 0; i < 50; i++) expect(calculate('1'.repeat(3999) + '!')).toBeNull(); expect(performance.now() - t).toBeLessThan(500); });
   test('o que não é conta fica de fora', () => { for (const t of ['quanto custa um carro', '1/0', '2 +', 'segunda guerra', '1945']) expect(calculate(t)).toBeNull(); });
 });
 

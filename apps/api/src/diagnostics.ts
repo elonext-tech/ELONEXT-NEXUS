@@ -32,7 +32,9 @@ function probe(e: Env, f: Record<string, string>, id: string): Probe | null {
         if (id === 'openrouter') {
           const d = ((await (await call(base + '/key', { headers: key })).json()) as any).data ?? {}, q = d.free_model_daily_requests;
           if (d.is_free_tier === false) throw new Bad('esta conta já comprou créditos; use uma conta sem créditos para garantir custo zero');
-          if (q) quota = { used: q.used, limit: q.limit, remaining: q.remaining, unit: 'pedidos por dia', source: 'provedor' }; return;
+          if (q) quota = { used: q.used, limit: q.limit, remaining: q.remaining, unit: 'pedidos por dia', source: 'provedor' };
+          const r = await egress(`${base}/models/${m.id}/endpoints`, { headers: key, timeoutMs: 15_000 }), live = r.ok && ((await r.json()) as any).data?.endpoints?.length; if (r.status === 404 || r.ok && !live) throw new Bad(`o OpenRouter não oferece mais o modelo ${m.id}`);
+          if (!r.ok) throw new Bad(status(r.status)); return;
         }
         const list = ((await (await call(base + '/models', { headers: key })).json()) as any).data as Array<{ id: string }> | undefined;
         if (!list?.some((x) => x.id.replace(/^models\//, '') === m.id)) throw new Bad(`o modelo autorizado ${m.id} não aparece no catálogo da conta`);
@@ -41,7 +43,7 @@ function probe(e: Env, f: Record<string, string>, id: string): Probe | null {
         // A API do Gemini não informa se o projeto tem faturamento. Gerar só depois que o proprietário confere e liga no painel.
         if (id === 'gemini' && f['provider.gemini.enabled'] !== 'on') return false;
         if (!(await take(e, 'provider:' + p.id, p.dailyRequests))) throw new Bad('a cota diária da central para este provedor acabou');
-        const r = await call(p.endpoint!, { method: 'POST', headers: { ...key, 'content-type': 'application/json' }, body: JSON.stringify(payload(p, m!, [{ role: 'user', content: id === 'gemini' ? [{ type: 'text', text: 'Qual é a cor desta imagem? Uma palavra.' }, { type: 'image_url', image_url: { url: RED } }] : 'Responda só: ok' }], 64, false)) }), j = await r.json() as any;
+        const r = await egress(p.endpoint!, { timeoutMs: 15_000, method: 'POST', headers: { ...key, 'content-type': 'application/json' }, body: JSON.stringify(payload(p, m!, [{ role: 'user', content: id === 'gemini' ? [{ type: 'text', text: 'Qual é a cor desta imagem? Uma palavra.' }, { type: 'image_url', image_url: { url: RED } }] : 'Responda só: ok' }], 64, false)) }); await checked(Promise.resolve(r)).catch((x) => { throw id === 'openrouter' && r.status === 404 ? new Bad('a conta não permite modelos gratuitos que usam o conteúdo: veja openrouter.ai/settings/privacy') : x; }); const j = await r.json() as any;
         if (await charged(e, p, j.usage)) throw new Bad('o provedor informou custo diferente de zero e foi desligado'); if (!j.choices?.length) throw new Bad('resposta sem conteúdo');
         const limit = Number(r.headers.get('x-ratelimit-limit-requests')), left = Number(r.headers.get('x-ratelimit-remaining-requests')); if (limit) quota = { limit, remaining: left, unit: 'pedidos por dia', source: 'provedor' };
         return quota;

@@ -47,6 +47,11 @@ describe('diagnóstico', () => {
     n.net = () => ({ json: { data: [{ id: 'outro' }] } }); r = await run(); expect(r.state).toBe('error'); expect(r.error.detail).toContain('openai/gpt-oss-120b');
     n.net = groq; r = await run(); expect(r).toMatchObject({ state: 'tested', error: null });
   });
+  test('OpenRouter: 404 diz se o modelo saiu do catálogo ou se a conta bloqueia modelos gratuitos', async () => {
+    n = await Nexus.start({ OPENROUTER_API_KEY: 'a', NEXUS_ENV: 'homologacao' }); let listed = false; const headers = await n.admin(), run = async () => (await n.call('POST', '/admin/v1/diagnostics/openrouter', undefined, { headers })).json;
+    n.net = (u) => u.pathname.endsWith('/key') ? { json: { data: { is_free_tier: true } } } : u.pathname.endsWith('/endpoints') && listed ? { json: { data: { endpoints: [{}] } } } : { status: 404 };
+    expect((await run()).error.detail).toMatch(/não oferece mais o modelo/); listed = true; expect((await run()).error.detail).toMatch(/settings\/privacy/);
+  });
   test('OpenRouter com créditos comprados é recusado, mesmo que a chave funcione', async () => {
     n = await Nexus.start({ OPENROUTER_API_KEY: 'a', NEXUS_ENV: 'homologacao' }); n.net = (u) => u.pathname.endsWith('/key') ? { json: { data: { is_free_tier: false, free_model_daily_requests: { used: 2, limit: 1000, remaining: 998 } } } } : chat('ok');
     const r = (await n.call('POST', '/admin/v1/diagnostics/openrouter', undefined, { headers: await n.admin() })).json; expect(r.state).toBe('error'); expect(r.error.detail).toMatch(/créditos/); expect(n.bodies.some((b) => b?.model)).toBe(false);

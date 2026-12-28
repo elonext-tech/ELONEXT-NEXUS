@@ -46,3 +46,7 @@ test('conversa sem autorização nunca sai do aparelho; busca pessoal é local',
 test('sem cofre no computador, o acesso vale só até fechar', async () => {
   const { vaultToken } = await import('../src/platform.ts'), broken = async () => { throw 'sem cofre'; }, a = vaultToken(broken as never); expect(await a.load()).toBeNull(); await a.save('nxd_x'); expect(await a.load()).toBe('nxd_x'); expect(await vaultToken(broken as never).load()).toBeNull();
 });
+test('mudou de conta: busca tudo de novo, larga o que era da outra e guarda o que ainda não foi enviado', async () => {
+  const kv = memoryKv(), old = new Server(), s = await Store.open(kv, { sync: (a, b) => remote.sync(a, b) }); let remote = old; await s.put('note', { text: 'da conta antiga' }); await s.sync(); remote = new Server(); for (let i = 0; i < 1; i++) await remote.sync(0, [{ collection: 'note', id: 'n1', base_rev: 0, data: { text: 'da conta nova' } }]);
+  old.down = true; await s.put('note', { text: 'ainda aqui' }); await s.adopt(); await s.sync(); const text = (x: Store) => x.list('note').map((i) => i.data.text).sort(); expect(text(s)).toEqual(['ainda aqui', 'da conta nova']); expect(text(await Store.open(kv, remote))).toEqual(['ainda aqui', 'da conta nova']);
+});

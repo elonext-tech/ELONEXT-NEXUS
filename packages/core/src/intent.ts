@@ -12,6 +12,7 @@ const cmd = (name: CommandName, args: Command['args'] = {}, confirm = false): In
 const QUESTION = /^(?:o que|que|qual|quais|quem|quando|onde|como|por que|quant)\b/;
 
 function command(raw: string): Intent | null {
+  if (raw.length > 700) return null;   // o maior comando tem 500 caracteres de texto
   const f = fold(raw).replace(/[?!]+/g, ' ').replace(/\s+/g, ' ').trim(), n = f.replace(/^(?:elonext,? |por favor,? )+/, '');
   let m: RegExpMatchArray | null;
   if (/^(?:que horas (?:sao|e)|que dia e hoje|qual a (?:hora|data)(?: de hoje)?)$/.test(n)) return cmd('show_time');

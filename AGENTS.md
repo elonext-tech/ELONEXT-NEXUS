@@ -20,6 +20,7 @@ Leia `PROGRESS.md` antes de começar e atualize antes de parar.
 npm ci && npm run build
 npm run check                              # tipos e testes simulados
 node apps/web/test/e2e.mjs                 # navegador real, servidor local
+node apps/web/test/entrar.mjs              # login com Google: SDK real, Google simulado
 npm test -w apps/desktop                   # regras nativas do computador
 (cd sdk/java && ./gradlew test)
 integration/poco/check.sh <clone do POCO> [revisão]

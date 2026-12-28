@@ -34,7 +34,7 @@ export const schemas: Record<string, Schema> = {
   SearchRequest: obj({ query: str(500, { minLength: 1 }), limit: int({ minimum: 1, maximum: 20 }), topic: str(40), cursor: str(20, { pattern: '^\\d*$' }) }, ['query']),
   SearchResponse: open(obj({ items: list(open(obj({ id: int(), title: str(500), excerpt: str(4000), url: str(2000), source: str(200), license: str(100), topic: str(40), confidence: { type: 'number' }, verified_at: int() }, ['id', 'title', 'excerpt'])), 20), next_cursor: str(20) }, ['items'])),
   FeedbackRequest: obj({ answer_id: str(64, { minLength: 1 }), verdict: str(10, { enum: ['good', 'wrong', 'outdated', 'unsafe'] }), comment: str(1000) }, ['answer_id', 'verdict']),
-  RegisterRequest: obj({ platform: str(10, { enum: ['android', 'web', 'windows', 'linux', 'macos'] }), app_version: str(40), name: str(80), invite: str(100), link_code: str(20), cookie: { type: 'boolean', description: 'Navegador: a credencial vai em cookie HttpOnly e não aparece na resposta.' } }, ['platform']),
+  RegisterRequest: obj({ platform: str(10, { enum: ['android', 'web', 'windows', 'linux', 'macos'] }), app_version: str(40), name: str(80), invite: str(100), link_code: str(20), id_token: str(4000, { description: 'Login do Firebase de até dez minutos. Entra na conta já vinculada; com convite, cria e vincula.' }), cookie: { type: 'boolean', description: 'Navegador: a credencial vai em cookie HttpOnly e não aparece na resposta.' } }, ['platform']),
   RegisterResponse: open(obj({ device_id: str(64), account_id: str(64), token: str(100) }, ['device_id', 'account_id'])),
   LinkResponse: open(obj({ code: str(20), expires_at: int() }, ['code', 'expires_at'])),
   FirebaseRequest: obj({ id_token: str(4000, { minLength: 20 }) }, ['id_token']),
@@ -48,6 +48,7 @@ export const schemas: Record<string, Schema> = {
   Problem: open(obj({ type: str(100), title: str(300), status: int(), code: str(40), detail: str(1000), retry_after: int(), request_id: str(64) }, ['title', 'status', 'code'])),
   Any: { type: 'object', additionalProperties: true },
   AdminLogin: obj({ token: str(200, { minLength: 1 }), totp: str(6, { pattern: '^\\d{6}$' }) }, ['token', 'totp']),
+  AdminConfirm: obj({ totp: str(6, { pattern: '^\\d{6}$' }) }, ['totp']),
   AdminFlag: obj({ key: str(60, { pattern: '^[a-z][a-z0-9_.-]*$' }), value: str(500) }, ['key', 'value']),
   AdminKnowledge: obj({ action: str(12, { enum: ['approve', 'reject', 'quarantine', 'edit', 'archive'] }), body: str(8000), reason: str(500) }, ['action']),
   AdminIngest: obj({ items: list(obj({ title: str(500, { minLength: 1 }), body: str(8000, { minLength: 1 }), url: str(2000), source: str(60, { minLength: 1 }), license: str(100, { minLength: 1 }), author: str(300), topic: str(40), language: str(5), published_at: str(30) }, ['title', 'body', 'source', 'license']), 50) }, ['items']),
@@ -55,7 +56,7 @@ export const schemas: Record<string, Schema> = {
 };
 
 export const ERRORS: Record<string, number> = {
-  invalid_request: 400, unauthorized: 401, forbidden: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
+  invalid_request: 400, unauthorized: 401, forbidden: 403, reauth_required: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
   rate_limited: 429, quota_exhausted: 429, internal: 500, unavailable: 503,
 };
 type Op = [method: string, path: string, summary: string, body: string | null, response: string, auth: 'none' | 'device' | 'admin'];
@@ -63,7 +64,8 @@ export const OPERATIONS: Op[] = [
   ['get', '/v1/health', 'Estado do serviço e do banco', null, 'Any', 'none'],
   ['get', '/v1/version', 'Versão do serviço e do contrato', null, 'Any', 'none'],
   ['get', '/v1/capabilities', 'O que está implementado e ligado agora', null, 'Any', 'none'],
-  ['get', '/v1/homologation', 'Resultado da prova real feita pela própria central; sai do ar em sete dias', null, 'Any', 'none'],
+  ['get', '/v1/config', 'Valores públicos que a página de entrada usa: login do Google e App Check', null, 'Any', 'none'],
+  ['get', '/v1/homologation', 'Resultado da prova real feita pela própria central; exige o painel, salvo se ele abrir', null, 'Any', 'admin'],
   ['post', '/v1/devices/register', 'Cadastra um aparelho (convite) ou junta a uma conta (código)', 'RegisterRequest', 'RegisterResponse', 'none'],
   ['post', '/v1/devices/link', 'Cria código de 10 minutos para juntar outro aparelho', null, 'LinkResponse', 'device'],
   ['get', '/v1/devices', 'Aparelhos da conta', null, 'Any', 'device'],
@@ -82,6 +84,8 @@ export const OPERATIONS: Op[] = [
   ['post', '/v1/account/firebase', 'Vincula a conta a um login do Firebase', 'FirebaseRequest', 'Any', 'device'],
   ['post', '/admin/v1/login', 'Entra no painel (segredo + código TOTP)', 'AdminLogin', 'Any', 'none'],
   ['post', '/admin/v1/logout', 'Encerra a sessão do painel', null, 'Any', 'admin'],
+  ['post', '/admin/v1/confirm', 'Repete o código de 6 dígitos para liberar ações sensíveis por cinco minutos', 'AdminConfirm', 'Any', 'admin'],
+  ['delete', '/admin/v1/sessions', 'Encerra todas as sessões do painel', null, 'Any', 'admin'],
   ['get', '/admin/v1/overview', 'Indicadores, cotas, provedores, agentes, incidentes', null, 'Any', 'admin'],
   ['get', '/admin/v1/knowledge', 'Lista o conhecimento por estado', null, 'Any', 'admin'],
   ['post', '/admin/v1/knowledge', 'Inclui conhecimento com fonte e licença', 'AdminIngest', 'Any', 'admin'],

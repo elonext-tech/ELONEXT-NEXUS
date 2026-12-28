@@ -1,6 +1,7 @@
 import { db, now, today, type Env } from './env.ts';
 import { sha256 } from './crypto.ts';
 import { ApiError, egress } from './http.ts';
+import { IDLE_DAYS } from './auth.ts';
 import { audit, incident } from './limits.ts';
 import { licenseOk } from './sources.ts';
 
@@ -32,8 +33,11 @@ export async function maintain(e: Env): Promise<Record<string, number | string>>
     db.st(e, 'DELETE FROM admin_sessions WHERE expires_at<? RETURNING 1', t), db.st(e, 'DELETE FROM answers WHERE expires_at<? RETURNING 1', t), db.st(e, 'DELETE FROM metrics WHERE day<? RETURNING 1', today() - 90),
     db.st(e, "UPDATE knowledge SET status='archived',reason='vencido há mais de um ano' WHERE status='active' AND expires_at<? RETURNING 1", t - YEAR),
     db.st(e, 'DELETE FROM answer_refs WHERE rowid IN (SELECT r.rowid FROM answer_refs r LEFT JOIN answers a ON a.id=r.answer_id LEFT JOIN feedback f ON f.answer_id=r.answer_id WHERE a.id IS NULL AND f.answer_id IS NULL LIMIT 2000) RETURNING 1'),
-    db.st(e, 'DELETE FROM incidents WHERE at<? RETURNING 1', t - YEAR),
-  ]), names = ['cotas', 'repeticoes', 'filas', 'codigos', 'sessoes', 'respostas', 'metricas', 'arquivados', 'referencias', 'incidentes'];
+    db.st(e, 'DELETE FROM incidents WHERE at<? RETURNING 1', t - YEAR), db.st(e, 'DELETE FROM devices WHERE last_seen_day<? RETURNING 1', today() - IDLE_DAYS),
+    // Sem aparelho, sem login e sem código pendente, ninguém mais alcança a conta: guardar os dados dela não tem finalidade.
+    db.st(e, 'DELETE FROM accounts WHERE firebase_uid IS NULL AND id NOT IN (SELECT account_id FROM devices) AND id NOT IN (SELECT account_id FROM link_codes) RETURNING 1'),
+    ...['sync_items', 'feedback', 'knowledge_reports'].map((x) => db.st(e, `DELETE FROM ${x} WHERE account_id NOT IN (SELECT id FROM accounts) RETURNING 1`)),
+  ]), names = ['cotas', 'repeticoes', 'filas', 'codigos', 'sessoes', 'respostas', 'metricas', 'arquivados', 'referencias', 'incidentes', 'aparelhos', 'contas', 'memorias', 'avaliacoes', 'avisos'];
   const out: Record<string, number | string> = Object.fromEntries(names.map((n, i) => [n, r[i]!.results.length]));
   out.copia = await backup(e); return out;
 }
