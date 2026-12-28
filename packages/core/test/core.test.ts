@@ -17,6 +17,7 @@ describe('linguagem', () => {
     ['me diz qual a capital da França', 'a França tem qual capital?'],
     ['Quantos habitantes tem o Brasil?', 'qual a população do Brasil'],
     ['quem inventou o avião', 'Quem inventou os aviões?'],
+    ['O que é osmose?', 'Me explica o que significa osmose'], ['o que é osmose', 'Qual a definição de osmose?'], ['o que é osmose', 'defina osmose'],
   ])('paráfrase: %s = %s', (a, b) => expect(signature(a)).toBe(signature(b)));
   test.each([
     ['capital da França', 'capital da Alemanha'],
@@ -29,6 +30,7 @@ describe('linguagem', () => {
     ['posso tomar dipirona', 'não posso tomar dipirona'],
     ['quem foi a avó de Dom Pedro II', 'quem foi o avô de Dom Pedro II'],
     ['maior país do mundo', 'menor país do mundo'],
+    ['o que é a bandeira do Brasil', 'o que significa a bandeira do Brasil'], ['o que é osmose', 'o que é osmose reversa'],
   ])('nunca confunde: %s ≠ %s', (a, b) => expect(signature(a)).not.toBe(signature(b)));
   test('tokens de conteúdo no singular', () => expect(tokens('Os leões e as leis dos países')).toEqual(['leao', 'lei', 'pais']));
   test('idioma', () => {

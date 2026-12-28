@@ -1,6 +1,6 @@
 import { FREE_NEURONS, PROVIDERS } from './registry.ts';
 import { INTEGRATIONS, SECRETS_PAGE, type Integration } from './integrations.ts';
-import { backup } from './maintenance.ts';
+import { backup, supabase } from './maintenance.ts';
 import { charged, modelOf, payload } from './providers.ts';
 import { ApiError, egress } from './http.ts';
 import { db, now, type Env } from './env.ts';
@@ -10,14 +10,17 @@ import { turso } from './turso.ts';
 export interface Quota { used?: number; limit: number; remaining: number; unit: string; /** Quem conta: o próprio provedor ou só o contador da central. */ source: 'provedor' | 'central' }
 type State = 'unused' | 'not_configured' | 'configured' | 'connected' | 'tested' | 'simulated' | 'error';
 interface Check { at: number; simulated: number; connected: number; tested: number; ms: number; quota: string | null; error: string | null }
+/** Quadrado vermelho de 32 px: prova a leitura de imagem com o menor envio possível. */
+const RED = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAAAjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC';
 class Bad extends Error {}
 interface Probe { connect(): Promise<unknown>; /** Ausente: não há como provar daqui sem ação da pessoa. */ test?(): Promise<Quota | void | false> }
 
-const real = (e: Env): boolean => e.NEXUS_ENV === 'homologacao' || e.NEXUS_ENV === 'producao';
+export const real = (e: Env): boolean => e.NEXUS_ENV === 'homologacao' || e.NEXUS_ENV === 'producao';
 const missing = (e: Env, i: Integration): string[] => i.id === 'd1' ? [] : i.id === 'kv' ? (e.HOT ? [] : ['ligação HOT']) : i.id === 'workers_ai' ? (e.AI ? [] : ['ligação AI']) : i.secrets.filter((k) => !e[k as keyof Env]);
 /** Só o código e o significado: o corpo do erro pode repetir a chave. */
 const status = (s: number): string => `HTTP ${s}: ${s === 401 || s === 403 ? 'credencial recusada' : s === 404 ? 'recurso não encontrado' : s === 429 ? 'cota esgotada' : s >= 500 ? 'serviço fora do ar' : 'pedido recusado'}`;
-async function call(url: string, init: RequestInit = {}): Promise<Response> { const r = await egress(url, { ...init, timeoutMs: 15_000 }); if (!r.ok) { await r.body?.cancel(); throw new Bad(status(r.status)); } return r; }
+const checked = async (p: Promise<Response>): Promise<Response> => { const r = await p; if (!r.ok) { await r.body?.cancel(); throw new Bad(status(r.status)); } return r; };
+const call = (url: string, init: RequestInit = {}): Promise<Response> => checked(egress(url, { ...init, timeoutMs: 15_000 }));
 
 function probe(e: Env, f: Record<string, string>, id: string): Probe | null {
   const p = PROVIDERS.find((x) => x.id === (id === 'workers_ai' ? 'cloudflare' : id) && x.billing === 'free');
@@ -35,8 +38,10 @@ function probe(e: Env, f: Record<string, string>, id: string): Probe | null {
         if (!list?.some((x) => x.id.replace(/^models\//, '') === m.id)) throw new Bad(`o modelo autorizado ${m.id} não aparece no catálogo da conta`);
       },
       async test() {
+        // A API do Gemini não informa se o projeto tem faturamento. Gerar só depois que o proprietário confere e liga no painel.
+        if (id === 'gemini' && f['provider.gemini.enabled'] !== 'on') return false;
         if (!(await take(e, 'provider:' + p.id, p.dailyRequests))) throw new Bad('a cota diária da central para este provedor acabou');
-        const r = await call(p.endpoint!, { method: 'POST', headers: { ...key, 'content-type': 'application/json' }, body: JSON.stringify(payload(p, m!, [{ role: 'user', content: 'Responda só: ok' }], 64, false)) }), j = await r.json() as any;
+        const r = await call(p.endpoint!, { method: 'POST', headers: { ...key, 'content-type': 'application/json' }, body: JSON.stringify(payload(p, m!, [{ role: 'user', content: id === 'gemini' ? [{ type: 'text', text: 'Qual é a cor desta imagem? Uma palavra.' }, { type: 'image_url', image_url: { url: RED } }] : 'Responda só: ok' }], 64, false)) }), j = await r.json() as any;
         if (await charged(e, p, j.usage)) throw new Bad('o provedor informou custo diferente de zero e foi desligado'); if (!j.choices?.length) throw new Bad('resposta sem conteúdo');
         const limit = Number(r.headers.get('x-ratelimit-limit-requests')), left = Number(r.headers.get('x-ratelimit-remaining-requests')); if (limit) quota = { limit, remaining: left, unit: 'pedidos por dia', source: 'provedor' };
         return quota;
@@ -47,7 +52,7 @@ function probe(e: Env, f: Record<string, string>, id: string): Probe | null {
     case 'workers_ai': return { connect: async () => {}, async test() { const m = modelOf(f, p!); if (!m) throw new Bad('modelo fora da lista autorizada'); if (!(await take(e, 'neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), 5))) throw new Bad('a cota diária de neurônios acabou'); const r = await e.AI!.run(m.id, { messages: [{ role: 'user', content: 'Responda só: ok' }], max_tokens: 8 }); if (!r) throw new Bad('resposta vazia'); } };
     case 'd1': return { connect: () => db.one(e, 'SELECT 1'), async test() { const k = 'diagnostico:' + crypto.randomUUID(); await db.run(e, 'INSERT INTO leases(key,until) VALUES(?,?)', k, now()); const back = await db.all(e, 'DELETE FROM leases WHERE key=? RETURNING key', k); if (back.length !== 1) throw new Bad('gravou, mas não leu de volta'); } };
     case 'kv': return { connect: () => e.HOT!.get('diagnostico'), async test() { const v = String(now()); await e.HOT!.put('diagnostico', v, { expirationTtl: 60 }); if ((await e.HOT!.get('diagnostico')) === null) throw new Bad('gravou, mas não leu de volta'); } };
-    case 'supabase': return { connect: () => call(`${e.SUPABASE_URL}/rest/v1/nexus_backup?select=first_after&limit=1`, { headers: { apikey: e.SUPABASE_SERVICE_KEY!, authorization: 'Bearer ' + e.SUPABASE_SERVICE_KEY } }).catch((x) => { throw x instanceof Bad && x.message.startsWith('HTTP 404') ? new Bad('tabela nexus_backup ausente: rode infra/supabase/schema.sql') : x; }), async test() { if ((await backup(e)) !== 'feita') throw new Bad('conectou, mas a cópia não foi gravada'); } };
+    case 'supabase': return { connect: () => checked(supabase(e, '?select=first_after&limit=1')).catch((x) => { throw x instanceof Bad && x.message.startsWith('HTTP 404') ? new Bad('tabela nexus_backup ausente: rode infra/supabase/schema.sql') : x; }), async test() { if ((await backup(e)) !== 'feita') throw new Bad('conectou, mas a cópia não foi gravada'); } };
     case 'turso': { const d = turso(e.TURSO_URL!, e.TURSO_TOKEN!); return { connect: () => d.prepare('SELECT 1').all(), async test() { try { await d.prepare('SELECT COUNT(*) n FROM checks').all(); } catch (x) { throw /no such table/.test(String(x)) ? new Bad('conectou, mas falta aplicar o esquema (docs/RECOVERY.md)') : x; } } }; }
     case 'firebase': return { connect: () => call('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'), async test() { return (await db.one(e, 'SELECT 1 FROM accounts WHERE firebase_uid IS NOT NULL LIMIT 1')) ? undefined : false; } };
     default: return null;

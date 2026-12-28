@@ -138,7 +138,7 @@ async function write(e: Env, f: Record<string, string>, who: Principal, w: Writi
     // Com fontes, a parte só aparece depois de conferida; sem fontes não há o que conferir e ela sai na hora.
     ...(s ? { signal: s.signal, onReset: s.reset, ...(grounded ? {} : { onDelta: s.delta }) } : {}) });
   if (typeof g === 'string') { w.steps.push('modelo:' + g); return fallback(knowledge && g === 'no_provider' && w.researched && !w.failed ? 'not_found' : g); }
-  w.steps.push('modelo:' + g.provider);
+  w.steps.push('modelo:' + g.provider, ...(g.tokens ? ['tokens:' + g.tokens] : []));
   if (!grounded) { const open: Answer = done({ id: w.id, kind: 'answer', text: g.text, route: 'model', confidence: knowledge ? 0.4 : 0.7, verified: false, direct: false, citations: [], learned: false, model: g.model, steps: w.steps, ...(knowledge ? { notice: 'unsourced' } : {}) }); if (!s) return open; return open; }
   if (/NAO_ENCONTRADO/.test(g.text)) { w.steps.push('verificacao:sem resposta nas fontes'); return fallback('not_found'); }
   const check = verify(g.text, ev.map((x) => `${x.title} ${safeBody(x)}`), w.question); w.steps.push('verificacao:' + (check.ok ? 'ok' : check.reason));

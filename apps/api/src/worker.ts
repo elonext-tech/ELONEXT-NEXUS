@@ -10,6 +10,7 @@ import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
 import { audit, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
 import { diagnose, diagnostics } from './diagnostics.ts';
+import { advance, homologation } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
 import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
@@ -62,6 +63,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/health': { GET: async (c) => { let ok = false; try { ok = !!(await db.one(c.e, 'SELECT 1')); } catch { /* informado abaixo */ } return json({ status: ok ? 'ok' : 'degraded', database: ok ? 'ok' : 'indisponível', time: now() }); } },
   '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
   '/v1/capabilities': { GET: async (c) => json(capabilities(c.e, await flags(c.e))) },
+  '/v1/homologation': { GET: async (c) => json(await homologation(c.e)) },
   '/v1/openapi.json': { GET: async () => json(openapi) },
   '/v1/devices/register': { POST: async (c) => {
     const { body } = await readBody<Register>(c.r, 'RegisterRequest', 4 * KB); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
@@ -134,5 +136,5 @@ export default {
     for (const [k, v] of Object.entries({ ...cors, 'x-request-id': id, 'strict-transport-security': 'max-age=31536000' })) res.headers.set(k, v);
     return res;
   },
-  async scheduled(_: unknown, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(maintain(withDatabase(e)).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
+  async scheduled(at: { cron?: string }, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil((at.cron === '*/2 * * * *' ? advance : maintain)(withDatabase(e)).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
 };

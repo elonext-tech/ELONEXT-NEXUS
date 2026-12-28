@@ -90,6 +90,34 @@
     }
    }
   },
+  "/v1/homologation": {
+   "get": {
+    "summary": "Resultado da prova real feita pela própria central; sai do ar em sete dias",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/devices/register": {
    "post": {
     "summary": "Cadastra um aparelho (convite) ou junta a uma conta (código)",

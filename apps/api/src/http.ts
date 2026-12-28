@@ -4,6 +4,7 @@ const TITLES: Record<string, string> = {
   payload_too_large: 'Conteúdo grande demais.', unsupported_media: 'Formato não aceito.', rate_limited: 'Muitos pedidos em pouco tempo.', quota_exhausted: 'O limite de hoje acabou.', internal: 'Falha interna.', unavailable: 'Serviço indisponível.',
 };
 export class ApiError extends Error {
+  override readonly name = 'ApiError';
   readonly code: string; readonly retryAfter: number | undefined;
   constructor(code: string, detail = '', retryAfter?: number) { super(detail || TITLES[code]); this.code = code; this.retryAfter = retryAfter; }
 }
