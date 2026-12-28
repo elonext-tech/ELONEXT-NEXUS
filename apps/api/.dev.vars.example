@@ -1,4 +1,6 @@
 # Copie para .dev.vars (ignorado pelo Git). Valores só para desenvolvimento local.
+# local: todo diagnóstico sai como simulado
+NEXUS_ENV=local
 INVITE_CODE=
 ADMIN_TOKEN=
 ADMIN_TOTP_SECRET=

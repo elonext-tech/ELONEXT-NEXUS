@@ -1,0 +1,22 @@
+# Decisões
+
+| # | Decisão | Motivo | Custo aceito |
+|---|---|---|---|
+| 1 | Um Worker para API, site e painel | Um endereço, uma publicação, sem chamada interna que gaste cota | Tudo sai do ar junto |
+| 2 | D1 é a única fonte da verdade | Plano gratuito falha ao passar do limite, sem cobrar | Escrita limitada por dia |
+| 3 | KV só para respostas muito pedidas | São mil gravações por dia | Ganho só no que se repete |
+| 4 | Vectorize fora | A documentação diverge sobre o plano gratuito | Busca por texto e equivalência de sentido, sem vetores em produção |
+| 5 | Supabase só como cópia | Outra empresa, formato aberto | Cópia de 200 itens por dia |
+| 6 | Turso como reserva manual | Troca automática dividiria os dados | Alguém precisa decidir |
+| 7 | Firebase só para login; Firestore negado | Evita um segundo banco de dados pessoais | Sem o login do Google, a conta vive nos aparelhos |
+| 8 | Neon e Upstash sem uso | Repetiriam Supabase, KV e D1 | Contas paradas |
+| 9 | Modelos por lista fechada de nomes exatos, com data e prova | O final `:free` ou o nome não prova que é gratuito | Modelo novo exige revisão |
+| 10 | Custo maior que zero desliga o provedor | Última barreira contra cobrança | Pode parar por engano do provedor |
+| 11 | Gemini desligado de início | Não há como a central ver se o projeto tem faturamento | Imagem depende de conferência humana |
+| 12 | Resposta de modelo não vira conhecimento | Termos dos provedores e risco de erro repetido | Mais pesquisa em fonte aberta |
+| 13 | Resposta pronta só com pergunta igual | Parecido não é igual: "capital da Austrália" e "da Áustria" | Menos reaproveitamento |
+| 14 | Tauri 2 com a mesma interface web | Uma tela para manter; binário pequeno | Depende do WebView do sistema |
+| 15 | No computador, lista fechada de ações, sem shell | Texto de modelo não pode virar comando | Aplicativo novo exige código |
+| 16 | Cofre do sistema para o acesso; sem ele, só até fechar | Nada de credencial em arquivo aberto | Entrar de novo em alguns Linux |
+| 17 | Publicação por botão no GitHub | Funciona do celular e nada vai ao ar sozinho | O fluxo só aparece depois que o PR entra na `main` |
+| 18 | Design por contrato, sem arte provisória | O design oficial está em outro projeto | Interface sóbria até ele chegar |

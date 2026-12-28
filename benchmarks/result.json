@@ -1,0 +1,63 @@
+{
+ "data": "2026-12-28",
+ "condicoes": {
+  "maquina": "4 × Intel(R) Xeon(R) Processor @ 2.60GHz",
+  "node": "v22.24.0",
+  "ambiente": "workerd e D1 locais (Miniflare), sem rede, conhecimento sintético",
+  "itens_no_conhecimento": 5000
+ },
+ "resultados": [
+  {
+   "medida": "intenção + privacidade + assinatura, no Node",
+   "p50_ms": 0.025,
+   "p95_ms": 0.056,
+   "max_ms": 2.165,
+   "amostras": 2000
+  },
+  {
+   "medida": "pergunta local (conta)",
+   "p50_ms": 8.304,
+   "p95_ms": 10.703,
+   "max_ms": 13.245,
+   "amostras": 100
+  },
+  {
+   "medida": "conhecimento já guardado, primeira vez",
+   "p50_ms": 16.907,
+   "p95_ms": 20.731,
+   "max_ms": 23.748,
+   "amostras": 100
+  },
+  {
+   "medida": "resposta pronta reaproveitada",
+   "p50_ms": 9.609,
+   "p95_ms": 12.142,
+   "max_ms": 12.809,
+   "amostras": 100,
+   "nota": "alvo: 300 ms"
+  },
+  {
+   "medida": "busca no conhecimento",
+   "p50_ms": 13.929,
+   "p95_ms": 19.384,
+   "max_ms": 21.254,
+   "amostras": 100
+  },
+  {
+   "medida": "sincronizar 20 itens",
+   "p50_ms": 8.271,
+   "p95_ms": 11.82,
+   "max_ms": 12.05,
+   "amostras": 40
+  },
+  {
+   "medida": "200 perguntas ao mesmo tempo, 40 aparelhos",
+   "p50_ms": 1923.768,
+   "p95_ms": 2073.819,
+   "max_ms": 2074.171,
+   "amostras": 200,
+   "nota": "96 por segundo nesta máquina"
+  }
+ ],
+ "falhas": []
+}

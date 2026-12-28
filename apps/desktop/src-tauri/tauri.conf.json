@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ELONEXT",
+  "version": "0.1.0",
+  "identifier": "tech.elonext.nexus",
+  "build": { "frontendDist": "../../web/dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "label": "main", "title": "ELONEXT", "width": 1080, "height": 760, "minWidth": 360, "minHeight": 480 }],
+    "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src ipc: http://ipc.localhost http://localhost:8787; base-uri 'none'; form-action 'none'", "freezePrototype": true }
+  },
+  "bundle": { "active": true, "targets": ["deb", "nsis", "dmg"], "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"] }
+}
