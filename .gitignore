@@ -10,3 +10,5 @@ build/
 target/
 apps/desktop/src-tauri/gen/
 coverage/
+sdk/java/.gradle/
+sdk/java/build/

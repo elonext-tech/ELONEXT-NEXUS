@@ -33,6 +33,11 @@ describe('acesso', () => {
     expect((await n.call('POST', '/v1/search', { query: 'x'.repeat(3_000_000) }, { token })).status).toBe(413);
     expect((await n.call('GET', '/v1/nada', undefined, { token })).status).toBe(404);
   });
+  test('PATCH pelo cabeçalho, para clientes Java; nenhum outro método pode ser trocado', async () => {
+    const { token } = await n.device(), as = (m: string) => n.call('POST', '/v1/account', { share_default: true }, { token, headers: { 'x-http-method-override': m } });
+    expect((await as('PATCH')).json.settings).toEqual({ share_default: true }); expect((await as('DELETE')).status).toBe(405);
+    expect((await n.call('GET', '/v1/account', undefined, { token })).json.settings).toEqual({ share_default: true });
+  });
   test('limite por minuto', async () => {
     const { token } = await n.device(); const s: number[] = []; for (let i = 0; i < 25; i++) s.push((await n.ask(token, 'oi')).status);
     expect(s.filter((x) => x === 200).length).toBeGreaterThanOrEqual(20); expect(s.at(-1)).toBe(429);

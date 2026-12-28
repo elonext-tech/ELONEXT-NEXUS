@@ -114,7 +114,8 @@ export default {
     let res: Response;
     try {
       const to = route(url.pathname); if (!to) { if (e.ASSETS && r.method === 'GET' && !/^\/(?:admin\/)?v1\//.test(url.pathname)) return e.ASSETS.fetch(r); throw new ApiError('not_found'); }
-      const h = Object.hasOwn(to.methods, r.method) ? to.methods[r.method] : undefined; if (!h) throw new ApiError('method_not_allowed');
+      const method = r.method === 'POST' && r.headers.get('x-http-method-override') === 'PATCH' ? 'PATCH' : r.method;   // HttpURLConnection não envia PATCH
+      const h = Object.hasOwn(to.methods, method) ? to.methods[method] : undefined; if (!h) throw new ApiError('method_not_allowed');
       res = await h({ e, r, ctx, url, id: to.id });
     } catch (x) {
       const p = x instanceof ApiError ? x : new ApiError(/D1_ERROR|SQLITE/.test(String(x)) ? 'unavailable' : 'internal'); if (!(x instanceof ApiError)) log({ url }, x);
