@@ -21,7 +21,8 @@ export function resolve(q: string, history: AskRequest['history']): { question: 
   const last = [...(history ?? [])].reverse().find((h) => h.role === 'user')?.text; if (!last) return { question: q, contextual: false };
   const m = q.trim().match(/^e (?:(?:[ao]s?|qual [aeo]?)? ?)(d[eao]s?) (.{2,60}?)\??$/i), p = last.trim().match(/^(.*\S)\s(d[eao]s?) [^?]{2,60}\??$/i);
   if (m && p) return { question: `${p[1]} ${m[1]} ${m[2]}`, contextual: false };
-  const loose = /^e\s|\b(?:ele|ela|eles|elas|dele|dela|disso|isso|nele|nela|este|esse|aquilo)\b/.test(fold(q)) || tokens(q).length <= 1 && !detectIntent(q).command;
+  const f = fold(q.trim()), refers = /^e\s|\b(?:ele|ela|eles|elas|dele|dela|disso|isso|nele|nela|este|esse|aquilo)\b/.test(f), whole = /^(?:o que (?:e|sao|foi|significa)|quem (?:e|sao|foi|era)) \S/.test(f);
+  const loose = refers || !whole && tokens(q).length <= 1 && !detectIntent(q).command;
   return { question: q, contextual: loose };
 }
 /** Task Planner: até três perguntas completas numa mesma mensagem são respondidas uma a uma. */

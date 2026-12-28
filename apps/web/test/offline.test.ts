@@ -40,3 +40,6 @@ test('sem conexão: conta, conversa, comando e resposta já conferida; nada é i
 test('respostas guardadas têm teto e validade', async () => {
   let t = 0; const o = await Offline.open(memoryKv(), { maxChars: 1000, now: () => t }); for (let i = 0; i < 20; i++) await o.remember('pergunta ' + i, answer({ text: 'x'.repeat(100) })); expect(o.size).toBeLessThanOrEqual(1000); expect(o.answer('pergunta 19')).not.toBeNull(); expect(o.answer('pergunta 0')).toBeNull(); t = 31 * 86_400_000; expect(o.answer('pergunta 19')).toBeNull();
 });
+test('conversa sem autorização nunca sai do aparelho; busca pessoal é local', async () => {
+  const s = new Server(), a = await Store.open(memoryKv(), s); await a.put('conversation', { turns: [] }, 'c', true); await a.put('note', { text: 'O médico atende na terça' }); await a.sync(); expect([...s.rows.keys()].some((k) => k.startsWith('conversation'))).toBe(false); expect(a.list('conversation')).toHaveLength(1); expect(a.find('o que anotei sobre médicos?')).toHaveLength(1);
+});

@@ -1,0 +1,4 @@
+import { expect, test } from 'vitest';
+import { COLORS, contrast, css, themes } from '../src/index.ts';
+test('todo tema tem todos os nomes e o CSS só usa o que o contrato define', () => { for (const t of Object.values(themes)) expect(Object.keys(t).sort()).toEqual([...COLORS].sort()); const s = css(); for (const c of COLORS) expect(s).toContain(`--${c}:`); expect(s).toContain('prefers-reduced-motion'); });
+test('contraste mínimo do texto e dos controles nos dois temas', () => { for (const [n, t] of Object.entries(themes)) { expect(contrast(t.text, t.bg), n).toBeGreaterThanOrEqual(7); for (const bg of [t.bg, t.surface]) { expect(contrast(t.soft, bg), n).toBeGreaterThanOrEqual(4.5); expect(contrast(t.accent, bg), n).toBeGreaterThanOrEqual(4.5); expect(contrast(t.danger, bg), n).toBeGreaterThanOrEqual(4.5); expect(contrast(t.warning, bg), n).toBeGreaterThanOrEqual(4.5); } expect(contrast(t.onAccent, t.accent), n).toBeGreaterThanOrEqual(4.5); } });

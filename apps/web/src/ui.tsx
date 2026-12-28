@@ -1,0 +1,22 @@
+import { identity, type RobotState } from '@nexus/design';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
+/** Ícone oficial quando houver; até lá, só o texto. */
+export const Icon = ({ name }: { name: string }) => identity.icons[name] ? <img src={identity.icons[name]} alt="" width={22} height={22} /> : null;
+export const Brand = ({ title }: { title: string }) => <h1>{identity.logo ? <img class="brand" src={identity.logo} alt={title} /> : title}</h1>;
+/** Lugar do robô oficial: imagem parada primeiro, 3D só quando a tela está livre, visível e com movimento permitido. */
+export function Robot({ state }: { state: RobotState }) {
+  const el = useRef<HTMLDivElement>(null), live = useRef<{ state(s: RobotState): void; stop(): void } | null>(null), r = identity.robot;
+  useEffect(() => {
+    if (!r || matchMedia('(prefers-reduced-motion:reduce)').matches) return; let gone = false;
+    const seen = new IntersectionObserver((e) => { if (!e[0]?.isIntersecting) return; seen.disconnect(); setTimeout(() => void r.load().then((m) => { if (!gone && el.current) live.current = m.mount(el.current); }), 500); }); seen.observe(el.current!);
+    return () => { gone = true; seen.disconnect(); live.current?.stop(); };
+  }, []);
+  useEffect(() => live.current?.state(state), [state]);
+  return <div class="robot" ref={el}>{r ? <img src={r.poster} alt="" /> : null}</div>;
+}
+export const Field = ({ label, children }: { label: string; children: ComponentChildren }) => <label><span class="soft">{label}</span>{children}</label>;
+export const formData = (e: Event): Record<string, string> => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget as HTMLFormElement)) as Record<string, string>; };
+export const when = (ms: number): string => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+/** Só http e https viram link, mesmo que a fonte traga outra coisa. */
+export const Source = ({ url, children }: { url?: string | undefined; children: ComponentChildren }) => url && /^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>;

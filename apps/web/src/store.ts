@@ -1,4 +1,5 @@
 import { NexusError, type Change, type SyncItem, type SyncResult } from '@nexus/sdk-js';
+import { tokens } from '@nexus/core';
 import type { Kv } from './kv.ts';
 /** Memória pessoal: grava primeiro no aparelho e sincroniza depois. Em conflito, as duas versões ficam. */
 export type Collection = 'preference' | 'note' | 'task' | 'event' | 'conversation';
@@ -17,7 +18,10 @@ export class Store {
   get(c: Collection, id: string): Item | undefined { const i = this.items.get(key(c, id)); return i?.deleted ? undefined : i; }
   list = (c: Collection): Item[] => [...this.items.values()].filter((i) => i.collection === c && !i.deleted).sort((a, b) => b.updated - a.updated);
   get pending(): number { return [...this.items.values()].filter((i) => i.dirty && !i.local).length; }
-  async put(collection: Collection, data: Record<string, any>, id: string = crypto.randomUUID()): Promise<string> { const old = this.items.get(key(collection, id)); await this.save([{ collection, id, data, rev: old?.rev ?? 0, deleted: false, dirty: (old?.dirty ?? 0) + 1, updated: Date.now() }]); return id; }
+  /** {@code local}: nunca sai do aparelho. */
+  async put(collection: Collection, data: Record<string, any>, id: string = crypto.randomUUID(), local = false): Promise<string> { const old = this.items.get(key(collection, id)); await this.save([{ collection, id, data, rev: old?.rev ?? 0, deleted: false, dirty: (old?.dirty ?? 0) + 1, ...(local ? { local } : {}), updated: Date.now() }]); return id; }
+  /** Procura no que a pessoa guardou, sem rede. */
+  find(query: string): Item[] { const w = tokens(query); return w.length ? [...this.items.values()].filter((i) => !i.deleted && ['note', 'task', 'event'].includes(i.collection) && ((t) => w.some((x) => t.includes(x)))(tokens(String(i.data.text ?? '')))).sort((a, b) => b.updated - a.updated) : []; }
   async remove(collection: Collection, id: string): Promise<void> { const old = this.items.get(key(collection, id)); if (old) await this.save([{ ...old, data: {}, deleted: true, dirty: old.dirty + 1, updated: Date.now() }]); }
   async clear(): Promise<void> { this.items.clear(); this.since = 0; await this.kv.clear(); for (const f of this.listeners) f(); }
 

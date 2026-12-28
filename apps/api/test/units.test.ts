@@ -50,3 +50,7 @@ describe('custo e acesso', () => {
   test('SSE cortado no meio de um caractere', async () => { const b = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ação"}}]}\n\ndata: {"response":"!"}\n\ndata: [DONE]\n'); const out: string[] = [];
     expect(await readSse(new ReadableStream({ start(c) { for (const x of b) c.enqueue(Uint8Array.of(x)); c.close(); } }), (d) => out.push(d))).toBe('ação!'); expect(out).toEqual(['ação', '!']); });
 });
+
+test('definição completa não herda o assunto anterior; continuação herda', () => {
+  const h = [{ role: 'user' as const, text: 'anota: comprar café' }]; for (const q of ['o que é fotossíntese?', 'O que são vulcões?', 'quem foi Einstein?']) expect(resolve(q, h).contextual, q).toBe(false); for (const q of ['quem foi ele?', 'o que é isso?', 'por quê?', 'qual a altura?', 'e no Japão?']) expect(resolve(q, h).contextual, q).toBe(true);
+});
