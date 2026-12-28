@@ -8,7 +8,7 @@ let bundle: Promise<string> | undefined;
 const code = () => (bundle ??= build({ entryPoints: [new URL('src/worker.ts', root).pathname], bundle: true, format: 'esm', target: 'es2022', write: false }).then((r) => r.outputFiles[0]!.text));
 
 export const ORIGIN = 'https://nexus.test';
-export const SECRETS = { INVITE_CODE: 'convite-de-teste', ADMIN_TOKEN: 'segredo-do-painel-com-32-caracteres!', ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP' };
+export const SECRETS = { INVITE_CODE: 'convite-de-teste', ADMIN_TOKEN: 'segredo-do-painel-com-32-caracteres!', ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP', ADMIN_RECOVERY: 'on' };
 type Net = (url: URL, body: any, headers: Headers) => { status?: number; json?: unknown; sse?: unknown[]; headers?: Record<string, string>; delay?: number } | undefined;
 
 export class Nexus {

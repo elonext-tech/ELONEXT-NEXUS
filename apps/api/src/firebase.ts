@@ -16,12 +16,12 @@ export function firebaseNames(vars: object): Record<string, string> {
     const found = all.filter(([k, v]) => accepts.test(k) && !/SECRET|PRIVATE/.test(k) && shape.test(v)), best = found.find(([, , k]) => k === name) ?? found[0]; if (best) out[name] = best[1];
   }
   const number = out.FIREBASE_APP_ID?.split(':')[1]; if (number) out.FIREBASE_PROJECT_NUMBER ??= number;
-  const id = out.FIREBASE_AUTH_DOMAIN?.match(/^(.+)\.firebaseapp\.com$/)?.[1]; if (id) out.FIREBASE_PROJECT_ID ??= id; if (out.FIREBASE_PROJECT_ID && out.FIREBASE_APP_ID) out.FIREBASE_AUTH_DOMAIN ??= out.FIREBASE_PROJECT_ID + '.firebaseapp.com';
+  const id = out.FIREBASE_AUTH_DOMAIN?.match(/^(.+)\.firebaseapp\.com$/)?.[1]; if (id) out.FIREBASE_PROJECT_ID ??= id; if (out.FIREBASE_PROJECT_ID && out.FIREBASE_WEB_API_KEY) out.FIREBASE_AUTH_DOMAIN ??= out.FIREBASE_PROJECT_ID + '.firebaseapp.com';
   return out;
 }
-export interface WebConfig { firebase: { apiKey: string; authDomain: string; projectId: string; appId: string; messagingSenderId: string } | null; recaptcha_site_key: string | null }
-/** O que a página de entrada precisa. Incompleto vale como desligado: o convite continua funcionando. */
+export interface WebConfig { firebase: { apiKey: string; authDomain: string; projectId: string; appId?: string; messagingSenderId?: string } | null; recaptcha_site_key: string | null }
+/** O que a página de entrada precisa. O login do Google só usa chave, domínio e projeto; o App Check precisa também do aplicativo. Incompleto vale como desligado: o convite continua funcionando. */
 export function webConfig(e: Partial<Record<'FIREBASE_WEB_API_KEY' | 'FIREBASE_AUTH_DOMAIN' | 'FIREBASE_PROJECT_ID' | 'FIREBASE_APP_ID' | 'FIREBASE_PROJECT_NUMBER' | 'RECAPTCHA_SITE_KEY', string>>): WebConfig {
-  const { FIREBASE_WEB_API_KEY: apiKey, FIREBASE_AUTH_DOMAIN: authDomain, FIREBASE_PROJECT_ID: projectId, FIREBASE_APP_ID: appId, FIREBASE_PROJECT_NUMBER: messagingSenderId } = e, on = apiKey && authDomain && projectId && appId && messagingSenderId;
-  return { firebase: on ? { apiKey, authDomain, projectId, appId, messagingSenderId } : null, recaptcha_site_key: (on && e.RECAPTCHA_SITE_KEY) || null };
+  const { FIREBASE_WEB_API_KEY: apiKey, FIREBASE_AUTH_DOMAIN: authDomain, FIREBASE_PROJECT_ID: projectId, FIREBASE_APP_ID: appId, FIREBASE_PROJECT_NUMBER: messagingSenderId } = e, on = apiKey && authDomain && projectId;
+  return { firebase: on ? { apiKey, authDomain, projectId, ...(appId ? { appId } : {}), ...(messagingSenderId ? { messagingSenderId } : {}) } : null, recaptcha_site_key: (on && appId && e.RECAPTCHA_SITE_KEY) || null };
 }

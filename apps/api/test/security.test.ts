@@ -108,7 +108,7 @@ describe('painel', () => {
   });
   test('toda rota do painel recusa quem não entrou, inclusive com credencial de aparelho', async () => {
     await start(); const { token } = await n.device(); const { openapi } = await import('@nexus/contracts'); let seen = 0;
-    for (const [path, ops] of Object.entries(openapi.paths as Record<string, object>)) if (path.startsWith('/admin/') && path !== '/admin/v1/login') for (const m of Object.keys(ops)) { seen++; for (const o of [{}, { token }]) expect((await n.call(m.toUpperCase(), path.replace('{id}', '1'), undefined, { ...o, headers: { origin: ORIGIN } })).status, m + path).toBe(401); }
+    for (const [path, ops] of Object.entries(openapi.paths as Record<string, object>)) if (path.startsWith('/admin/') && !/^\/admin\/v1\/(?:login|google)$/.test(path)) for (const m of Object.keys(ops)) { seen++; for (const o of [{}, { token }]) expect((await n.call(m.toUpperCase(), path.replace('{id}', '1'), undefined, { ...o, headers: { origin: ORIGIN } })).status, m + path).toBe(401); }
     expect(seen).toBeGreaterThan(12);
   });
 });

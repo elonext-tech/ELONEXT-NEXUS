@@ -5,11 +5,15 @@ import { useEffect, useState } from 'preact/hooks';
 import { Brand, Field, Source, formData, when } from './ui.tsx';
 
 class Refused extends Error { status: number; constructor(status: number, m: string) { super(m); this.status = status; } }
-/** Ação sensível pede de novo o código de 6 dígitos e repete o pedido uma vez. */
+/** Ação sensível pede um login recente: outra aba faz o login do Google e avisa esta, que repete o pedido uma vez. */
+const confirmGoogle = (): Promise<void> => new Promise((ok, no) => {
+  const c = new BroadcastChannel('nexus-adm'), end = (f: () => void) => { clearTimeout(t); c.close(); f(); }, t = setTimeout(() => end(() => no(new Refused(403, 'Confirmação não concluída. Tente de novo.'))), 180_000); c.onmessage = () => end(ok);
+  if (!open('/entrar#adm-confirmar', '_blank')) end(() => no(new Refused(403, 'O navegador bloqueou a janela de confirmação. Libere e tente de novo.')));
+});
 async function send(method: string, path: string, body?: unknown, again = true): Promise<Response> {
   const r = await fetch('/admin/v1/' + path, { method, ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) }).catch(() => { throw new Refused(0, 'Sem conexão com a central.'); }); if (r.ok) return r;
   const j = await r.json().catch(() => ({})) as any;
-  if (j.code === 'reauth_required' && again) { const totp = prompt('Para confirmar, digite o código de 6 dígitos do autenticador.')?.trim(); if (totp) { await send('POST', 'confirm', { totp }, false); return send(method, path, body, false); } }
+  if (j.code === 'reauth_required' && again) { await confirmGoogle(); return send(method, path, body, false); }
   throw new Refused(r.status, j.detail ?? j.title ?? 'A central respondeu ' + r.status);
 }
 const api = async <T = any,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json().catch(() => ({})) as Promise<T>;
@@ -29,6 +33,8 @@ function Overview({ fail }: { fail(x: unknown): void }) {
   const [o, setO] = useState<any>(); const load = () => api('GET', 'overview').then(setO, fail); useEffect(() => { void load(); }, []); if (!o) return null;
   const flag = (key: string, value: string) => api('POST', 'flags', { key, value }).then(load, fail), list = (rows: Array<[string, unknown]>) => <dl class="card">{rows.map(([k, v]) => <><dt>{k}</dt><dd>{String(v)}</dd></>)}</dl>;
   return <><h2>Hoje</h2>{list([['Perguntas', num(o.asks_today)], ['Aparelhos ativos', o.active_devices], ['Reaproveitadas', pct(o.reuse_rate)], ['Com fonte externa ou modelo', pct(o.external_rate)], ['Latência p50', o.latency.p50 + ' ms'], ['Latência p95', o.latency.p95 + ' ms'], ['Medições', o.latency.samples], ['Conferidas em fonte', o.quality.verified], ['Sem fonte', o.quality.unsourced], ['Marcadas certas', o.quality.good], ['Marcadas erradas', o.quality.bad], ['Esperando revisão', o.quality.reviews_open], ['Tokens', num(o.tokens_today)]])}
+    <h2>Testes reais</h2>{[...new Set<string>(o.proofs.map((p: any) => p.run))].map((run) => { const all = o.proofs.filter((p: any) => p.run === run).reverse(), n = (st: string) => all.filter((p: any) => p.state === st).length; return <details class="card" key={run} data-run={run}><summary><strong class="grow">{run}</strong><span class="soft">{n('ok')} certos, {n('failed')} com erro</span></summary>
+      <dl><dt>Perguntas</dt><dd>{all.filter((p: any) => p.asked).length}</dd><dt>Pendentes</dt><dd>{n('pending')}</dd><dt>Tokens registrados</dt><dd>{num(all.reduce((t: number, p: any) => t + p.tokens, 0))}</dd></dl><dl>{all.map((p: any) => <><dt>{p.question ?? p.step}{p.error && <span class="soft"> {p.error}</span>}</dt><dd class={p.state === 'failed' ? 'danger' : ''}>{({ ok: 'Certo', failed: 'Erro' } as Record<string, string>)[p.state] ?? 'Pendente'}{p.tokens ? `, ${num(p.tokens)} tokens` : ''}</dd></>)}</dl></details>; })}
     <h2>Conhecimento</h2>{list([['Ativo', o.knowledge.active], ['Em quarentena', o.knowledge.quarantine], ['Vencido', o.knowledge.stale], ['Rejeitado', o.knowledge.rejected], ['Arquivado', o.knowledge.archived]])}
     <h2>Cotas de hoje</h2>{list(o.quotas.map((q: any) => [q.label, `${num(q.used)} de ${num(q.limit)}`]))}
     <h2>Funções</h2><div class="card">{[['ask.enabled', 'Perguntas'], ['research.enabled', 'Pesquisa externa'], ['models.enabled', 'Modelos']].map(([k, l]) => <label class="check" key={k}><input type="checkbox" checked={o.flags[k!] === 'on'} onChange={(e) => flag(k!, e.currentTarget.checked ? 'on' : 'off')} />{l}</label>)}<label class="check"><input type="checkbox" checked={o.flags.registration === 'invite'} onChange={(e) => flag('registration', e.currentTarget.checked ? 'invite' : 'closed')} />Cadastro por convite</label></div>
@@ -60,10 +66,11 @@ function Log({ fail }: { fail(x: unknown): void }) { const [r, setR] = useState<
 const TABS = [['diagnostico', 'Diagnóstico', Diagnostics], ['resumo', 'Resumo', Overview], ['conhecimento', 'Conhecimento', Knowledge], ['revisao', 'Revisão', Reviews], ['registro', 'Registro', Log]] as const;
 function Admin() {
   const [inside, setInside] = useState<boolean>(), [tab, setTab] = useState(location.hash.slice(1)), [note, setNote] = useState('');
-  useEffect(() => { api('GET', 'diagnostics').then(() => setInside(true), () => setInside(false)); const h = () => { setTab(location.hash.slice(1)); setNote(''); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);
-  const fail = (x: unknown) => { if (x instanceof Refused && x.status === 401) setInside(false); setNote(x instanceof Error ? x.message : 'Falhou.'); }, enter = (e: Event) => { const d = formData(e); api('POST', 'login', d).then(() => { setNote(''); setInside(true); }, fail); };
+  useEffect(() => { api('GET', 'diagnostics').then(() => setInside(true), (x) => { if (!(x instanceof Refused && x.status === 401)) setNote(x instanceof Error ? x.message : 'Falhou.'); setInside(false); }); const h = () => { setTab(location.hash.slice(1)); setNote(''); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);
+  const fail = (x: unknown) => { if (x instanceof Refused && x.status === 401) setInside(false); setNote(x instanceof Error ? x.message : 'Falhou.'); };
+  useEffect(() => { if (inside === false && !note) location.replace('/entrar#adm'); }, [inside, note]);
   if (inside === undefined) return null;
-  if (!inside) return <main><form class="column" onSubmit={enter}><Brand title="ELONEXT NEXUS ADMIN" /><Field label="Segredo do painel"><input name="token" type="password" required autocomplete="current-password" /></Field><Field label="Código de 6 dígitos"><input name="totp" inputMode="numeric" pattern="\d{6}" required autocomplete="one-time-code" /></Field><button class="primary">Entrar</button>{note && <p class="danger" role="alert">{note}</p>}</form></main>;
+  if (!inside) return <main><div class="column"><Brand title="ELONEXT NEXUS ADMIN" />{note && <p class="danger" role="alert">{note}</p>}<a class="button row" href="/entrar#adm">Entrar com Google</a></div></main>;
   const at = TABS.find(([v]) => v === tab) ?? TABS[0], View = at[2];
   return <div class="shell"><header><Brand title={at[1]} /><button class="plain" onClick={() => api('POST', 'logout').then(() => setInside(false), fail)}>Sair</button><button class="plain" onClick={() => api('DELETE', 'sessions').then(() => setInside(false), fail)}>Sair de todos</button></header><main><div class="column">{note && <p class="warning" role="status">{note}</p>}<View key={at[0]} fail={fail} /></div></main><nav aria-label="Painel">{TABS.map(([v, l]) => <a key={v} href={'#' + v} {...(v === at[0] ? { 'aria-current': 'page' as const } : {})}>{l}</a>)}</nav></div>;
 }

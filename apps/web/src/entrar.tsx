@@ -30,6 +30,13 @@ function google(c: WebConfig) {
 }
 type Google = ReturnType<typeof google>;
 
+/** Porta do painel. Fica aqui porque só esta página libera o código do Google; a do painel continua fechada a ele. */
+function Painel() {
+  const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), again = location.hash === '#adm-confirmar', [done, setDone] = useState(false);
+  const enter = async () => { setBusy(true); setProblem(''); try { const id_token = await g!.login(), r = await fetch('/admin/v1/google', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id_token }) }); if (!r.ok) throw new NexusError(r.status, '', (await r.json().catch(() => ({}))).detail ?? 'A central recusou o login.');
+    if (again) { new BroadcastChannel('nexus-adm').postMessage('ok'); setDone(true); close(); } else location.replace('/admin'); } catch (x) { setProblem(say(x)); } setBusy(false); };
+  return <main><div class="column"><Brand title="ELONEXT NEXUS ADMIN" />{done ? <p role="status">Confirmado. Volte à aba do painel.</p> : <>{again && <p>Esta ação precisa de um login recente.</p>}{g ? <button class="primary" disabled={busy} onClick={enter}>Entrar com Google</button> : <p class="danger" role="alert">O login do Google não está configurado na central.</p>}</>}{problem && <p class="danger" role="alert">{problem}</p>}</div></main>;
+}
 function Entrar({ client, g, account }: { client: NexusClient; g: Google; account: { google?: boolean } | null }) {
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), [code, setCode] = useState(''), [linked, setLinked] = useState(!!account?.google), [ready, setReady] = useState(false);
   useEffect(() => { void g?.proof().then(() => setReady(true)); }, []);   // a prova vem antes do toque: esperar por ela depois faria o navegador bloquear a janela
@@ -48,4 +55,4 @@ function Page() {
   const [account, setAccount] = useState<{ google?: boolean } | null | undefined>(undefined); useEffect(() => { plain.account().then(setAccount, () => setAccount(null)); }, []);
   return account === undefined ? <main><p class="column soft">Abrindo</p></main> : <Entrar client={client} g={g} account={account} />;
 }
-render(<Page />, root);
+render(/^#adm/.test(location.hash) ? <Painel /> : <Page />, root);
