@@ -3,6 +3,7 @@
  * roteiro (RUN). Não há como disparar de fora, nada aqui abre o painel, e o resultado publicado não tem segredo, conta nem texto de pessoa.
  */
 import { detectIntent, normalize } from '@nexus/core';
+import { appCheck } from './appcheck.ts';
 import { ask, tokensOf, type Answer } from './ask.ts';
 import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
@@ -47,7 +48,7 @@ const revOf = async (c: Ctx, id: string): Promise<number> => (await db.one<{ rev
 const DIRECT = 'O que é osmose?', DIRECT_AGAIN = 'Me explica o que significa osmose', WRITTEN = 'Para que serve o baço no corpo humano?';
 export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
   // Agora com pergunta de resposta conhecida: a primeira versão só provava que a API respondia.
-  ...['gemini', 'groq', 'workers_ai'].map((id) => service(id, '.3')),
+  ...['gemini', 'groq', 'workers_ai'].map((id) => service(id, id === 'gemini' ? '.4' : '.3')),
   ['ajustes.persistem', async ({ e }) => {
     const last = await db.all<{ target: string; detail: string; at: number }>(e, "SELECT target,detail,MAX(id) id,at FROM audit WHERE action='ajuste' GROUP BY target"), f = await flags(e, true), changed = last.filter((x) => f[x.target] !== x.detail).map((x) => x.target);
     return last.length ? out(!changed.length, { saved: last.length, kept: last.length - changed.length, changed, last_change_at: Math.max(...last.map((x) => x.at)), providers: Object.fromEntries(PROVIDERS.filter((p) => p.billing === 'free').map((p) => [p.id, usable(e, f, p)])) }) : { state: 'pending', detail: { saved: 0 } };
@@ -70,13 +71,20 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     return out(await refused(firebaseUid(e, `${b({ alg: 'RS256', kid: 'falsa' })}.${b({ iss: 'https://securetoken.google.com/' + p, aud: p, sub: 'x', iat: t, auth_time: t, exp: t + 600 })}.AAAA`)), { forged_token_refused: true });
   }],
   // Só leitura: nenhuma conta é criada. O primeiro login de verdade depende de uma pessoa e aparece em `web`.
-  ['firebase.web.5', async ({ e: raw }) => {
+  ['firebase.web.6', async ({ e: raw }) => {
     const e = await withAppId(raw), source = raw.FIREBASE_APP_ID ? 'variável' : e.FIREBASE_APP_ID ? 'publicado pelo Firebase' : null;
     const { firebase: w, recaptcha_site_key: site } = webConfig(e); if (!w?.appId || !site) return { state: 'pending', detail: { missing: ['FIREBASE_PROJECT_ID', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'RECAPTCHA_SITE_KEY'].filter((k) => !firebaseNames(e)[k]), ignored_names: firebaseIgnored(e), seen: JSON.parse(e.DEPLOY_SEEN ?? 'null'), lookup: appIdProblem } };
     const call = async (url: string, body?: object): Promise<{ status: number; j: any }> => { const r = await egress(`${url}?key=${w.apiKey}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, j: await r.json().catch(() => ({})) }; }, why = (r: { status: number; j: any }): string => `${r.status} ${String(r.j.error?.message ?? '').replaceAll(w.apiKey, '').slice(0, 120)}`.trim();
     const auth = 'https://identitytoolkit.googleapis.com/v1/', p = await call(auth + 'projects'), g = await call(auth + 'accounts:createAuthUri', { providerId: 'google.com', continueUri: `https://${w.authDomain}/__/auth/handler` }), a = await call(`https://firebaseappcheck.googleapis.com/v1/projects/${w.projectId}/apps/${w.appId}:exchangeRecaptchaEnterpriseToken`, { recaptchaEnterpriseToken: 'falsa' });
     const google = !!g.j.authUri, domain = !!p.j.authorizedDomains?.some((d: string) => d.endsWith('.workers.dev')), forged = a.status >= 400 && a.status < 500 && !a.j.token;
     return out(google && domain && forged && p.j.projectId === w.messagingSenderId, { app_id_from: source, google_login_enabled: google, ...(google ? {} : { login_error: String(g.j.error?.message ?? why(g)).slice(0, 120) }), workers_domain_authorized: domain, ...(p.status === 200 ? { same_project: p.j.projectId === w.messagingSenderId } : { config_error: why(p) }), forged_app_refused: forged, appcheck_answer: why(a) });
+  }],
+  // Positivo só com navegador de verdade: aparece em `web.appcheck.ok`. Aqui, a exigência ligada só para esta chamada recusa quem não prova.
+  ['appcheck.recusa', async ({ e: raw, f }) => {
+    const e = await withAppId(raw); if (!e.FIREBASE_PROJECT_NUMBER || !e.FIREBASE_APP_ID) return { state: 'pending', detail: { missing: ['FIREBASE_APP_ID'] } };
+    const b = (x: unknown) => btoa(JSON.stringify(x)).replace(/=+$/, ''), num = e.FIREBASE_PROJECT_NUMBER, t = now(), strict = { ...f, 'appcheck.web': 'on' }, go = (token?: string) => refused(appCheck(e, strict, new Request(SELF.origin, token ? { headers: { 'x-firebase-appcheck': token } } : {}), 'web'));
+    const missing = await go(), forged = await go(`${b({ alg: 'RS256', typ: 'JWT', kid: 'falsa' })}.${b({ iss: 'https://firebaseappcheck.googleapis.com/' + num, aud: ['projects/' + num], sub: e.FIREBASE_APP_ID, iat: t, exp: t + 600 })}.AAAA`), junk = await go('nada');
+    return out(missing && forged && junk, { missing_refused: missing, forged_refused: forged, malformed_refused: junk, enforced_now: f['appcheck.web'] === 'on' });
   }],
   ['agentes.locais', async (c) => {
     const m = await say(c, 'a', 'quanto é 17 vezes 23?'), k = await say(c, 'a', 'abre o WhatsApp');
@@ -105,6 +113,14 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
   understands('giria_e_sigla', 'Q q é ia?', (a, t) => a.kind === 'answer' && /inteligencia artificial|maquina|computa/.test(t) && honest(a)),
   understands('pedido_incompleto', 'Cria um conta', (a) => a.notice === 'clarify' && a.text.includes('?')),
   understands('palavra_com_varios_sentidos', 'O que é mercúrio?', (a, t) => /planeta/.test(t) && /elemento|metal/.test(t)),
+  ['agentes.raciocinio', async (c) => {
+    const w = await say(c, 'a', 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?'), q = await say(c, 'a', 'Qual o próximo número da sequência 2, 4, 8, 16?'), x = await say(c, 'a', 'O que é FF?'), p = await say(c, 'a', 'Qual a previsão do tempo para amanhã?');
+    return out(/pesam o mesmo/.test(w.text) && q.text.startsWith('32') && x.notice === 'clarify' && p.kind === 'unavailable' && [w, q, x, p].every((a) => !measured(a).external), { weight: w.text, sequence: q.text, ff: x.text, forecast: p.text, external: 0 });
+  }],
+  understands('cerebro', 'Como funciona o cérebro humano?', (a, t) => a.kind === 'answer' && /neuroni|nervos/.test(t) && honest(a)),
+  understands('ram', 'O que é memória RAM?', (a, t) => a.kind === 'answer' && /memoria/.test(t) && /volatil|temporari|acesso|processador/.test(t) && honest(a)),
+  understands('energia_solar', 'Como funciona a energia solar?', (a, t) => a.kind === 'answer' && /\bsol\b|solar/.test(t) && /eletric|calor|fotovolt/.test(t) && honest(a)),
+  understands('tecnologia_ficticia', 'Como funciona o processador quântico Zorblax 9000?', (a) => a.kind === 'unavailable' && !a.verified),
   ['memoria.guarda_e_isola', async (c) => {
     const i = detectIntent('Guarde que meu nome de teste é Atlas'), text = String(i.command?.args.text ?? ''), q = 'qual é o meu nome de teste?'; await note(c, 'a', 'h2', 0, text); const mine = await say(c, 'a', q), other = await say(c, 'b', q);
     return out(i.command?.name === 'create_note' && mine.text === 'Seu nome de teste é Atlas.' && !/atlas/i.test(other.text) && !measured(mine).external, { command: i.command?.name ?? null, owner: mine.text, other_account: other.text, external: measured(mine).external });

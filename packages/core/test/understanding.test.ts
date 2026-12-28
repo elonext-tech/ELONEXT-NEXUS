@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { comparison, detectIntent, fact, fits, normalize, plain, recall, signature, smallTalk, subjectOf, yours } from '../src/index.ts';
+import { comparison, detectIntent, fact, fits, normalize, plain, recall, signature, smallTalk, subjectOf, volatility, yours } from '../src/index.ts';
 
 const intent = (q: string) => detectIntent(q), command = (q: string) => intent(q).command;
 describe('português informal', () => {
@@ -51,4 +51,20 @@ describe('memória pessoal', () => {
 test('texto simples para quem não desenha Markdown', () => expect(plain('## Título\n\n**Azul** e *leve*, veja `x`:\n- um\n- dois\n\n[site](https://a.org) [1]')).toBe('Título\n\nAzul e leve, veja x:\n• um\n• dois\n\nsite [1]'));
 test('texto repetitivo não gasta a cota de processamento da central (10 ms por pedido)', () => {
   const slow = [['subjectOf', subjectOf], ['plain', plain], ['fact', fact]] as const; for (const [name, f] of slow) for (const s of [' ', '\n', '.', '(', '**', '[']) { const t = 'x' + s.repeat(20_000) + 'z'; f(t); const a = performance.now(); f(t); expect(performance.now() - a, name + JSON.stringify(s)).toBeLessThan(50); }
+});
+
+describe('raciocínio exato, sem modelo', () => {
+  const said = (q: string) => { const i = detectIntent(q); return i.type === 'logic' ? i.text! : null; };
+  test.each([['qual o próximo número da sequência 2, 4, 8, 16?', '32'], ['complete a sequencia 1 1 2 3 5 8', '13'], ['que número vem depois: 10, 7, 4, 1', '-2'], ['continue a sequência 1, 4, 9, 16', '25'], ['próximos 3 números da sequência 5, 10, 15', '20, 25 e 30']])('%s → %s', (q, next) => expect(said(q)).toContain(next));
+  test.each(['qual o próximo número da sequência 3, 17, 4, 90?', 'o que é uma sequência numérica?', 'sequência 1, 2', 'complete a sequência 1,5; 2,5; 3,5'])('"%s" não é adivinhado', (q) => expect(said(q)).toBeNull());
+  test('mesma massa pesa o mesmo; massas diferentes são comparadas, com unidade', () => {
+    for (const q of ['o que pesa mais, 1 kg de ferro ou 1 kg de algodão?', 'oq pesa mais 1kg de ferro ou 1000 g de algodao', 'quem pesa mais, um quilo de ferro ou um quilo de algodão']) { const t = said(q)!; expect(t, q).toContain('pesam o mesmo'); expect(t).toContain('volume'); }
+    expect(said('o que pesa mais: 1 kg de ferro ou 2 kg de algodão?')).toMatch(/^2 kg de algodão/); expect(said('o que é mais leve, meia tonelada de ferro ou 2 kg de algodão?')).toMatch(/^2 kg de algodão/); expect(said('o que pesa mais, ferro ou algodão?')).toBeNull();
+  });
+  test('reformular age sobre a conversa ou o texto, nunca vira pesquisa', () => {
+    for (const q of ['reformule: o gato subiu no telhado', 'reescreve esse texto: oi tudo bem']) expect(detectIntent(q).type, q).toBe('creative'); for (const q of ['reformula a resposta', 'explica melhor', 'não entendi', 'resume isso', 'explica de um jeito mais simples']) { expect(detectIntent(q, true).type, q).toBe('creative'); expect(detectIntent(q).type, q).toBe('clarify'); }
+    expect(detectIntent('resuma a segunda guerra mundial', true).type).toBe('knowledge'); expect(detectIntent('explica melhor a fotossíntese', true).type).toBe('knowledge');
+  });
+  test('FF tem mais de um sentido e vira pergunta', () => { for (const q of ['o que é FF?', 'o q é ff', 'que significa ff']) expect(detectIntent(q)).toMatchObject({ type: 'clarify', ask: expect.stringContaining('Free Fire') }); expect(detectIntent('o que é ff no free fire').type).toBe('knowledge'); });
+  test('previsão é sempre assunto ao vivo', () => { for (const q of ['previsão do tempo pra semana', 'vai fazer frio no sábado?', 'qual a previsão para São Paulo', 'vai chover?']) expect(volatility(q), q).toBe('realtime'); });
 });

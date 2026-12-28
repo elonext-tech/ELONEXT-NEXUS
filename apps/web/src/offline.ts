@@ -21,6 +21,7 @@ export class Offline {
     const i = detectIntent(question, talking), lang = detectLanguage(question), make = (o: Partial<Answer>): Answer => ({ id: 'local', kind: 'answer', text: '', language: lang, route: 'local', confidence: 1, verified: false, direct: true, citations: [], learned: false, latency_ms: 0, ...o });
     if (i.command) return make({ kind: 'command', command: i.command });
     if (i.type === 'math') { const v = i.value ?? calculate(question); if (v !== null) return make({ text: formatNumber(v, lang) }); }
+    if (i.type === 'logic') return make({ text: i.text! });
     if (i.type === 'chat') { const t = smallTalk(question); if (t) return make({ text: t }); }
     if (i.ask) return make({ text: i.ask, confidence: 0, direct: false });
     const k = this.m.get(normalize(question)); return k && this.now() - k.at < DAYS_30 ? { ...k.answer, notice: 'Guardada neste aparelho.' } : null;

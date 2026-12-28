@@ -1,13 +1,14 @@
 import { calculate } from './math.ts';
+import { solve } from './logic.ts';
 import { smallTalk } from './conversation.ts';
 import { fact } from './memory.ts';
 import { fold, normalize, tokens } from './text.ts';
-export type IntentType = 'command' | 'math' | 'chat' | 'personal' | 'creative' | 'translate' | 'code' | 'clarify' | 'knowledge';
+export type IntentType = 'command' | 'math' | 'logic' | 'chat' | 'personal' | 'creative' | 'translate' | 'code' | 'clarify' | 'knowledge';
 /** Lista fechada: o servidor só devolve estes nomes e o cliente decide se pode executar. Nunca há comando livre. */
 export const COMMANDS = ['open_app', 'open_site', 'set_alarm', 'set_timer', 'media', 'flashlight', 'volume', 'show_time', 'create_note', 'create_task', 'create_event', 'search_files', 'send_message', 'call', 'forget'] as const;
 export type CommandName = (typeof COMMANDS)[number];
 export interface Command { name: CommandName; args: Record<string, string | number | boolean>; confirm: boolean }
-export interface Intent { type: IntentType; command?: Command; value?: number; /** Pergunta a fazer quando o pedido está incompleto. */ ask?: string }
+export interface Intent { type: IntentType; command?: Command; value?: number; /** Pergunta a fazer quando o pedido está incompleto. */ ask?: string; /** Resposta exata, já pronta. */ text?: string }
 
 const cmd = (name: CommandName, args: Command['args'] = {}, confirm = false): Intent => ({ type: 'command', command: { name, args, confirm } });
 const note = (text: string): Intent => { const f = fact(text); return cmd('create_note', { text, ...(f ? { about: f.about } : {}) }); };
@@ -45,8 +46,13 @@ const MISSING: Array<[RegExp, string]> = [
   [/^(?:anot\w+|guard[ae]r?|memoriz\w+|lembr[ae]|me lembr[ae]|lembrete)$/, 'O que você quer que eu guarde?'], [/^(?:abr[aei]r?|inici[ae]r?)$/, 'O que você quer abrir?'], [/^(?:procur\w+|busc\w+|busque|pesquis\w+)$/, 'O que você quer que eu procure?'],
   [/^(?:traduz\w*)$/, 'O que você quer traduzir, e para qual idioma?'], [/^(?:mand[ae]r?|envi[ae]r?)(?: uma)?(?: mensagem)?$/, 'Para quem é a mensagem, e o que ela deve dizer?'], [/^(?:escrev\w+|redij\w+)$/, 'O que você quer que eu escreva?'], [/^(?:calcul\w+)$/, 'Qual é a conta?'],
 ];
+/** Pedido sobre o texto que já está na conversa ou veio junto. "Resuma a segunda guerra" é pergunta e fica de fora. */
+const REWRITE = /^(?:(?:pode |voce pode )?(?:reformul|reescrev|parafrase)\w*|(?:resum|simplifi|encurt|melhor|corrij|corrig)\w*(?= (?:isso|isto|(?:a|essa|esta|sua) resposta|(?:o|esse|este) texto)\b)|(?:me )?explica\w*(?: isso)? (?:(?:de novo|melhor|mais simples|de (?:outro|um) jeito(?: mais simples)?|de outra forma)$)|(?:eu )?nao entendi(?: nada| direito)?$)/;
+export const rewrites = (text: string): boolean => REWRITE.test(fold(text).replace(/[?!.,]+/g, ' ').replace(/\s+/g, ' ').trim());
 /** Pedido sem o que fazer: pergunta o que falta em vez de adivinhar. Com conversa em andamento, "faz um resumo" se refere a ela. */
 export function clarify(text: string, talking = false): string | null {
+  if (/^(?:o )?que (?:e|significa|quer dizer) ff$/.test(normalize(text).replace(/ (?:a|o) (?=ff$)/, ' '))) return '“FF” pode ser mais de uma coisa: Free Fire (jogo), Final Fantasy (jogo) ou “fast forward” (avançar um vídeo). Qual delas?';
+  if (!talking && rewrites(text) && !/[:\n]/.test(text)) return 'Qual texto você quer que eu explique ou reescreva? Cole ele aqui.';
   if (/\?\s*$/.test(text) || QUESTION.test(fold(text).trim())) return null;
   const n = normalize(text), bare = MISSING.find(([re]) => re.test(n)); if (bare) return bare[1];
   const m = n.match(MAKE); if (!m) return null; const what = (m[2] ?? '').trim();
@@ -60,8 +66,10 @@ export function clarify(text: string, talking = false): string | null {
 export function detectIntent(text: string, talking = false): Intent {
   const c = command(text); if (c) return c;
   const value = calculate(text); if (value !== null) return { type: 'math', value };
+  const exact = solve(text); if (exact) return { type: 'logic', text: exact };
   if (smallTalk(text)) return { type: 'chat' };
   const ask = clarify(text, talking); if (ask) return { type: 'clarify', ask };
+  if (rewrites(text)) return { type: 'creative' };
   const n = normalize(text);
   if (/^(?:traduz|traduza|traduzir|como se diz|translate)\b/.test(n)) return { type: 'translate' };
   if (/\b(?:funcao|codigo|script|programa|classe|regex|consulta sql|algoritmo)\b/.test(n) && /\b(?:escrev|cri[ae]|fa[cz]|ger[ae]|corrig|implement)/.test(n)) return { type: 'code' };
