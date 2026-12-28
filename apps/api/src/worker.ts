@@ -2,7 +2,7 @@ import { openapi } from '@nexus/contracts';
 import { clip } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
-import { firebaseNames, webConfig } from './firebase.ts';
+import { firebaseNames, stored, webConfig } from './firebase.ts';
 import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
@@ -126,13 +126,13 @@ function route(path: string): { methods: Record<string, Handler>; id: string } |
 const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify({ path: c.url.pathname.replace(/\/[\w-]{16,}$/, '/:id'), error: x instanceof Error ? `${x.name}: ${clip(x.message, 160)}` : 'erro' }));
 
 /** D1 é o banco. DATABASE=turso troca para a reserva, por decisão de quem opera (docs/RECOVERY.md); nunca sozinho, para não dividir os dados. */
-const reserve = new WeakMap<Env, Env>(), named = new WeakMap<Env, Env>();
-const withNames = (e: Env): Env => { let r = named.get(e); if (!r) named.set(e, (r = { ...e, ...firebaseNames(e) })); return r; };
-const withDatabase = (raw: Env): Env => { const e = withNames(raw); if (e.DATABASE !== 'turso' || !e.TURSO_URL || !e.TURSO_TOKEN) return e; let r = reserve.get(e); if (!r) reserve.set(e, (r = { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) })); return r; };
+const reserve = new WeakMap<Env, Env>(), named = new WeakMap<Env, Promise<Env>>();
+const withNames = (e: Env): Promise<Env> => { let r = named.get(e); if (!r) named.set(e, (r = stored(e).then((x) => ({ ...x, ...firebaseNames(x) })))); return r; };
+const withDatabase = async (raw: Env): Promise<Env> => { const e = await withNames(raw); if (e.DATABASE !== 'turso' || !e.TURSO_URL || !e.TURSO_TOKEN) return e; let r = reserve.get(e); if (!r) reserve.set(e, (r = { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) })); return r; };
 
 export default {
   async fetch(r: Request, env: Env, ctx: Ctx): Promise<Response> {
-    const e = withDatabase(env);
+    const e = await withDatabase(env);
     const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
     const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};
     if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-max-age': '86400' } : {}) } });
@@ -151,5 +151,5 @@ export default {
     for (const [k, v] of Object.entries({ ...cors, 'x-request-id': id, 'strict-transport-security': 'max-age=31536000' })) res.headers.set(k, v);
     return res;
   },
-  async scheduled(at: { cron?: string }, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil((at.cron === '*/2 * * * *' ? advance : maintain)(withDatabase(e)).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
+  async scheduled(at: { cron?: string }, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(withDatabase(e).then((x): Promise<unknown> => (at.cron === '*/2 * * * *' ? advance : maintain)(x)).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
 };

@@ -1,6 +1,6 @@
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import { afterEach, describe, expect, test } from 'vitest';
-import { firebaseIgnored, firebaseNames } from '../src/firebase.ts';
+import { firebaseIgnored, firebaseNames, stored } from '../src/firebase.ts';
 import { chosen, configure, own } from '../../../scripts/deploy.ts';
 import { Nexus, ORIGIN, SECRETS } from './harness.ts';
 
@@ -23,6 +23,17 @@ describe('nomes das variáveis', () => {
   });
   test('valor colado com aspas serve, e o que não serve é apontado só pelo nome', () => {
     expect(firebaseNames({ FIREBASE_APP_ID: `"${APP}",` }).FIREBASE_APP_ID).toBe(APP); expect(firebaseIgnored({ ...PUBLIC, RECAPTCHA_SITE_KEY: 'curta', FIREBASE_MEASUREMENT_ID: 'G-1' })).toEqual(['FIREBASE_MEASUREMENT_ID', 'RECAPTCHA_SITE_KEY']);
+  });
+  test('nome ou valor colado com sobra ainda serve', () => {
+    expect(firebaseNames({ ' firebase-app-id ': `appId: "${APP}",`, RECAPTCHA_SITEKEY: `\u200b${SITE} ` })).toEqual({ FIREBASE_APP_ID: APP, FIREBASE_PROJECT_NUMBER: '123', RECAPTCHA_SITE_KEY: SITE }); expect(firebaseNames({ RECAPTCHA_SITE_KEY: SITE + 'x' })).toEqual({});
+  });
+  test('valor guardado no Secrets Store chega como objeto e também é lido', async () => {
+    const e = { FIREBASE_APP_ID: { get: async () => APP }, RECAPTCHA_SITE_KEY: { get: async () => { throw new Error('sem acesso'); } }, HOT: { get: async () => 'não ler' } }; const r = await stored(e); expect(r.FIREBASE_APP_ID).toBe(APP); expect(r.HOT).toBe(e.HOT); expect(firebaseNames(r).FIREBASE_APP_ID).toBe(APP); expect(firebaseIgnored(r)).toEqual(['RECAPTCHA_SITE_KEY']);
+  });
+  test('publicar mantém as ligações do Secrets Store e anota onde viu cada nome, sem valor', () => {
+    const there = [{ name: 'FIREBASE_APP_ID', type: 'secrets_store_secret', store_id: 's', secret_name: 'app' }, { name: 'GROQ_API_KEY', type: 'secret_text' }, { name: 'FIREBASE_PROJECT_ID', type: 'plain_text' }];
+    const c = configure('{"d1_databases":[{}],"kv_namespaces":[{}],"vars":{"DATABASE":"d1"}}', { d1: 'a', kv: 'b' }, there, { VITE_RECAPTCHA_SITE_KEY: SITE, GROQ_API_KEY: 'g' });
+    expect(c.secrets_store_secrets).toEqual([{ binding: 'FIREBASE_APP_ID', store_id: 's', secret_name: 'app' }]); expect(JSON.parse(c.vars.DEPLOY_SEEN)).toEqual({ worker: ['FIREBASE_APP_ID:secrets_store_secret', 'FIREBASE_PROJECT_ID:plain_text'], build: ['VITE_RECAPTCHA_SITE_KEY'] }); expect(JSON.stringify(c)).not.toContain(SITE); expect(c.vars.DATABASE).toBe('d1');
   });
   test('segredo e chave de outro serviço nunca viram valor público', () => {
     expect(firebaseNames({ RECAPTCHA_SECRET_KEY: SITE, GEMINI_API_KEY: API, FIREBASE_PRIVATE_KEY: 'x', FIREBASE_SERVICE_ACCOUNT: '{}', FIREBASE_WEB_API_KEY: 'senha-colada-errado', RECAPTCHA_SITE_KEY: 'curta' })).toEqual({});

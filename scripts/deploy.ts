@@ -23,8 +23,13 @@ export function problems(env: Env, partial = false): string[] {
   return out;
 }
 /** Configuração com os recursos reais; os comentários e o resto do arquivo do projeto continuam valendo. */
-export function configure(jsonc: string, ids: { d1: string; kv: string }): Record<string, any> {
-  const c = JSON.parse(jsonc.replace(/^\s*\/\/.*$/gm, '')); c.d1_databases[0].database_id = ids.d1; c.kv_namespaces[0].id = ids.kv; return c;
+interface Binding { name: string; type: string; store_id?: string; secret_name?: string }
+const ABOUT = /FIREBASE|CAPTCHA|APP_?CHECK/i;
+/** Publicar troca todas as ligações: as do Secrets Store precisam ir junto, ou somem. DEPLOY_SEEN guarda só nomes, para a central dizer onde cada um estava. */
+export function configure(jsonc: string, ids: { d1: string; kv: string }, there: Binding[] = [], build: Env = {}): Record<string, any> {
+  const c = JSON.parse(jsonc.replace(/^\s*\/\/.*$/gm, '')); c.d1_databases[0].database_id = ids.d1; c.kv_namespaces[0].id = ids.kv;
+  const far = there.filter((b) => b.type === 'secrets_store_secret'); if (far.length) c.secrets_store_secrets = far.map((b) => ({ binding: b.name, store_id: b.store_id, secret_name: b.secret_name }));
+  c.vars = { ...c.vars, DEPLOY_SEEN: JSON.stringify({ worker: there.filter((b) => ABOUT.test(b.name)).map((b) => `${b.name}:${b.type}`).sort(), build: Object.keys(build).filter((k) => ABOUT.test(k) && build[k]?.trim()).sort() }) }; return c;
 }
 async function main(): Promise<void> {
   const env = process.env, bad = problems(env, process.argv.includes('--parcial')), all = chosen(env); if (bad.length) throw new Error(bad.join('\n'));
@@ -35,11 +40,11 @@ async function main(): Promise<void> {
   };
   if (!account) { const all = await cf<Array<{ id: string }>>('GET', ''); if (all.length !== 1) throw new Error(`O token alcança ${all.length} contas. Limite a uma, ou informe CLOUDFLARE_ACCOUNT_ID.`); account = all[0]!.id; }
   const wrangler = (args: string[], keep = false): string => { const { PATH, HOME, HTTPS_PROXY, HTTP_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS } = env, r = spawnSync(join(root, 'node_modules/.bin/wrangler'), [...args, '-c', 'wrangler.deploy.json'], { cwd: api, encoding: 'utf8', stdio: ['ignore', keep ? 'pipe' : 'inherit', 'inherit'], env: Object.fromEntries(Object.entries({ CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, PATH, HOME, HTTPS_PROXY, HTTP_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, CI: '1', WRANGLER_SEND_METRICS: 'false' }).filter(([, v]) => v)) as any }); if (r.status) throw new Error('wrangler ' + args[0] + ' falhou'); return r.stdout ?? ''; };
-  const name = 'elonext-nexus', there = await cf<{ bindings?: Array<{ name: string; type: string }> }>('GET', `workers/scripts/${name}/settings`).then((s) => s.bindings ?? [], () => []), send = own(all, there), some = Object.keys(send).length > 0;   // na primeira vez, ainda não existe
+  const name = 'elonext-nexus', there = await cf<{ bindings?: Binding[] }>('GET', `workers/scripts/${name}/settings`).then((s) => s.bindings ?? [], () => []), send = own(all, there), some = Object.keys(send).length > 0;   // na primeira vez, ainda não existe
   const dbs = await cf<Array<{ name: string; uuid: string }>>('GET', 'd1/database?name=' + name), d1 = dbs.find((d) => d.name === name)?.uuid ?? (await cf<{ uuid: string }>('POST', 'd1/database', { name })).uuid;
   const kvs = await cf<Array<{ title: string; id: string }>>('GET', 'storage/kv/namespaces?per_page=100'), kv = kvs.find((k) => k.title === name + '-hot')?.id ?? (await cf<{ id: string }>('POST', 'storage/kv/namespaces', { title: name + '-hot' })).id;
   try {
-    writeFileSync(file, JSON.stringify(configure(readFileSync(join(api, 'wrangler.jsonc'), 'utf8'), { d1, kv })));
+    writeFileSync(file, JSON.stringify(configure(readFileSync(join(api, 'wrangler.jsonc'), 'utf8'), { d1, kv }, there, env)));
     if (some) writeFileSync(secrets, JSON.stringify(send), { mode: 0o600 });
     wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']); const out = wrangler(['deploy', ...(some ? ['--secrets-file', '.secrets.json'] : [])], true); console.log(out);
     const url = out.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]; if (!url) throw new Error('Publicado, mas sem endereço workers.dev. Ative o subdomínio no painel Workers & Pages.');
