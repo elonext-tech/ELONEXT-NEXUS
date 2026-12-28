@@ -26,11 +26,15 @@ export function firebaseNames(vars: object): Record<string, string> {
   for (const [name, accepts, shape] of NAMES) {
     const found = all.filter(([k, v]) => accepts.test(k) && !/SECRET|PRIVATE/.test(k) && shape.test(v)), best = found.find(([, , k]) => k === name) ?? found[0]; if (best) out[name] = best[1];
   }
+  // O formato do App ID é só dele e o valor é público: serve com qualquer nome, se for do mesmo projeto.
+  const app = all.find(([, v]) => /^1:\d+:web:[0-9a-f]+$/.test(v) && (!out.FIREBASE_PROJECT_NUMBER || v.split(':')[1] === out.FIREBASE_PROJECT_NUMBER))?.[1]; if (app) out.FIREBASE_APP_ID ??= app;
   const number = out.FIREBASE_APP_ID?.split(':')[1]; if (number) out.FIREBASE_PROJECT_NUMBER ??= number;
   const id = out.FIREBASE_AUTH_DOMAIN?.match(/^(.+)\.firebaseapp\.com$/)?.[1]; if (id) out.FIREBASE_PROJECT_ID ??= id; if (out.FIREBASE_PROJECT_ID && out.FIREBASE_WEB_API_KEY) out.FIREBASE_AUTH_DOMAIN ??= out.FIREBASE_PROJECT_ID + '.firebaseapp.com';
   return out;
 }
 const missed = new Map<string, number>();
+/** Por que a última busca não serviu. */
+export let appIdProblem: string | null = null;
 /** O App ID é público e o Firebase o publica em cada projeto. Se a variável não chegou, a central lê de lá, confere que é do mesmo projeto e guarda por um dia. A variável, quando existe, vale mais. */
 export async function withAppId(e: Env): Promise<Env> {
   const id = e.FIREBASE_PROJECT_ID, key = 'fb:app:' + id; if (e.FIREBASE_APP_ID || !id || !e.FIREBASE_WEB_API_KEY || (missed.get(id) ?? 0) > Date.now()) return e;
@@ -38,7 +42,8 @@ export async function withAppId(e: Env): Promise<Env> {
   try {
     const r = await egress(`https://${id}.firebaseapp.com/__/firebase/init.json`, { timeoutMs: 4000 }), j = r.ok ? await r.json() as { projectId?: string; appId?: string } : (await r.body?.cancel(), {}), app = String(j.appId ?? '');
     if (j.projectId === id && /^1:\d+:web:[0-9a-f]+$/.test(app) && (!e.FIREBASE_PROJECT_NUMBER || app.split(':')[1] === e.FIREBASE_PROJECT_NUMBER)) { await e.HOT?.put(key, app, { expirationTtl: 86_400 }); return { ...e, FIREBASE_APP_ID: app }; }
-  } catch { /* sem resposta: segue como não configurado */ }
+    appIdProblem = !r.ok ? `o Firebase respondeu ${r.status}` : j.projectId !== id ? 'resposta de outro projeto' : app ? 'App ID de outro projeto' : 'o Firebase não publica o App ID deste projeto';
+  } catch (x) { appIdProblem = 'sem resposta do Firebase: ' + (x as Error)?.name; }
   missed.set(id, Date.now() + 600_000); return e;
 }
 export interface WebConfig { firebase: { apiKey: string; authDomain: string; projectId: string; appId?: string; messagingSenderId?: string } | null; recaptcha_site_key: string | null }
