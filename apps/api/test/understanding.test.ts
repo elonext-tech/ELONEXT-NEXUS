@@ -53,6 +53,28 @@ describe('“como funciona X” usa o artigo sobre X', () => {
     const a = (await n.ask(t, q)).json; expect(asked).toBe(search); expect(a.verified).toBe(true); expect(a.citations.map((c: any) => c.title)).toEqual([title]);
   });
 });
+describe('acabamento da resposta com fontes', () => {
+  const ALLEN: [string, string] = ['Instituto Allen para Ciência do Cérebro', 'O Instituto Allen para Ciência do Cérebro estuda como funciona o cérebro humano. O cérebro humano é o tema do instituto.'], BRAIN: [string, string] = ['Cérebro', 'O cérebro é o órgão central do sistema nervoso. O cérebro humano tem cerca de 86 bilhões de neurônios.'];
+  beforeEach(async () => { await n.sql('DELETE FROM knowledge'); await n.sql('DELETE FROM answers'); });
+  const answers = (said: string, ...found: Array<[string, string]>) => { n.net = (u) => (u.hostname === 'pt.wikipedia.org' ? pages(...found) : u.hostname === 'api.groq.com' ? chat(said) : empty); };
+  test('instituição com o nome do assunto não vira fonte, e o verbete vem primeiro', async () => {
+    answers('O cérebro é o órgão central do sistema nervoso e tem cerca de 86 bilhões de neurônios [1].', ALLEN, BRAIN);
+    const a = (await n.ask(t, 'Como funciona o cérebro humano?')).json; expect(a.citations.map((c: any) => c.title)).toEqual(['Cérebro']); expect(a.verified).toBe(true); expect(JSON.stringify(prompts().at(-1))).not.toContain('Instituto Allen');
+  });
+  test('sem o verbete do assunto, a instituição continua valendo', async () => {
+    answers('É uma universidade particular de São Paulo [1].', ['Universidade Presbiteriana Mackenzie', 'A Universidade Presbiteriana Mackenzie é uma universidade particular de São Paulo.']);
+    expect((await n.ask(t, 'o que é o mackenzie?')).json.citations.map((c: any) => c.title)).toEqual(['Universidade Presbiteriana Mackenzie']);
+  });
+  const SKY: [string, string] = ['Dispersão de Rayleigh', 'Dispersão de Rayleigh é o espalhamento da luz por partículas pequenas, e por isso o céu é azul.'], AIR: [string, string] = ['Céu', 'O céu é a parte da atmosfera vista do chão, e é azul durante o dia por causa da luz.'];
+  test('o verbete do assunto fica na frente, e o que explica continua junto', async () => {
+    answers('O céu é azul por causa do espalhamento da luz por partículas pequenas [2].', SKY, AIR);
+    const a = (await n.ask(t, 'Por que o céu é azul?')).json; expect(a.citations.map((c: any) => c.title)).toEqual(['Dispersão de Rayleigh']); expect(JSON.stringify(prompts().at(-1))).toMatch(/\[1\] Céu:.*\[2\] Dispersão de Rayleigh:/);
+  });
+  test.each([['O céu é azul por causa do espalhamento da luz por partículas pequenas.\n\n[1] e [2]', 'O céu é azul por causa do espalhamento da luz por partículas pequenas. [1] [2]'], ['O céu é azul por causa do espalhamento da luz por partículas pequenas.\n\nFontes: [1], [2].', 'O céu é azul por causa do espalhamento da luz por partículas pequenas. [1] [2]'],
+    ['O céu é azul por causa do espalhamento da luz por partículas pequenas [2].\n\nNão sabe por que o céu é azul?', 'O céu é azul por causa do espalhamento da luz por partículas pequenas [2].'], ['O céu é azul por causa do espalhamento da luz por partículas pequenas [2].', 'O céu é azul por causa do espalhamento da luz por partículas pequenas [2].']])('%j', async (said, want) => {
+    answers(said, SKY, AIR); expect((await n.ask(t, 'Por que o céu é azul?')).json.text).toBe(want);
+  });
+});
 describe('comparação', () => {
   const WIFI: [string, string] = ['Wi-Fi', 'Wi-Fi é uma tecnologia de rede sem fio que liga aparelhos à internet a dezenas de metros.'], BLUE: [string, string] = ['Bluetooth', 'Bluetooth é uma tecnologia sem fio de curto alcance que liga aparelhos próximos com pouca energia.'], WIMAX: [string, string] = ['WiMAX', 'WiMAX é um padrão de banda larga sem fio. Difere do Wi-Fi e do Bluetooth pelo alcance.'];
   const web = (u: URL) => { const q = u.searchParams.get('gsrsearch') ?? ''; return /blue/i.test(q) && /wi/i.test(q) ? pages(WIMAX) : /blue/i.test(q) ? pages(BLUE) : pages(WIMAX, WIFI); };

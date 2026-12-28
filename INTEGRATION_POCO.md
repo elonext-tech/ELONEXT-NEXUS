@@ -11,6 +11,7 @@ O aplicativo 0.16.0 já usa a central: conta por convite ou código, perguntas, 
 | Endereço da central | `https://elonext-nexus.junhodorval649.workers.dev` |
 | Segredo no aplicativo | Nenhum. Os identificadores do Firebase são públicos |
 | Testes de contrato | `sdk/java`: `./gradlew test` (18). Adaptador: `integration/poco/check.sh <clone> <revisão>` (12) |
+| Prova cruzada | `NexusLiveTest` do próprio POCO contra esta central, em cópia local: 30 de 30 com o SDK atual do aplicativo e 32 de 32 com o novo. Nenhum aparelho foi usado |
 
 ## O que muda para o aplicativo
 

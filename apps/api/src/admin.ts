@@ -1,5 +1,5 @@
 import { clip } from '@nexus/core';
-import { JUDGED } from './homologation.ts';
+import { JUDGED, reviewed } from './homologation.ts';
 import { AGENTS } from './agents.ts';
 import { db, now, today, type Env, type Param } from './env.ts';
 import { ApiError } from './http.ts';
@@ -24,7 +24,7 @@ export async function knowledgeStatus(e: Env) {
 /** Resultados das provas reais. Resposta certa é a que teve o conteúdo conferido; o resto só prova que o serviço funcionou. */
 async function tests(e: Env) {
   const rows = await db.all<{ run: string; step: string; at: number; state: string; detail: string }>(e, "SELECT run,step,at,state,detail FROM homologation WHERE state<>'running' ORDER BY rowid DESC LIMIT 400"), runs = new Map<string, typeof rows>(); for (const r of rows) runs.set(r.run, [r, ...(runs.get(r.run) ?? [])]);
-  return [...runs].map(([run, all]) => {
+  return [...runs].map(([run, raw]) => { const all = raw.map(reviewed);
     const by: Record<string, { calls: number; tokens: number }> = {}, steps = all.map((r) => {
       const d = JSON.parse(r.detail), judged = JUDGED.test(r.step), summary = r.step === 'desempenho'; let last = '';
       for (const s of (d.steps ?? []) as string[]) { const m = s.match(/^modelo:(\w+)$/), t = s.match(/^tokens:(\d+)$/); if (m && PROVIDERS.some((p) => p.id === m[1])) { last = m[1]!; (by[last] ??= { calls: 0, tokens: 0 }).calls++; } else if (t && last) by[last]!.tokens += Number(t[1]); }

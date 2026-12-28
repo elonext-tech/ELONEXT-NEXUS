@@ -52,6 +52,10 @@ test('passo interrompido vira falha e não trava os outros; fora de ambiente rea
   const r = (await view()); expect(r.steps[0]).toMatchObject({ state: 'failed', detail: { error: 'interrompido pelo limite do servidor' } }); expect(r.steps).toHaveLength(2); expect(r.done).toBe(false); await n.stop();
   n = await Nexus.start(); await tick(); expect((await view()).steps).toEqual([]);
 });
+test('resposta aprovada pelo programa e reprovada na leitura conta como errada, na página e no painel', async () => {
+  n = await Nexus.start(ALL); n.net = net; const h = await n.admin(); await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('2026-12-28.2','entende.cerebro',unixepoch(),'ok',1,?)", JSON.stringify({ question: 'Como funciona o cérebro humano?', text: 'O Instituto Allen…' }));
+  expect((await view()).steps.find((s: any) => s.step === 'entende.cerebro')).toMatchObject({ state: 'failed', detail: { error: expect.stringContaining('instituto') } }); const [r] = (await n.call('GET', '/admin/v1/overview', undefined, { headers: h })).json.tests; expect(r).toMatchObject({ right: 0, wrong: 1 });
+});
 test('o resultado sai do ar depois de sete dias', async () => { n = await Nexus.start({ NEXUS_ENV: 'homologacao' }); await tick(); await n.sql('UPDATE homologation SET at=at-8*86400'); expect((await view()).steps).toEqual([]); });
 test('cópia vazia não prova recuperação; a prova copia de novo e exige itens', async () => {
   n = await Nexus.start(ALL); saved = undefined; n.net = net; const r = await run(), by = Object.fromEntries(r.steps.map((s: any) => [s.step, s])), c = by['copia.recuperacao_com_itens']; expect(c.state).toBe('ok'); expect(c.detail.items).toBeGreaterThan(0); expect(c.detail.already_present).toBe(c.detail.items);

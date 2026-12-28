@@ -32,10 +32,10 @@ try {
   const value = (scope, label) => scope.locator('dt', { hasText: new RegExp('^' + label + '$') }).first().locator('xpath=following-sibling::dd[1]').textContent();
   await step('painel: o que não foi medido aparece como não registrado, nunca como zero', async () => {
     const groq = adm.p.locator('.card', { hasText: 'Chamadas respondidas pela API' }).filter({ hasText: 'Groq' });
-    for (const l of ['Latência p50', 'Latência p95', 'Reaproveitadas']) assert.equal(await value(adm.p, l), 'Não registrado', l); assert.equal(await value(adm.p, 'Contas'), '1'); assert.equal(await value(adm.p, 'Avaliações: não foram úteis'), '0'); assert.equal(await value(groq, 'Tokens de entrada'), '0');
+    for (const l of ['Latência p50', 'Latência p95', 'Reaproveitadas']) assert.equal(await value(adm.p, l), 'Não registrado', l); assert.equal(await value(adm.p, 'Contas'), '1'); assert.equal(await value(adm.p, 'Avaliações: não foram úteis'), '0'); assert.equal(await value(groq, 'Tokens de entrada'), '0'); assert.equal(await value(groq, 'Tokens no total'), '0');
     await adm.p.route('**/admin/v1/overview', async (r) => { const j = await (await r.fetch()).json(), g = j.providers.find((x) => x.id === 'groq'); g.ok = 3; g.p95_ms = 0; g.total = { ...g.total, ok: 3, metered: 0, tokens_in: 0, tokens_out: 0 }; await r.fulfill({ json: j }); });
     await go(adm.p, 'Conhecimento'); await go(adm.p, 'Resumo'); await adm.p.getByText('Cotas de hoje').waitFor(); assert.equal(await value(adm.p, 'Tokens, com as provas'), 'Não registrado');
-    for (const l of ['Tokens de entrada', 'Tokens de saída']) assert.equal(await value(groq, l), 'Não registrado', l); await groq.getByText('tempo não registrado').waitFor(); assert.ok(await wide(adm.p)); await adm.p.unroute('**/admin/v1/overview');
+    for (const l of ['Tokens de entrada', 'Tokens de saída', 'Tokens no total']) assert.equal(await value(groq, l), 'Não registrado', l); await groq.getByText('tempo não registrado').waitFor(); assert.ok(await wide(adm.p)); await adm.p.unroute('**/admin/v1/overview');
   });
   await step('resposta com fonte', async () => { assert.match(await (await send(a.p, 'o que é fotossíntese?')).textContent(), /energia química/); await a.p.getByText('Conferida em').waitFor(); assert.ok(await wide(a.p)); await shot(a.p, 'conversa'); });
   await step('memória pela conversa: guarda, corrige, lembra, confirma e apaga', async () => {

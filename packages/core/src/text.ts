@@ -98,6 +98,14 @@ export function fits(question: string, title: string): boolean {
   const q = bare(question), t = bare(base), have = new Set(tokens(question)); if (!tokens(base).every((w) => have.has(w))) return true;
   return q.some((_, i) => t.every((w, k) => singular(q[i + k] ?? '') === singular(w)));
 }
+/** O título é o próprio assunto da pergunta, sem outra palavra: "Cérebro" para "como funciona o cérebro humano". */
+export const isAbout = (question: string, title: string): boolean => { const q = new Set(tokens(question)), t = tokens(subjectOf(title)); return t.length > 0 && t.every((w) => q.has(w)); };
+const BODY = /^(?:institut[oe]|fundacao|foundation|associacao|association|museu|museum|hospital|universidade|university|faculdade|academia|federacao|confederacao|ministerio|premio|revista|editora|laboratorio|simposio|campeonato|torneio|festival)$/, ASKS_WHO = /\b(?:quem|onde|orgaos?|entidades?|instituic(?:ao|oes)|organizac(?:ao|oes))\b/;
+/** Instituto, museu ou prêmio que leva o nome do assunto não o explica. Só interessa a quem pergunta por ele, ou por quem cuida do tema. */
+export function namesake(question: string, title: string): boolean {
+  const q = normalize(question), said = new Set(q.split(' ')), have = new Set(tokens(question));
+  return !ASKS_WHO.test(q) && bare(subjectOf(title)).some((w) => BODY.test(w) && !said.has(w)) && tokens(title).some((w) => have.has(w));
+}
 /** "diferença entre A e B", "A vs B", "compare A com B": os dois assuntos, ou null. */
 export function comparison(question: string): [string, string] | null {
   const n = normalize(question), art = '(?:(?:o|a|os|as|um|uma) )?', a = '(.{1,60}?)', b = '(.{1,60})';
