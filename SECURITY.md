@@ -24,7 +24,7 @@
 | Rajada e contas em massa | Freio por endereço e aparelho antes do banco; teto de contas novas por dia | `security.test.ts` |
 | Arquivo disfarçado | O conteúdo decide o tipo; só texto, PNG, JPEG e WebP | `security.test.ts` |
 | Login do Firebase roubado | Só vincula com login de até dez minutos | `security.test.ts` |
-| Diagnóstico exposto | Homologação e contrato do painel só para quem entrou. O ajuste `homologation.public` abre a homologação, e vem desligado | `security.test.ts` |
+| Diagnóstico exposto | Rotas do painel fora do contrato público. A homologação fecha um dia depois da última prova; `homologation.public` manda mais | `security.test.ts` |
 | Dependência ou ação trocada | Lockfiles e ações presas por commit | `deploy.test.ts` |
 
 Os 80 critérios, com situação e prova, estão em [SECURITY_REPORT.md](SECURITY_REPORT.md).

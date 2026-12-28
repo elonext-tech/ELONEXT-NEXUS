@@ -112,8 +112,10 @@ describe('painel', () => {
 });
 
 describe('informação pública', () => {
-  test('o resultado da homologação só aparece para o painel, salvo se for aberto', async () => {
-    await start({ NEXUS_ENV: 'homologacao' }); expect((await n.call('GET', '/v1/homologation')).status).toBe(401); expect((await n.call('GET', '/v1/homologation', undefined, { headers: await n.admin() })).status).toBe(200);
+  test('o resultado da homologação fecha sozinho um dia depois da última prova, salvo se for aberto', async () => {
+    await start({ NEXUS_ENV: 'homologacao' }); const open = async () => (await n.call('GET', '/v1/homologation')).status; expect(await open()).toBe(401);   // nada rodou
+    await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('r','x',?,'ok',1,'{}')", now); expect(await open()).toBe(200); await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','off')"); expect(await open()).toBe(401); await n.sql('DELETE FROM flags');
+    await n.sql('UPDATE homologation SET at=at-90000'); expect(await open()).toBe(401); expect((await n.call('GET', '/v1/homologation', undefined, { headers: await n.admin() })).status).toBe(200);
     await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','on')"); expect((await n.call('GET', '/v1/homologation')).status).toBe(200);
   });
   test('o contrato público não lista o painel', async () => { await start(); const r = await n.call('GET', '/v1/openapi.json'); expect(r.json.paths['/v1/ask']).toBeTruthy(); expect(r.text).not.toMatch(/\/admin|Admin/); });

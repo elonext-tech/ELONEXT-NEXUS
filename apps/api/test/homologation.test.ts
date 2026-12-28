@@ -38,3 +38,9 @@ test('passo interrompido vira falha e não trava os outros; fora de ambiente rea
   n = await Nexus.start(); await tick(); expect((await view()).steps).toEqual([]);
 });
 test('o resultado sai do ar depois de sete dias', async () => { n = await Nexus.start({ NEXUS_ENV: 'homologacao' }); await tick(); await n.sql('UPDATE homologation SET at=at-8*86400'); expect((await view()).steps).toEqual([]); });
+test('cópia vazia não prova recuperação; a prova copia de novo e exige itens', async () => {
+  n = await Nexus.start(ALL); saved = undefined; n.net = net; const r = await run(), by = Object.fromEntries(r.steps.map((s: any) => [s.step, s])), c = by['copia.recuperacao_com_itens']; expect(c.state).toBe('ok'); expect(c.detail.items).toBeGreaterThan(0); expect(c.detail.already_present).toBe(c.detail.items);
+  const again = async () => { await n.sql("DELETE FROM homologation WHERE step='copia.recuperacao_com_itens'"); await n.sql('DELETE FROM knowledge'); await tick(); return (await view()).steps.find((s: any) => s.step === 'copia.recuperacao_com_itens'); };
+  const lost = await again(); expect(lost.state).toBe('ok'); expect(lost.detail.restored).toBe(lost.detail.items);   // conhecimento perdido: volta da cópia
+  saved = undefined; expect(await again()).toMatchObject({ state: 'failed', detail: { items: 0 } });
+});

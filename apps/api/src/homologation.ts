@@ -8,7 +8,7 @@ import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
 import { db, now, type Env } from './env.ts';
 import { flags, setFlag, used } from './limits.ts';
-import { readBackup, restore } from './maintenance.ts';
+import { backup, readBackup, restore } from './maintenance.ts';
 import { generate, usable } from './providers.ts';
 import { PROVIDERS } from './registry.ts';
 import { deleteAccount, sync } from './sync.ts';
@@ -27,13 +27,15 @@ const refused = async (p: Promise<unknown>): Promise<boolean> => p.then(() => fa
 const request = (e: { origin: string }): Request => new Request(e.origin + '/', { method: 'POST', headers: { origin: e.origin } }), SELF = { origin: 'https://homologacao.invalid' };
 const breakers = (e: Env) => db.all<{ provider: string; last_error: string }>(e, 'SELECT provider,last_error FROM breakers');
 
-const service = (id: string): [string, (c: Ctx) => Promise<Out>] => ['servico.' + id, async (c) => {
+const service = (id: string, again = ''): [string, (c: Ctx) => Promise<Out>] => ['servico.' + id + again, async (c) => {
   const s = await diagnose(c.e, c.f, id), detail = { result: s.state, ms: s.tested?.ms ?? null, quota: s.quota, ...(s.missing.length ? { missing: s.missing } : {}), ...(s.error ? { error: s.error.detail } : {}) };
   return { state: s.state === 'tested' ? 'ok' : s.state === 'error' ? 'failed' : 'pending', detail };
 }];
 const DIRECT = 'O que é osmose?', DIRECT_AGAIN = 'Me explica o que significa osmose', WRITTEN = 'Para que serve o baço no corpo humano?';
 export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
-  ...['d1', 'kv', 'workers_ai', 'groq', 'openrouter', 'gemini', 'supabase', 'firebase'].map(service),
+  ...['d1', 'kv', 'workers_ai', 'groq', 'gemini', 'supabase'].map((id) => service(id)),
+  // Nome novo faz só este passo rodar de novo: na primeira vez o OpenRouter respondeu 404 e o Firebase não estava no cofre.
+  service('openrouter', '.2'), service('firebase', '.2'),
   ['cadastro.convite', async ({ e }) => {
     const wrong = await refused(register(e, request(SELF), { platform: 'web', invite: 'errado' })), make = async () => { const d = await register(e, request(SELF), { platform: 'web', name: 'homologação', invite: e.INVITE_CODE ?? '' }); return { account: d.account_id, device: d.device_id }; };
     const a = await make(), b = await make(); return out(wrong && a.account !== b.account, { wrong_invite_refused: wrong, accounts: 2 }, { a, b });
@@ -43,7 +45,7 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     const n = (await db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM audit WHERE action='login'"))!.n, configured = (e.ADMIN_TOKEN?.length ?? 0) >= 24 && /^[A-Z2-7]{16,}$/.test(e.ADMIN_TOTP_SECRET ?? '');
     return out(wrong && foreign && configured, { configured, wrong_login_refused: wrong, foreign_origin_refused: foreign, owner_logins: n });
   }],
-  ['firebase.login_falso', async ({ e }) => {
+  ['firebase.login_falso.2', async ({ e }) => {
     if (!e.FIREBASE_PROJECT_ID) return { state: 'pending', detail: { missing: ['FIREBASE_PROJECT_ID'] } };
     const b = (x: unknown) => btoa(JSON.stringify(x)).replace(/=+$/, ''), t = now(), p = e.FIREBASE_PROJECT_ID;
     return out(await refused(firebaseUid(e, `${b({ alg: 'RS256', kid: 'falsa' })}.${b({ iss: 'https://securetoken.google.com/' + p, aud: p, sub: 'x', iat: t, auth_time: t, exp: t + 600 })}.AAAA`)), { forged_token_refused: true });
@@ -81,9 +83,11 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     const paid = PROVIDERS.filter((p) => p.billing === 'paid'); let blocked = 0; for (const p of paid) if (await refused(setFlag(e, `provider.${p.id}.enabled`, 'on')) && !usable(e, f, p)) blocked++;
     return out(blocked === paid.length, { paid_providers: paid.length, blocked, neurons_today: await used(e, 'neurons'), neurons_limit: Number(f['limits.neurons_per_day']), cost_incidents: (await db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM incidents WHERE kind='custo'"))!.n });
   }],
-  ['copia.recuperacao', async ({ e }) => {
+  // A primeira versão passou com uma cópia vazia, que não prova nada.
+  ['copia.recuperacao_com_itens', async ({ e }) => {
     if (!e.SUPABASE_URL || !e.SUPABASE_SERVICE_KEY) return { state: 'pending', detail: { missing: ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY'] } };
-    const b = await readBackup(e); if (!b) return out(false, { error: 'nenhuma cópia encontrada' });
+    let b = await readBackup(e); if (!b?.items) { await backup(e); b = await readBackup(e); }
+    if (!b?.items) return out(false, { items: 0, error: 'a cópia está vazia' });
     const r = await restore(e, b.ndjson, b.sha256, 'homologação'); return out(r.restored + r.skipped === b.items, { items: b.items, checksum: true, restored: r.restored, already_present: r.skipped });
   }],
   ['limpeza', async (c) => {
@@ -105,7 +109,11 @@ export async function advance(e: Env): Promise<void> {
 }
 /** A mensagem pode citar endereço ou chave: só passa o que é nosso ou o tipo do erro. */
 const reason = (x: unknown): string => { const m = String((x as Error)?.message ?? ''); return m === 'sem contas de teste' || (x as Error)?.name === 'ApiError' ? m : /D1_ERROR|SQLITE/.test(m) ? 'banco recusou' : /too many/i.test(normalize(m)) ? 'limite de consultas por execução' : 'erro interno'; };
+/** Aberto só durante as provas e até um dia depois da última; o ajuste do painel manda mais. */
+export async function homologationOpen(e: Env, f: Record<string, string>): Promise<boolean> {
+  const set = f['homologation.public']; return set ? set === 'on' : ((await db.one<{ at: number | null }>(e, 'SELECT MAX(at) at FROM homologation'))?.at ?? 0) > now() - 86_400;
+}
 export async function homologation(e: Env) {
   const rows = await db.all<{ step: string; at: number; state: string; ms: number; detail: string }>(e, 'SELECT step,at,state,ms,detail FROM homologation WHERE run=? AND at>? ORDER BY rowid', RUN, now() - 7 * 86_400);
-  return { run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: rows.length === STEPS.length && rows.every((r) => r.state !== 'running'), steps: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
+  return { run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
 }

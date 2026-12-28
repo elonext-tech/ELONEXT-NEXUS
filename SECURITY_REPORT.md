@@ -14,7 +14,7 @@ Nenhuma vulnerabilidade crítica ou alta foi comprovada. As quatro médias e as 
 | Parcial | 15 |
 | Pendente | 5 |
 
-A homologação real da central ainda está em andamento; o resultado final entra neste relatório.
+A homologação real da central, com credenciais de verdade, terminou: resultados em [TEST_REPORT.md](TEST_REPORT.md), seção 4.
 
 ## Vulnerabilidades encontradas
 
@@ -25,7 +25,7 @@ A homologação real da central ainda está em andamento; o resultado final entr
 | V3 | Média | Um convite vazado criava contas sem teto diário | Corrigido: 50 por dia, ajustável no painel |
 | V4 | Média | Um só endereço podia gastar a cota gratuita do banco, porque todo pedido chegava ao D1 | Corrigido: freio por endereço e por aparelho antes do banco. É aproximado |
 | V5 | Baixa | O registro de alterações podia ser reescrito ou apagado pela própria central | Corrigido: o banco recusa |
-| V6 | Baixa | O resultado da homologação e a lista de rotas do painel eram públicos, sem segredo neles | Corrigido: só no painel |
+| V6 | Baixa | O resultado da homologação e a lista de rotas do painel eram públicos, sem segredo neles | Corrigido: rotas do painel fora do contrato público; a homologação fecha um dia depois da última prova |
 | V7 | Baixa | O tipo do anexo era aceito como declarado | Corrigido: os primeiros bytes decidem |
 | V8 | Baixa | O nome do arquivo ia ao provedor sem filtro de dado pessoal | Corrigido |
 | V9 | Baixa | Uma chave de assinatura inventada fazia a central buscar as chaves do Google a cada pedido | Corrigido: no máximo uma busca por minuto |
@@ -102,7 +102,7 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 | 36 | Expiração, revogação e renovação | Atendido | S | Painel: uma hora, com "Sair de todos". Aparelho: retirada, 365 dias sem uso, cookie renovado no uso |
 | 37 | Confirmar ação destrutiva | Atendido | S | V1; `security` e `e2e.mjs` |
 | 38 | Registro protegido | Atendido | S | V5. Quem administra a conta Cloudflare ainda pode alterar o banco |
-| 39 | Fechar o diagnóstico público | Atendido | S | V6. Vale depois do aceite |
+| 39 | Fechar o diagnóstico público | Atendido | S | V6. Fecha sozinho um dia depois da última prova, e o painel pode fechar antes. Só mostra estado, tempo e cota |
 | 40 | Cópias, métricas e registros fechados | Atendido | S, R | Toda rota do painel testada sem credencial |
 
 ### Privacidade
@@ -116,7 +116,7 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 | 45 | Cifra | Atendido | D, C | HTTPS em trânsito e AES-256 em repouso no D1. Ponta a ponta avaliada abaixo; não implementada |
 | 46 | Exportar e apagar | Atendido | S | `account`: "exportar e apagar tudo" |
 | 47 | Prazos de guarda | Atendido | S | `maintenance.ts`; prazos em [SECURITY.md](SECURITY.md) |
-| 48 | Cópia protegida e recuperação | Parcial | S, R | A central publicada gravou a cópia real no Supabase. A recuperação foi ensaiada com 450 itens simulados; falta comprovar com a cópia real |
+| 48 | Cópia protegida e recuperação | Parcial | S, R | A central publicada gravou e leu a cópia real no Supabase, mas ela estava vazia, e isso não prova recuperação. Ensaio com 450 itens simulados aprovado. A prova corrigida roda sozinha depois do aceite |
 | 49 | Registros sem conteúdo pessoal | Atendido | C | Só contadores e ações; nenhum texto de pergunta |
 | 50 | LGPD | Parcial | C | Consentimento, acesso, exclusão, prazos e finalidade existem. Faltam política de privacidade, encarregado e revisão jurídica |
 
@@ -191,14 +191,14 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 
 | O quê | Resultado |
 |---|---|
-| Suíte da central e do núcleo | 230 de 230, nenhum pulado |
+| Suíte da central e do núcleo | 231 de 231, nenhum pulado |
 | Testes novos de segurança | 27 em `security`, e outros em `recovery`, `diagnostics` e `core.test.ts`; os de correção falhavam antes |
 | Web em Chromium | 15 de 15, com a confirmação do painel e "Sair de todos" |
 | Regras nativas do computador | 8 de 8 |
 | SDK Java e adaptador contra o PR 3 do POCO | Aprovados |
 | Regras do Firebase, no emulador oficial | 21 de 21 acessos negados |
 | RLS do Supabase, em PostgreSQL 16 local | A chave de serviço grava e lê; anônimo e autenticado não leem |
-| Contrato público contra a `main` | Nenhuma rota ou esquema mudou para aplicativos; só `/v1/homologation` passou ao painel |
+| Contrato público contra a `main` | Nenhuma rota ou esquema mudou para aplicativos; só `/v1/homologation` passou a exigir o painel depois das provas |
 | Varredura de credenciais | Repositório inteiro e 14 arquivos distribuídos, nenhuma |
 | Central publicada, por fora, antes destas mudanças | 30 de 30 |
 
@@ -223,7 +223,7 @@ As ferramentas rodaram fora do repositório, sem virar dependência. O servidor 
 
 - **Central:** `npx wrangler rollback`, ou publique o commit anterior. A migração 0004 só acrescenta uma coluna e dois gatilhos, e a versão anterior funciona com ela.
 - **App Check:** desligue `appcheck.android` ou `appcheck.web` no painel; vale na hora.
-- **Homologação pública de novo:** ligue `homologation.public` no painel.
+- **Homologação pública:** `homologation.public` ligado abre, desligado fecha na hora.
 - **Firebase:** antes de publicar as regras, copie as atuais. O console guarda o histórico e permite restaurar.
 
 ## Avaliações
