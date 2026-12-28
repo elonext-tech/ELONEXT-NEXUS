@@ -14,6 +14,7 @@
 | Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 9 de 9 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
+| Scripts reais do Google em `/entrar`, no Chromium, com chaves falsas | reCAPTCHA e login carregam sem bloqueio da política de segurança; o Google recusa as chaves falsas |
 | SDK Java | 15 de 15 |
 | Adaptador contra o PR 3 do POCO (`c290102d`) | 12 de 12 |
 | Esquema do Supabase em PostgreSQL 16 local | A chave de serviço lê e grava; anônimo e autenticado são recusados |
