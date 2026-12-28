@@ -13,12 +13,14 @@ export function verify(answer: string, evidence: string[], question: string, nee
   return { ok: true, cited };
 }
 
-/** Acabamento: citações soltas depois da última frase ficam junto dela, e a pergunta devolvida no fim sai. */
+const LABEL = /(^|\n)[ \t]{0,3}(?:\*\*)?(?:resposta(?: direta| curta)?|explica[cç][aã]o|motivo|o porqu[eê]|porque [eé] assim)(?:\*\*)?:(?:\*\*)?\s{0,3}(\S)/gi, HEAD = /^(?:\[\d{1,2}\]\s{0,3}(?:(?:[,;]|e(?=\s{0,3}\[))\s{0,3})?){1,10}(?=\S)/, cites = (t: string): string[] => t.match(/\[\d{1,2}\]/g) ?? [];
+/** Acabamento: citações soltas antes da primeira frase ou depois da última ficam junto dela; rótulo ("Explicação:") e pergunta devolvida no fim saem. */
 export function polish(answer: string): string {
-  let t = answer.trimEnd(); const echo = t.match(/(?:\n|(?<=[.!\]]) )[^.!?\n\]]{3,160}\?$/); if (echo && echo.index! >= 40) t = t.slice(0, echo.index).trimEnd();
+  let t = answer.trim(); const head = t.match(HEAD)?.[0]; if (head) { t = t.slice(head.length); const lost = cites(head).filter((c) => !t.includes(c)), end = t.search(/\n\s*\n/); if (lost.length) t = `${end < 0 ? t : t.slice(0, end).trimEnd()} ${lost.join(' ')}${end < 0 ? '' : t.slice(end)}`; }
+  t = t.replace(LABEL, (_, start: string, first: string) => start + first.toUpperCase()); const echo = t.match(/(?:\n|(?<=[.!\]]) )[^.!?\n\]]{3,160}\?$/); if (echo && echo.index! >= 40) t = t.slice(0, echo.index).trimEnd();
   const loose = t.match(/(?:\[\d{1,2}\][\s,;.e]{0,4}){1,10}$/); if (!loose) return t;
   const before = t.slice(0, loose.index), body = before.trimEnd().replace(/(?:fontes?|refer[eê]ncias?):?$/i, '').trimEnd();
-  return body && (/[.!?]$/.test(body) || before.trimEnd() !== before && before.slice(body.length).includes('\n')) ? `${body} ${loose[0].match(/\[\d{1,2}\]/g)!.join(' ')}` : t;
+  return body && (/[.!?]$/.test(body) || before.trimEnd() !== before && before.slice(body.length).includes('\n')) ? `${body} ${cites(loose[0]).join(' ')}` : t;
 }
 /** O modelo pequeno às vezes escreve certo e esquece a citação: ela aponta o trecho que mais cobre o texto. A conferência continua a mesma. */
 export function attribute(raw: string, evidence: string[]): string {

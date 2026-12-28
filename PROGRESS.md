@@ -29,7 +29,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Em execução
 
-Duas perguntas repetidas com as fontes reais, `entende.cerebro.2` e `entende.ram.2`. Rodam sozinhas até cinco minutos depois da publicação; resultado em `/v1/homologation`.
+Acabamento da resposta: citação solta no começo e rótulos. Pronto e testado; falta publicar. Depois, `entende.ram.3` roda sozinha, com resultado em `/v1/homologation`.
 
 ## Bloqueado
 

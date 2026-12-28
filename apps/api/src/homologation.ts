@@ -48,8 +48,8 @@ const understands = (id: string, question: string, right: (a: Answer, t: string)
   if (/\.\d$/.test(id)) await forget(c.e, (await db.all<{ key: string }>(c.e, 'DELETE FROM answers WHERE key=? RETURNING key', await questionKey(question, detectLanguage(question)))).map((x) => x.key));
   const a = await say(c, 'a', question); return out(right(a, normalize(a.text)), { question, text: a.text.slice(0, 600), kind: a.kind, notice: a.notice ?? null, verified: a.verified, confidence: a.confidence, cited: a.citations.map((k) => k.title), model: a.model ?? null, ...measured(a) });
 }];
-/** Sem linha só de citações nem pergunta devolvida no fim. */
-const finished = (a: Answer): boolean => !/\n\s{0,3}\[\d|\?$/.test(a.text.trim());
+/** Sem citação solta, rótulo nem pergunta devolvida no fim. */
+const finished = (a: Answer): boolean => !/(?:^|\n)\s{0,3}\[\d|(?:^|\n)\s{0,3}\**(?:resposta|explica[cç][aã]o|motivo)\**:|\?$/i.test(a.text.trim());
 const honest = (a: Answer): boolean => a.verified ? a.citations.length > 0 : a.confidence <= 0.5;
 const note = (c: Ctx, who: 'a' | 'b', id: string, rev: number, text: string | null) => sync(c.e, person(c, who), { since: 0, changes: [text === null ? { collection: 'note', id, base_rev: rev, deleted: true } : { collection: 'note', id, base_rev: rev, data: { text } }] });
 const revOf = async (c: Ctx, id: string): Promise<number> => (await db.one<{ rev: number }>(c.e, 'SELECT rev FROM sync_items WHERE account_id=? AND id=?', person(c, 'a').accountId, id))?.rev ?? 0;
@@ -126,7 +126,7 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     return out(/pesam o mesmo/.test(w.text) && q.text.startsWith('32') && x.notice === 'clarify' && p.kind === 'unavailable' && [w, q, x, p].every((a) => !measured(a).external), { weight: w.text, sequence: q.text, ff: x.text, forecast: p.text, external: 0 });
   }],
   understands('cerebro.2', 'Como funciona o cérebro humano?', (a, t) => a.kind === 'answer' && /neuroni|nervos/.test(t) && !/institut/.test(t + normalize(a.citations.map((k) => k.title).join(' '))) && finished(a) && honest(a)),
-  understands('ram.2', 'O que é memória RAM?', (a, t) => a.kind === 'answer' && /memoria/.test(t) && /volatil|temporari|acesso|processador/.test(t) && finished(a) && honest(a)),
+  understands('ram.3', 'O que é memória RAM?', (a, t) => a.kind === 'answer' && /memoria/.test(t) && /volatil|temporari|acesso|processador/.test(t) && finished(a) && honest(a)),
   understands('energia_solar', 'Como funciona a energia solar?', (a, t) => a.kind === 'answer' && /\bsol\b|solar/.test(t) && /eletric|calor|fotovolt/.test(t) && honest(a)),
   understands('tecnologia_ficticia', 'Como funciona o processador quântico Zorblax 9000?', (a) => a.kind === 'unavailable' && !a.verified),
   ['memoria.guarda_e_isola', async (c) => {
