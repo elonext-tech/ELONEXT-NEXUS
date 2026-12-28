@@ -42,6 +42,8 @@
 | `/v1/health`, 25 pedidos | p50 72 ms, p95 127 ms |
 | `/v1/version`, 25 pedidos | p50 48 ms, p95 81 ms |
 
+Repetido em 28/12/2026, 22:30 UTC, na revisão `6e1225f`: 30 de 30 verificações. O login antigo por segredo agora é recusado para todos; só a conta Google entra no painel.
+
 ## 4. Reais, com credenciais, executados pela própria central
 
 28/12/2026, 16:10 a 16:56 UTC, revisão `7de2f43`. 24 passos: 19 provados, 1 sem valor, 1 falha e 3 pendentes. Os tempos são medidos dentro da central.
@@ -127,7 +129,7 @@ Oito passos novos: 3 técnicos, todos aprovados, e 5 de conteúdo, 4 certos e 1 
 | Tecnologia inventada ("Zorblax 9000") | Certa: disse que não encontrou, 0 token |
 | "Como funciona o cérebro humano?" | **Errada**: o programa aprovou, mas a resposta falava de um instituto de pesquisa. Corrigida; repete depois da publicação |
 
-A contagem da Web mostra 2 provas aceitas, 13 entradas sem prova e 3 inválidas. As inválidas e parte das sem prova são testes. A exigência continua desligada.
+Às 22:30 UTC, a contagem da Web mostra 2 provas aceitas, 14 entradas sem prova e 3 inválidas. As inválidas e parte das sem prova são testes. A exigência continua desligada.
 
 ## 5. Não executados
 
