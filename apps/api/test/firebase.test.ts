@@ -71,6 +71,29 @@ describe('App Check na Web', () => {
   });
 });
 
+describe('cadastro pelo Google sem convite', () => {
+  const MAIL = 'dona@exemplo.com', g = (email: string, o: object = {}) => ({ email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...o }), V = { ...PUBLIC, ADMIN_EMAIL: MAIL };
+  test('na homologação, só a conta principal cria cadastro sem convite', async () => {
+    await start(V); const a = await enter({ id_token: login('dona', g(MAIL)) }); expect(a.status).toBe(200); expect((await enter({ id_token: login('dona', g(MAIL)) })).json.account_id).toBe(a.json.account_id);
+    for (const [sub, c] of [['u2', g('outra@exemplo.com')], ['u3', g(MAIL, { email_verified: false })], ['u4', g(MAIL, { firebase: { sign_in_provider: 'password' } })], ['u5', g(MAIL)]] as const) { const r = await enter({ id_token: login(sub, c) }); expect(r.status, sub).toBe(403); expect(r.json.detail).toContain('ainda não está aberto'); }
+    expect(await n.sql('SELECT firebase_uid FROM accounts')).toEqual([{ firebase_uid: 'dona' }]);
+  });
+  test('o painel abre e fecha o cadastro público; quem já entrou continua, e os limites valem', async () => {
+    await start({ ...V, ADMIN_RECOVERY: 'on' }); const headers = await n.admin(), set = async (key: string, value: string) => (await n.call('POST', '/admin/v1/flags', { key, value }, { headers })).status, go = (sub: string, o: object = {}) => enter({ id_token: login(sub, g(sub + '@exemplo.com', o)) });
+    expect((await n.call('GET', '/admin/v1/overview', undefined, { headers })).json.flags['registration.google']).toBe('owner'); expect(await set('registration.google', 'talvez')).toBe(400); expect((await go('u1')).status).toBe(403);
+    expect(await set('registration.google', 'open')).toBe(200); expect(await set('registration', 'closed')).toBe(200); const a = await go('u1'); expect(a.status).toBe(200); expect((await go('u2', { email_verified: false })).status).toBe(403); expect((await go('u2', { firebase: { sign_in_provider: 'password' } })).status).toBe(403);
+    expect(await set('limits.accounts_per_day', '1')).toBe(200); expect((await go('u3')).status).toBe(429);
+    expect(await set('registration.google', 'owner')).toBe(200); expect((await go('u4')).status).toBe(403); expect((await go('u1')).json.account_id).toBe(a.json.account_id);
+    expect(await set('appcheck.web', 'on')).toBe(200); expect((await go('u1')).status).toBe(403);
+  });
+  test('a conta feita por convite se junta à do Google sem perder memória nem permissões', async () => {
+    await start(V); const old = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: old.headers.get('set-cookie')!.split(';')[0]! };
+    await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { headers }); await n.call('POST', '/v1/sync', { since: 0, changes: [{ collection: 'note', id: 'n1', base_rev: 0, data: { text: 'chave na gaveta' } }] }, { headers });
+    const fresh = await enter({ id_token: login('dona', g(MAIL)) }); const r = await n.call('POST', '/v1/account/firebase', { id_token: login('dona', g(MAIL)) }, { headers }); expect(r.json.account_id).toBe(fresh.json.account_id);
+    expect((await n.call('POST', '/v1/sync', { since: 0, changes: [] }, { headers })).text).toContain('chave na gaveta'); expect((await n.call('GET', '/v1/account', undefined, { headers })).json.settings.allow_training_providers).toBe(true);
+  });
+});
+
 describe('painel com a conta Google', () => {
   const MAIL = 'dona@exemplo.com', google = { email: MAIL, email_verified: true, firebase: { sign_in_provider: 'google.com' } }, V = { FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: API, ADMIN_EMAIL: MAIL, ADMIN_RECOVERY: '' };
   const go = (id_token: string, origin = ORIGIN) => n.call('POST', '/admin/v1/google', { id_token }, { headers: { origin } });

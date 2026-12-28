@@ -17,12 +17,12 @@ export function burst(key: string, limit: number): boolean {
 export const used = async (e: Env, bucket: string): Promise<number> => (await db.one<{ used: number }>(e, 'SELECT used FROM quota WHERE bucket=? AND win=?', bucket, today()))?.used ?? 0;
 
 export const DEFAULT_FLAGS: Record<string, string> = {
-  'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', registration: 'invite',
+  'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', registration: 'invite', 'registration.google': 'owner',
   'limits.ask_per_minute': '20', 'limits.ask_per_day': '300',
   // Cada pergunta grava ~10 linhas no D1 (100 mil por dia no plano gratuito).
   'limits.accounts_per_day': '50', 'limits.global_per_day': '7000', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
 };
-const FLAG_KEYS = /^(?:ask|research|models|vectors)\.enabled$|^registration$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
+const FLAG_KEYS = /^(?:ask|research|models|vectors)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
 let cache: { at: number; for: Env; v: Record<string, string> } | undefined;
 /** {@code fresh}: o painel lê direto do banco; com a cópia de 30 segundos, um ajuste recém-salvo parecia desfeito. */
 export async function flags(e: Env, fresh = false): Promise<Record<string, string>> {
@@ -32,7 +32,7 @@ export async function flags(e: Env, fresh = false): Promise<Record<string, strin
 }
 export async function setFlag(e: Env, key: string, value: string): Promise<void> {
   if (!FLAG_KEYS.test(key)) throw new ApiError('invalid_request', 'Ajuste desconhecido.');
-  if (/\.enabled$|^appcheck\.|\.public$/.test(key) && !/^(?:on|off)$/.test(value) || /^limits\.|daily_requests$/.test(key) && !/^\d{1,7}$/.test(value) || key === 'registration' && !/^(?:invite|closed)$/.test(value)) throw new ApiError('invalid_request', 'Valor inválido para este ajuste.');
+  if (/\.enabled$|^appcheck\.|\.public$/.test(key) && !/^(?:on|off)$/.test(value) || /^limits\.|daily_requests$/.test(key) && !/^\d{1,7}$/.test(value) || key === 'registration' && !/^(?:invite|closed)$/.test(value) || key === 'registration.google' && !/^(?:owner|open)$/.test(value)) throw new ApiError('invalid_request', 'Valor inválido para este ajuste.');
   if (isPaidSwitch(key, value)) throw new ApiError('forbidden', 'Integração paga: bloqueada pelo princípio de custo zero. Mudar isso exige alteração revisada no código.');
   await db.run(e, 'INSERT INTO flags(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2', key, value); cache = undefined;
 }
