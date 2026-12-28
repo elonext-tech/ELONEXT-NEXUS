@@ -4,9 +4,9 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 373 de 373, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 376 de 376, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
-A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6` e `28ab24d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
+A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6`, `28ab24d` e `fbdbc3d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
 
 ## 2. Reais neste computador (Linux x86)
 
@@ -129,9 +129,19 @@ Oito passos novos: 3 técnicos, todos aprovados, e 5 de conteúdo, 4 certos e 1 
 | Ferro e algodão, sequência, "FF", previsão do tempo | Certas: 4 respostas locais, 0 token |
 | "Como funciona a energia solar?" e "O que é memória RAM?" | Certas, com fonte. A segunda terminava com uma pergunta sem sentido, corrigida |
 | Tecnologia inventada ("Zorblax 9000") | Certa: disse que não encontrou, 0 token |
-| "Como funciona o cérebro humano?" | **Errada**: o programa aprovou, mas a resposta falava de um instituto de pesquisa. Corrigida; repete depois da publicação |
+| "Como funciona o cérebro humano?" | **Errada**: o programa aprovou, mas a resposta falava de um instituto de pesquisa. Corrigida; ver a repetição abaixo |
 
 Às 22:30 UTC, a contagem da Web mostra 2 provas aceitas, 14 entradas sem prova e 3 inválidas. As inválidas e parte das sem prova são testes. A exigência continua desligada.
+
+### Repetição depois do PR 18 (28/12/2026, 22:34 a 22:38 UTC, publicado em `edd2d19`)
+
+| Verificação | Resultado |
+|---|---|
+| "Como funciona o cérebro humano?" | Certa: fala do cérebro, com a página "Cérebro" como fonte; 1.766 tokens |
+| "O que é memória RAM?" | Certa no conteúdo, com fonte; 1.635 tokens. O acabamento ficou ruim: "[1]" solto no começo e o rótulo "Explicação:". Correção pronta, ainda não publicada |
+| A resposta antiga sobre o cérebro | Conta como errada na página e no painel |
+| Verificações externas | 30 de 30 |
+| App Check verdadeiro | Terceira prova aceita |
 
 ## 5. Não executados
 
@@ -181,7 +191,7 @@ A primeira execução foi descartada: media limites de uso e um endereço errado
 - Com a exigência do App Check ligada, um aplicativo Android qualquer do projeto passaria.
 - O painel mostrava 0 ms e 0 tokens onde nada tinha sido medido.
 - A página de um instituto com "cérebro" no nome virava fonte no lugar da página do cérebro, e a conferência automática aceitava.
-- O modelo pequeno deixava "[1] e [2]" numa linha solta ou devolvia a pergunta no fim da resposta.
+- O modelo pequeno deixava "[1] e [2]" numa linha solta ou devolvia a pergunta no fim da resposta. Também abria com "[1]" solto e escrevia rótulos como "Explicação:".
 
 ## 8. Qualidade por área
 

@@ -71,7 +71,9 @@ describe('acabamento da resposta com fontes', () => {
     const a = (await n.ask(t, 'Por que o céu é azul?')).json; expect(a.citations.map((c: any) => c.title)).toEqual(['Dispersão de Rayleigh']); expect(JSON.stringify(prompts().at(-1))).toMatch(/\[1\] Céu:.*\[2\] Dispersão de Rayleigh:/);
   });
   test.each([['O céu é azul por causa do espalhamento da luz por partículas pequenas.\n\n[1] e [2]', 'O céu é azul por causa do espalhamento da luz por partículas pequenas. [1] [2]'], ['O céu é azul por causa do espalhamento da luz por partículas pequenas.\n\nFontes: [1], [2].', 'O céu é azul por causa do espalhamento da luz por partículas pequenas. [1] [2]'],
-    ['O céu é azul por causa do espalhamento da luz por partículas pequenas [2].\n\nNão sabe por que o céu é azul?', 'O céu é azul por causa do espalhamento da luz por partículas pequenas [2].'], ['O céu é azul por causa do espalhamento da luz por partículas pequenas [2].', 'O céu é azul por causa do espalhamento da luz por partículas pequenas [2].']])('%j', async (said, want) => {
+    ['O céu é azul por causa do espalhamento da luz por partículas pequenas [2].\n\nNão sabe por que o céu é azul?', 'O céu é azul por causa do espalhamento da luz por partículas pequenas [2].'], ['O céu é azul por causa do espalhamento da luz por partículas pequenas [2].', 'O céu é azul por causa do espalhamento da luz por partículas pequenas [2].'],
+    ['[2]\n\nO céu é azul por causa do espalhamento da luz por partículas pequenas.\n\nExplicação: a luz se espalha por partículas pequenas.', 'O céu é azul por causa do espalhamento da luz por partículas pequenas. [2]\n\nA luz se espalha por partículas pequenas.'],
+    ['[1] e [2] O céu é azul por causa do espalhamento da luz [2].', 'O céu é azul por causa do espalhamento da luz [2]. [1]'], ['**Resposta:** O céu é azul por causa do espalhamento da luz [2].\n\nPorque é assim: a luz se espalha.', 'O céu é azul por causa do espalhamento da luz [2].\n\nA luz se espalha.']])('%j', async (said, want) => {
     answers(said, SKY, AIR); expect((await n.ask(t, 'Por que o céu é azul?')).json.text).toBe(want);
   });
 });

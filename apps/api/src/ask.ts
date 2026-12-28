@@ -186,7 +186,7 @@ async function retell(e: Env, a: Finishing, s?: Stream): Promise<{ text: string;
 
 interface Writing { req: AskRequest; question: string; isPrivate: boolean; evidence: Hit[]; stale?: Hit[]; v: Volatility; id: string; steps: string[]; intent: Intent; lang: string; key: string | null; failed?: boolean; researched?: boolean; /** Tudo o que a pesquisa trouxe, mesmo o que não serviu. */ seen?: string; stored?: boolean; pair?: boolean; /** Segunda tentativa: os trechos não respondiam, e o modelo escreve sem eles. */ open?: boolean }
 const NAMES: Record<string, string> = { pt: 'português do Brasil', en: 'inglês', es: 'espanhol' };
-const VOICE = (lang: string): string => `Você é o ELONEXT, um assistente. Responda em ${NAMES[lang]}, de forma natural e direta: primeiro a resposta, depois a explicação, em poucas frases. A pessoa escreve informalmente; entenda gírias, abreviações e erros de digitação. “Eu”, “meu” e “minha” na mensagem são da pessoa, nunca seus. Não se apresente nem ofereça ajuda se não perguntarem.`;
+const VOICE = (lang: string): string => `Você é o ELONEXT, um assistente. Responda em ${NAMES[lang]}, de forma natural e direta: primeiro a resposta, depois o motivo, em poucas frases, sem títulos nem rótulos. A pessoa escreve informalmente; entenda gírias, abreviações e erros de digitação. “Eu”, “meu” e “minha” na mensagem são da pessoa, nunca seus. Não se apresente nem ofereça ajuda se não perguntarem.`;
 async function write(e: Env, f: Record<string, string>, who: Principal, w: Writing, done: Done, s?: Stream): Promise<Answer> {
   const knowledge = w.intent.type === 'knowledge', fallback = async (why: NoModel | 'not_found' | 'realtime', strange: string[] = []): Promise<Answer> => {
     if (w.pair && w.evidence.length === 2) {
