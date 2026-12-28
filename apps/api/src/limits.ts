@@ -24,8 +24,9 @@ export const DEFAULT_FLAGS: Record<string, string> = {
 };
 const FLAG_KEYS = /^(?:ask|research|models|vectors)\.enabled$|^registration$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
 let cache: { at: number; for: Env; v: Record<string, string> } | undefined;
-export async function flags(e: Env): Promise<Record<string, string>> {
-  if (cache && cache.for === e && Date.now() - cache.at < Number(e.FLAGS_TTL_MS ?? 30_000)) return cache.v;
+/** {@code fresh}: o painel lê direto do banco; com a cópia de 30 segundos, um ajuste recém-salvo parecia desfeito. */
+export async function flags(e: Env, fresh = false): Promise<Record<string, string>> {
+  if (!fresh && cache && cache.for === e && Date.now() - cache.at < Number(e.FLAGS_TTL_MS ?? 30_000)) return cache.v;
   const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, 'SELECT key,value FROM flags')) v[r.key] = r.value;
   cache = { at: Date.now(), for: e, v }; return v;
 }

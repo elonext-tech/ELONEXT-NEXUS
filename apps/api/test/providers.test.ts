@@ -71,4 +71,26 @@ describe('provedores e custo zero', () => {
     const a = (await n.ask(token, 'o que tem nesta imagem?', { attachments: [{ type: 'image', mime: 'image/png', data: 'iVBORw0KGgo=' }] })).json;
     expect(a).toMatchObject({ kind: 'unavailable', notice: 'no_provider' }); expect(n.calls).toEqual([]);
   });
+  const view = async (h: Record<string, string>) => (await n.call('GET', '/admin/v1/overview', undefined, { headers: h })).json, of = (o: any, id: string) => o.providers.find((p: any) => p.id === id);
+  test('tokens de entrada e saída por provedor, também na resposta ao vivo; sem informação, nada é estimado', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const h = await n.admin(), { token } = await n.device();
+    n.net = () => ({ sse: [{ choices: [{ delta: { content: 'Ondas.' } }] }, { choices: [], usage: { prompt_tokens: 30, completion_tokens: 5, total_tokens: 47 } }] });
+    await n.call('POST', '/v1/ask/stream', { question: poem }, { token }); expect(n.bodies.at(-1).stream_options).toEqual({ include_usage: true });
+    n.net = () => chat('Mar.'); await n.ask(token, poem + ' azul'); n.net = () => ({ json: { choices: [{ message: { content: 'Sal.' } }] } }); await n.ask(token, poem + ' verde');
+    const o = await view(h); expect(of(o, 'groq').total).toMatchObject({ ok: 3, fail: 0, metered: 2, tokens_in: 80, tokens_out: 37, tokens_undivided: 0, free: 3, verified: 0 }); expect(o).toMatchObject({ tokens_today: 117, asks_total: 3 });
+  });
+  test('a mesma pessoa avaliando de novo não soma outra vez', async () => {
+    n = await Nexus.start(); const h = await n.admin(), { token } = await n.device(), vote = (verdict: string) => n.call('POST', '/v1/feedback', { answer_id: 'x1', verdict }, { token });
+    await vote('good'); await vote('good'); expect((await view(h)).quality).toMatchObject({ good: 1, bad: 0 }); await vote('wrong'); expect((await view(h)).quality).toMatchObject({ good: 0, bad: 1 });
+  });
+  test('teste reprovado segura o OpenRouter; aprovado, libera', async () => {
+    n = await Nexus.start({ NEXUS_ENV: 'homologacao', OPENROUTER_API_KEY: 'b', GROQ_API_KEY: 'a' }); const h = await n.admin(), { token } = await n.device(); await agree(token); let good = false;
+    n.net = (u) => (u.pathname.endsWith('/key') ? { json: { data: { is_free_tier: true } } } : u.pathname.endsWith('/endpoints') ? { json: { data: { endpoints: [{}] } } } : u.hostname === 'openrouter.ai' && !good ? { status: 404 } : u.hostname === 'openrouter.ai' ? chat('42') : { status: 500 });
+    await n.call('POST', '/admin/v1/diagnostics/openrouter', undefined, { headers: h }); expect(of(await view(h), 'openrouter').breaker.last_error).toContain('não permite'); n.calls = []; await n.ask(token, poem); expect(n.calls).not.toContain('openrouter.ai');
+    good = true; const r = (await n.call('POST', '/admin/v1/diagnostics/openrouter', undefined, { headers: h })).json; expect(r).toMatchObject({ state: 'tested', answer: { right: true, text: '42', tokens_in: 50, tokens_out: 20 } }); expect(of(await view(h), 'openrouter').breaker).toBeNull();
+  });
+  test('API que responde errado não conta como resposta certa', async () => {
+    n = await Nexus.start({ NEXUS_ENV: 'homologacao', GROQ_API_KEY: 'a' }); const h = await n.admin(); n.net = (u) => (u.pathname.endsWith('/models') ? { json: { data: [{ id: 'openai/gpt-oss-120b' }] } } : chat('43'));
+    expect((await n.call('POST', '/admin/v1/diagnostics/groq', undefined, { headers: h })).json).toMatchObject({ state: 'tested', answer: { right: false, text: '43' } });
+  });
 });

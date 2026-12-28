@@ -1,4 +1,5 @@
 import { clip } from '@nexus/core';
+import { JUDGED } from './homologation.ts';
 import { AGENTS } from './agents.ts';
 import { db, now, today, type Env, type Param } from './env.ts';
 import { ApiError } from './http.ts';
@@ -20,6 +21,18 @@ export async function knowledgeStatus(e: Env) {
   const n = (s: string) => r.find((x) => x.status === s)?.n ?? 0;
   return { active: n('active'), quarantine: n('quarantine'), rejected: n('rejected'), archived: n('archived'), stale: r.find((x) => x.status === 'active')?.stale ?? 0, topics: await db.all(e, "SELECT topic,COUNT(*) n FROM knowledge WHERE status='active' GROUP BY topic ORDER BY n DESC") };
 }
+/** Resultados das provas reais. Resposta certa é a que teve o conteúdo conferido; o resto só prova que o serviço funcionou. */
+async function tests(e: Env) {
+  const rows = await db.all<{ run: string; step: string; at: number; state: string; detail: string }>(e, "SELECT run,step,at,state,detail FROM homologation WHERE state<>'running' ORDER BY rowid DESC LIMIT 400"), runs = new Map<string, typeof rows>(); for (const r of rows) runs.set(r.run, [r, ...(runs.get(r.run) ?? [])]);
+  return [...runs].map(([run, all]) => {
+    const by: Record<string, { calls: number; tokens: number }> = {}, steps = all.map((r) => {
+      const d = JSON.parse(r.detail), judged = JUDGED.test(r.step), summary = r.step === 'desempenho'; let last = '';
+      for (const s of (d.steps ?? []) as string[]) { const m = s.match(/^modelo:(\w+)$/), t = s.match(/^tokens:(\d+)$/); if (m && PROVIDERS.some((p) => p.id === m[1])) { last = m[1]!; (by[last] ??= { calls: 0, tokens: 0 }).calls++; } else if (t && last) by[last]!.tokens += Number(t[1]); }
+      return { step: r.step, at: r.at, state: r.state, judged, question: d.question ?? null, answer: d.text ?? d.answer?.text ?? null, asks: summary ? 0 : d.used?.asks ?? (typeof d.route === 'string' ? 1 : 0), tokens: summary ? 0 : d.used?.tokens ?? d.tokens ?? 0, error: d.error ?? null };
+    }), n = (judged: boolean, state: string) => steps.filter((s) => s.judged === judged && s.state === state).length;
+    return { run, questions: steps.reduce((a, s) => a + s.asks, 0), right: n(true, 'ok'), wrong: n(true, 'failed'), checks_ok: n(false, 'ok'), checks_failed: n(false, 'failed'), pending: steps.filter((s) => s.state === 'pending').length, tokens: steps.reduce((a, s) => a + s.tokens, 0), providers: Object.entries(by).map(([id, v]) => ({ id, ...v })), steps };
+  });
+}
 export async function overview(e: Env, f: Record<string, string>) {
   const d = today(), [knowledge, metrics, history, sources, devices, breakers, incidents, backups, top, errors] = await Promise.all([
     knowledgeStatus(e), db.all<{ name: string; value: number }>(e, 'SELECT name,value FROM metrics WHERE day=?', d), db.all<{ day: number; name: string; value: number }>(e, "SELECT day,name,value FROM metrics WHERE day>? AND name LIKE 'route.%' ORDER BY day", d - 14),
@@ -30,13 +43,16 @@ export async function overview(e: Env, f: Record<string, string>) {
   ]);
   const m = Object.fromEntries(metrics.map((x) => [x.name, x.value])), route = (r: string) => m['route.' + r] ?? 0, lat = metrics.filter((x) => x.name.startsWith('ms.')).map((x) => ({ le: Number(x.name.slice(3)), n: x.value }));
   const all = ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'].reduce((a, r) => a + route(r), 0), quotas = [['perguntas (todas as contas)', 'global', limitOf(f, 'global_per_day')], ['pesquisas externas', 'research', limitOf(f, 'research_per_day')], ['neurônios Workers AI', 'neurons', limitOf(f, 'neurons_per_day')], ['gravações no KV', 'kv', 800]] as const;
-  const proofs = (await db.all<{ run: string; step: string; at: number; state: string; detail: string | null }>(e, "SELECT run,step,at,state,detail FROM homologation WHERE state<>'running' ORDER BY at DESC LIMIT 120")).map((x) => { const d = JSON.parse(x.detail ?? '{}'); return { run: x.run, step: x.step, at: x.at, state: x.state, question: d.question ?? null, asked: typeof d.route === 'string', tokens: d.tokens ?? 0, error: d.error ?? null }; });
+  const sums = Object.fromEntries((await db.all<{ name: string; value: number }>(e, "SELECT name,SUM(value) value FROM metrics WHERE name LIKE 'provider.%' OR name LIKE 'route.%' GROUP BY name")).map((x) => [x.name, x.value]));
+  const votes = (await db.one<{ good: number; bad: number }>(e, "SELECT COALESCE(SUM(verdict='good'),0) good,COALESCE(SUM(verdict<>'good'),0) bad FROM feedback"))!;
+  const total = (id: string) => { const t = (k: string) => sums[`provider.${id}.${k}`] ?? 0; return { ok: t('ok'), fail: t('fail'), metered: t('metered'), tokens_in: t('tokens_in'), tokens_out: t('tokens_out'), tokens_undivided: t('tokens_undivided'), verified: t('answer.verified'), unsourced: t('answer.unsourced'), free: t('answer.free'), rejected: t('answer.rejected'), declined: t('answer.declined') }; };
+  const tokensToday = metrics.filter((x) => /^provider\.\w+\.tokens_/.test(x.name)).reduce((a, x) => a + x.value, 0);
   return {
-    proofs, knowledge, sources, active_devices: devices.reduce((a, x) => a + x.active, 0), devices, asks_today: all, reuse_rate: all ? (route('cache') + route('semantic_cache') + route('knowledge')) / all : 0, external_rate: all ? (route('research') + route('model')) / all : 0,
+    tests: await tests(e), asks_total: Object.entries(sums).filter(([k]) => k.startsWith('route.')).reduce((a, [, v]) => a + v, 0), knowledge, sources, active_devices: devices.reduce((a, x) => a + x.active, 0), devices, asks_today: all, reuse_rate: all ? (route('cache') + route('semantic_cache') + route('knowledge')) / all : 0, external_rate: all ? (route('research') + route('model')) / all : 0,
     latency: { p50: percentile(lat, 0.5), p95: percentile(lat, 0.95), p99: percentile(lat, 0.99), samples: lat.reduce((a, x) => a + x.n, 0) }, history, errors,
-    quality: { verified: m['answer.verified'] ?? 0, unsourced: m['answer.unsourced'] ?? 0, good: m['feedback.good'] ?? 0, bad: m['feedback.bad'] ?? 0, reviews_open: (await db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM reviews WHERE status='open'"))!.n }, tokens_today: m.tokens ?? 0,
+    quality: { verified: m['answer.verified'] ?? 0, unsourced: m['answer.unsourced'] ?? 0, good: votes.good, bad: votes.bad, reviews_open: (await db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM reviews WHERE status='open'"))!.n }, tokens_today: (m.tokens ?? 0) + tokensToday,
     quotas: await Promise.all(quotas.map(async ([label, b, limit]) => ({ label, used: await used(e, b), limit }))),
-    providers: await Promise.all(providersView(e, f).map(async (p) => ({ ...p, used: await used(e, 'provider:' + p.id), ok: m[`provider.${p.id}.ok`] ?? 0, fail: m[`provider.${p.id}.fail`] ?? 0, p95_ms: percentile(metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).map((x) => ({ le: Number(x.name.split('.').at(-1)), n: x.value })), 0.95), breaker: breakers.find((b) => b.provider === p.id && b.open_until > now()) ?? null }))),
+    providers: await Promise.all(providersView(e, f).map(async (p) => ({ ...p, total: total(p.id), used: await used(e, 'provider:' + p.id), ok: m[`provider.${p.id}.ok`] ?? 0, fail: m[`provider.${p.id}.fail`] ?? 0, p95_ms: percentile(metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).map((x) => ({ le: Number(x.name.split('.').at(-1)), n: x.value })), 0.95), breaker: breakers.find((b) => b.provider === p.id && b.open_until > now()) ?? null }))),
     models: metrics.filter((x) => x.name.startsWith('model.')).map((x) => ({ model: x.name.slice(6), calls: x.value })), agents: AGENTS, top_questions: top, incidents, backups, flags: f,
   };
 }

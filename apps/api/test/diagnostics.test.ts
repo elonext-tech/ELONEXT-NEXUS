@@ -36,7 +36,7 @@ describe('diagnóstico', () => {
   test('teste conecta, faz uma chamada mínima e mostra a cota informada pelo provedor', async () => {
     n = await Nexus.start({ GROQ_API_KEY: 'gsk_segredo', NEXUS_ENV: 'homologacao' }); n.net = groq; const headers = await n.admin(), r = await n.call('POST', '/admin/v1/diagnostics/groq', undefined, { headers });
     expect(r.json).toMatchObject({ id: 'groq', state: 'tested', connected: { ok: true }, tested: { ok: true }, quota: { limit: 100, remaining: 97, source: 'provedor' }, error: null }); expect(r.text).not.toContain('segredo');
-    const b = n.bodies.find((x) => x?.model); expect(b.max_tokens).toBeLessThanOrEqual(64); expect(ALLOWED_MODELS.groq).toContain(b.model); expect(one(await n.call('GET', '/admin/v1/diagnostics', undefined, { headers }), 'groq').state).toBe('tested');
+    const b = n.bodies.find((x) => x?.model); expect(b.max_tokens).toBeLessThanOrEqual(256); expect(ALLOWED_MODELS.groq).toContain(b.model); expect(one(await n.call('GET', '/admin/v1/diagnostics', undefined, { headers }), 'groq').state).toBe('tested');
   });
   test('teste em ambiente simulado nunca aparece como real', async () => {
     n = await Nexus.start({ GROQ_API_KEY: 'a' }); n.net = groq; const r = await n.call('POST', '/admin/v1/diagnostics/groq', undefined, { headers: await n.admin() }); expect(r.json).toMatchObject({ state: 'simulated', tested: null, simulated: { ok: true } }); expect(r.json.environment).toBe('simulado');

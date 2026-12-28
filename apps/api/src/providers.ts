@@ -9,9 +9,18 @@ export interface Generated { text: string; provider: string; model: string; reus
 export type NoModel = 'no_provider' | 'quota_exhausted' | 'provider_failed';
 class ProviderError extends Error { readonly status: number; readonly retryAfter: number; constructor(status: number, retryAfter = 0) { super('provedor ' + status); this.status = status; this.retryAfter = retryAfter; } }
 
-interface Usage { cost?: unknown; total_tokens?: unknown }
+export interface Usage { cost?: unknown; total_tokens?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown }
+/** Consumo informado pelo provedor. O raciocínio do modelo só aparece no total, então conta como saída. Sem divisão informada, nada é estimado. */
+export function tokensIn(u: Usage | undefined): { in: number; out: number; undivided: number; total: number } {
+  const n = (x: unknown): number => Math.max(0, Math.round(Number(x)) || 0), i = n(u?.prompt_tokens), o = n(u?.completion_tokens), t = n(u?.total_tokens); if (!i && !o) return { in: 0, out: 0, undivided: t, total: t };
+  const out = Math.max(o, t - i); return { in: i, out, undivided: 0, total: i + out };
+}
+/** Uma chamada no contador do provedor. "ok" quer dizer que a API respondeu, não que a resposta está certa. */
+export async function tally(e: Env, id: string, ok: boolean, u: Usage | undefined, more: string[] = []): Promise<void> {
+  const t = tokensIn(u); await count(e, [`provider.${id}.${ok ? 'ok' : 'fail'}`, ...(t.total ? [`provider.${id}.metered`] : []), ...more], { [`provider.${id}.tokens_in`]: t.in, [`provider.${id}.tokens_out`]: t.out, [`provider.${id}.tokens_undivided`]: t.undivided });
+}
 const OPEN_AFTER = 3, REST = 300;
-/** Chave recusada, conta sem permissão ou modelo indisponível: insistir não resolve, então o provedor descansa uma hora e os outros seguem. */
+/** Chave recusada, conta sem permissão ou modelo indisponível: insistir não resolve, então o provedor descansa uma hora, um dia se repetir, e os outros seguem. */
 const SETUP = new Set([401, 403, 404]);
 export const usable = (e: Env, f: Record<string, string>, p: Provider): boolean =>
   p.billing === 'free' && f['models.enabled'] !== 'off' && (f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) === 'on' && (p.id === 'cloudflare' ? !!e.AI : !!(p.secret && e[p.secret]));
@@ -38,23 +47,23 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
       if (!(await take(e, `provider:${p.id}`, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests))))) break;
       if (m.neurons && !(await take(e, 'neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6)))) break;
       attempts++;
-      const t0 = Date.now(); let sent = false, tokens = 0; const spent = (u: Usage | undefined): void => { tokens = Number(u?.total_tokens) || tokens; };
+      const t0 = Date.now(); let sent = false, usage: Usage | undefined; const spent = (u: Usage | undefined): void => { usage = u ?? usage; };
       const delta = job.onDelta && ((t: string) => { sent = true; job.onDelta!(t); });
       try {
         const text = (p.id === 'cloudflare' ? await workersAi(e, m, job, spent, delta) : await openAiStyle(e, p, m, job, spent, delta)).trim();
         if (!text) throw new ProviderError(502);
         if (open.has(p.id)) await db.run(e, 'DELETE FROM breakers WHERE provider=?', p.id);
-        await count(e, [`provider.${p.id}.ok`, `model.${m.id}`, `provider.${p.id}.ms.${Math.min(60_000, Math.ceil((Date.now() - t0) / 500) * 500)}`]);
-        return { text, provider: p.id, model: m.id, reusable: m.reusable, tokens };
+        await tally(e, p.id, true, usage, [`model.${m.id}`, `provider.${p.id}.ms.${Math.min(60_000, Math.ceil((Date.now() - t0) / 500) * 500)}`]);
+        return { text, provider: p.id, model: m.id, reusable: m.reusable, tokens: tokensIn(usage).total };
       } catch (x) {
         if (job.signal?.aborted) throw x;
         if (sent) job.onReset?.();
         const status = x instanceof ProviderError ? x.status : 0, retry = x instanceof ProviderError ? x.retryAfter : 0; why = 'provider_failed';
         const failures = (open.get(p.id)?.failures ?? 0) + 1, trip = status === 429 || SETUP.has(status) || failures >= OPEN_AFTER;
-        const until = trip ? now() + (retry || (SETUP.has(status) ? 3600 : REST)) : 0;
+        const until = trip ? now() + (retry || (SETUP.has(status) ? (failures > 1 ? 86_400 : 3600) : REST)) : 0;
         open.set(p.id, { provider: p.id, failures, open_until: until });
         await db.run(e, 'INSERT INTO breakers(provider,failures,open_until,last_error) VALUES(?1,?2,?3,?4) ON CONFLICT(provider) DO UPDATE SET failures=?2,open_until=?3,last_error=?4', p.id, failures, until, status ? `HTTP ${status}` : 'sem resposta');
-        await count(e, [`provider.${p.id}.fail`]);
+        await tally(e, p.id, false, usage);
         if (trip || status >= 400 && status < 500) break;
         await new Promise((ok) => setTimeout(ok, 150 + Math.random() * 350));
       }
@@ -70,6 +79,8 @@ async function workersAi(e: Env, m: Model, job: Job, spent: (u: Usage | undefine
   spent(r?.usage); return delta && r instanceof ReadableStream ? readSse(r, delta, async (u) => spent(u)) : String(r.response ?? r.choices?.[0]?.message?.content ?? '');
 }
 export const payload = (p: Provider, m: Model, messages: Message[], max_tokens: number, stream: boolean) => ({ model: m.id, messages, max_tokens, temperature: 0.2, stream,
+  // Sem este pedido, a resposta ao vivo chega sem o consumo.
+  ...(stream ? { stream_options: { include_usage: true } } : {}),
   ...(p.id === 'groq' ? { reasoning_effort: 'low', include_reasoning: false } : {}), ...(p.id === 'gemini' ? { reasoning_effort: 'low' } : {}), ...(p.id === 'openrouter' ? { provider: { max_price: { prompt: 0, completion: 0 } } } : {}) });
 async function openAiStyle(e: Env, p: Provider, m: Model, job: Job, spent: (u: Usage | undefined) => void, delta?: (t: string) => void): Promise<string> {
   const r = await egress(p.endpoint!, {
@@ -88,7 +99,7 @@ export async function readSse(body: ReadableStream<Uint8Array>, delta: (t: strin
     for (const l of lines) {
       if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue;
       let j: any; try { j = JSON.parse(d); } catch { continue; }
-      if (j.usage && usage) await usage(j.usage);
+      const spent = j.usage ?? j.x_groq?.usage; if (spent && usage) await usage(spent);
       const t = j.choices?.[0]?.delta?.content ?? j.response; if (typeof t === 'string' && t) { out += t; delta(t); if (out.length > 20_000) { await reader.cancel(); return out; } }
     }
     if (done) return out;

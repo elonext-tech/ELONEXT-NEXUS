@@ -3,11 +3,11 @@
  * roteiro (RUN). Não há como disparar de fora, nada aqui abre o painel, e o resultado publicado não tem segredo, conta nem texto de pessoa.
  */
 import { detectIntent, normalize } from '@nexus/core';
-import { ask, type Answer } from './ask.ts';
+import { ask, tokensOf, type Answer } from './ask.ts';
 import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
 import { db, now, type Env } from './env.ts';
-import { firebaseNames, webConfig } from './firebase.ts';
+import { firebaseIgnored, firebaseNames, webConfig } from './firebase.ts';
 import { egress } from './http.ts';
 import { feedback } from './feedback.ts';
 import { flags, setFlag, used } from './limits.ts';
@@ -21,19 +21,21 @@ import { deleteAccount, sync } from './sync.ts';
 export const RUN = '2026-12-28.2';
 type State = 'ok' | 'failed' | 'pending';
 interface Out { state: State; detail: Record<string, unknown>; keep?: Record<string, unknown> }
-interface Ctx { e: Env; f: Record<string, string>; kept: Record<string, any> }
+interface Ctx { e: Env; f: Record<string, string>; kept: Record<string, any>; /** Perguntas feitas e tokens gastos no passo, contados onde acontecem. */ used: { asks: number; tokens: number } }
 const out = (ok: boolean, detail: Record<string, unknown>, keep?: Record<string, unknown>): Out => ({ state: ok ? 'ok' : 'failed', detail, ...(keep ? { keep } : {}) });
 const person = (c: Ctx, k: 'a' | 'b'): Principal => { const p = c.kept[k]; if (!p) throw new Error('sem contas de teste'); return { accountId: p.account, deviceId: p.device, platform: 'web', settings: {} }; };
 const EXTERNAL = /^(?:modelo:(?!quota_exhausted|no_provider)|wikipedia|wikidata|crossref|commons)/;
 const measured = (a: Answer) => ({ route: a.route, ms: a.latency_ms, external: a.steps!.filter((s) => EXTERNAL.test(s)).length, tokens: a.steps!.reduce((n, s) => n + (Number(s.match(/^tokens:(\d+)$/)?.[1]) || 0), 0), sources: a.citations.length, learned: a.learned, steps: a.steps });
-const say = (c: Ctx, who: 'a' | 'b', question: string, f = c.f): Promise<Answer> => ask(c.e, f, person(c, who), { question });
+const say = async (c: Ctx, who: 'a' | 'b', question: string, f = c.f): Promise<Answer> => { const a = await ask(c.e, f, person(c, who), { question }); c.used.asks++; c.used.tokens += tokensOf(a); return a; };
+/** Passos que conferem o conteúdo da resposta. Os outros provam que o serviço funciona, não que uma resposta está certa. */
+export const JUDGED = /^(?:entende|memoria|agentes)\./;
 const refused = async (p: Promise<unknown>): Promise<boolean> => p.then(() => false, () => true);
 const request = (e: { origin: string }): Request => new Request(e.origin + '/', { method: 'POST', headers: { origin: e.origin } }), SELF = { origin: 'https://homologacao.invalid' };
 const breakers = (e: Env) => db.all<{ provider: string; last_error: string }>(e, 'SELECT provider,last_error FROM breakers');
 
 const service = (id: string, again = ''): [string, (c: Ctx) => Promise<Out>] => ['servico.' + id + again, async (c) => {
-  const s = await diagnose(c.e, c.f, id), detail = { result: s.state, ms: s.tested?.ms ?? null, quota: s.quota, ...(s.missing.length ? { missing: s.missing } : {}), ...(s.error ? { error: s.error.detail } : {}) };
-  return { state: s.state === 'tested' ? 'ok' : s.state === 'error' ? 'failed' : 'pending', detail };
+  const s = await diagnose(c.e, c.f, id), detail = { result: s.state, ms: s.tested?.ms ?? null, quota: s.quota, ...(s.answer ? { answer: s.answer, tokens: s.answer.tokens_in + s.answer.tokens_out + s.answer.tokens_undivided } : {}), ...(s.missing.length ? { missing: s.missing } : {}), ...(s.error ? { error: s.error.detail } : {}) };
+  return { state: s.answer?.right === false ? 'failed' : s.state === 'tested' ? 'ok' : s.state === 'error' ? 'failed' : 'pending', detail };
 }];
 /** Erros reais dos testes manuais, repetidos com a busca e os modelos de verdade. O texto aparece no resultado porque a pergunta é fixa e pública. */
 const understands = (id: string, question: string, right: (a: Answer, t: string) => boolean): [string, (c: Ctx) => Promise<Out>] => ['entende.' + id, async (c) => {
@@ -44,7 +46,13 @@ const note = (c: Ctx, who: 'a' | 'b', id: string, rev: number, text: string | nu
 const revOf = async (c: Ctx, id: string): Promise<number> => (await db.one<{ rev: number }>(c.e, 'SELECT rev FROM sync_items WHERE account_id=? AND id=?', person(c, 'a').accountId, id))?.rev ?? 0;
 const DIRECT = 'O que é osmose?', DIRECT_AGAIN = 'Me explica o que significa osmose', WRITTEN = 'Para que serve o baço no corpo humano?';
 export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
-  ...['d1', 'kv', 'workers_ai', 'groq', 'gemini', 'supabase'].map((id) => service(id)),
+  // Agora com pergunta de resposta conhecida: a primeira versão só provava que a API respondia.
+  ...['gemini', 'groq', 'workers_ai'].map((id) => service(id, '.3')),
+  ['ajustes.persistem', async ({ e }) => {
+    const last = await db.all<{ target: string; detail: string; at: number }>(e, "SELECT target,detail,MAX(id) id,at FROM audit WHERE action='ajuste' GROUP BY target"), f = await flags(e, true), changed = last.filter((x) => f[x.target] !== x.detail).map((x) => x.target);
+    return last.length ? out(!changed.length, { saved: last.length, kept: last.length - changed.length, changed, last_change_at: Math.max(...last.map((x) => x.at)), providers: Object.fromEntries(PROVIDERS.filter((p) => p.billing === 'free').map((p) => [p.id, usable(e, f, p)])) }) : { state: 'pending', detail: { saved: 0 } };
+  }],
+  ...['d1', 'kv', 'supabase'].map((id) => service(id)),
   // Nome novo faz só este passo rodar de novo: na primeira vez o OpenRouter respondeu 404 e o Firebase não estava no cofre.
   service('openrouter', '.2'), service('firebase', '.2'),
   ['cadastro.convite', async ({ e }) => {
@@ -62,8 +70,8 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     return out(await refused(firebaseUid(e, `${b({ alg: 'RS256', kid: 'falsa' })}.${b({ iss: 'https://securetoken.google.com/' + p, aud: p, sub: 'x', iat: t, auth_time: t, exp: t + 600 })}.AAAA`)), { forged_token_refused: true });
   }],
   // Só leitura: nenhuma conta é criada. O primeiro login de verdade depende de uma pessoa e aparece em `web`.
-  ['firebase.web', async ({ e }) => {
-    const { firebase: w, recaptcha_site_key: site } = webConfig(e); if (!w?.appId || !site) return { state: 'pending', detail: { missing: ['FIREBASE_PROJECT_ID', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'RECAPTCHA_SITE_KEY'].filter((k) => !firebaseNames(e)[k]) } };
+  ['firebase.web.2', async ({ e }) => {
+    const { firebase: w, recaptcha_site_key: site } = webConfig(e); if (!w?.appId || !site) return { state: 'pending', detail: { missing: ['FIREBASE_PROJECT_ID', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'RECAPTCHA_SITE_KEY'].filter((k) => !firebaseNames(e)[k]), ignored_names: firebaseIgnored(e) } };
     const call = async (url: string, body?: object): Promise<{ status: number; j: any }> => { const r = await egress(`${url}?key=${w.apiKey}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, j: await r.json().catch(() => ({})) }; }, why = (r: { status: number; j: any }): string => `${r.status} ${String(r.j.error?.message ?? '').replaceAll(w.apiKey, '').slice(0, 120)}`.trim();
     const auth = 'https://identitytoolkit.googleapis.com/v1/', p = await call(auth + 'projects'), g = await call(auth + 'accounts:createAuthUri', { providerId: 'google.com', continueUri: `https://${w.authDomain}/__/auth/handler` }), a = await call(`https://firebaseappcheck.googleapis.com/v1/projects/${w.projectId}/apps/${w.appId}:exchangeRecaptchaEnterpriseToken`, { recaptchaEnterpriseToken: 'falsa' });
     const google = !!g.j.authUri, domain = !!p.j.authorizedDomains?.some((d: string) => d.endsWith('.workers.dev')), forged = a.status >= 400 && a.status < 500 && !a.j.token;
@@ -135,7 +143,7 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     const r = await drill(e); return out(r.items > 0 && r.lost === r.items && r.restored === r.items && r.identical && r.checksum && r.damaged_copy_refused && !r.production_changed, { ...r });
   }],
   ['desempenho', async ({ e }) => {
-    const all = (await db.all<{ step: string; state: string; detail: string }>(e, 'SELECT step,state,detail FROM homologation WHERE run=?', RUN)).map((r) => ({ ...r, d: JSON.parse(r.detail ?? '{}') })), asked = all.filter((r) => typeof r.d.route === 'string' && typeof r.d.ms === 'number'), judged = all.filter((r) => /^(?:entende|memoria|coletivo)\./.test(r.step));
+    const all = (await db.all<{ step: string; state: string; detail: string }>(e, 'SELECT step,state,detail FROM homologation WHERE run=?', RUN)).map((r) => ({ ...r, d: JSON.parse(r.detail ?? '{}') })), asked = all.filter((r) => typeof r.d.route === 'string' && typeof r.d.ms === 'number'), judged = all.filter((r) => JUDGED.test(r.step));
     const pick = (x: typeof asked, q: number): number | null => { const v = x.map((r) => r.d.ms as number).sort((m, k) => m - k); return v.length ? v[Math.min(v.length - 1, Math.ceil(q * v.length) - 1)]! : null; }, inside = asked.filter((r) => !r.d.external), outside = asked.filter((r) => r.d.external);
     return out(asked.length > 0, { questions: asked.length, right: judged.filter((r) => r.state === 'ok').length, judged: judged.length, without_external: inside.length, p50_ms: pick(asked, 0.5), p95_ms: pick(asked, 0.95), p50_reused_ms: pick(inside, 0.5), p50_searched_ms: pick(outside, 0.5), tokens: asked.reduce((t, r) => t + (r.d.tokens ?? 0), 0) });
   }],
@@ -153,8 +161,8 @@ export async function advance(e: Env): Promise<void> {
   const next = STEPS.find(([s]) => !seen.has(s)); if (!next) return;
   if (!(await db.all(e, "INSERT OR IGNORE INTO homologation(run,step,at,state) VALUES(?,?,?,'running') RETURNING step", RUN, next[0], now())).length) return;
   const t0 = Date.now(), kept = Object.assign({}, ...rows.map((r) => JSON.parse(r.private ?? '{}'))); let o: Out;
-  try { o = await next[1]({ e, f: await flags(e), kept }); } catch (x) { o = out(false, { error: reason(x) }); }
-  await db.run(e, 'UPDATE homologation SET at=?,state=?,ms=?,detail=?,private=? WHERE run=? AND step=?', now(), o.state, Date.now() - t0, JSON.stringify(o.detail), o.keep ? JSON.stringify(o.keep) : null, RUN, next[0]);
+  const spent = { asks: 0, tokens: 0 }; try { o = await next[1]({ e, f: await flags(e), kept, used: spent }); } catch (x) { o = out(false, { error: reason(x) }); }
+  await db.run(e, 'UPDATE homologation SET at=?,state=?,ms=?,detail=?,private=? WHERE run=? AND step=?', now(), o.state, Date.now() - t0, JSON.stringify(spent.asks ? { ...o.detail, used: spent } : o.detail), o.keep ? JSON.stringify(o.keep) : null, RUN, next[0]);
 }
 /** A mensagem pode citar endereço ou chave: só passa o que é nosso ou o tipo do erro. */
 const reason = (x: unknown): string => { const m = String((x as Error)?.message ?? ''); return m === 'sem contas de teste' || (x as Error)?.name === 'ApiError' ? m : /D1_ERROR|SQLITE/.test(m) ? 'banco recusou' : /too many/i.test(normalize(m)) ? 'limite de consultas por execução' : 'erro interno'; };
@@ -165,5 +173,6 @@ export async function homologationOpen(e: Env, f: Record<string, string>): Promi
 export async function homologation(e: Env) {
   const rows = await db.all<{ step: string; at: number; state: string; ms: number; detail: string }>(e, 'SELECT step,at,state,ms,detail FROM homologation WHERE run=? AND at>? ORDER BY rowid', RUN, now() - 7 * 86_400);
   const seen = Object.fromEntries((await db.all<{ name: string; n: number }>(e, "SELECT name,SUM(value) n FROM metrics WHERE name='firebase.login' OR name LIKE 'appcheck.web.%' GROUP BY name")).map((r) => [r.name, r.n])), check = (k: string) => seen['appcheck.web.' + k] ?? 0;
-  return { web: { logins: seen['firebase.login'] ?? 0, appcheck: { ok: check('ok'), missing: check('missing'), invalid: check('invalid') } }, run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
+  const door = Object.fromEntries((await db.all<{ action: string; n: number }>(e, "SELECT action,COUNT(*) n FROM audit WHERE target='google' GROUP BY action")).map((r) => [r.action, r.n]));
+  return { panel: { google_logins: door.login ?? 0, refused: door['login recusado'] ?? 0 }, web: { logins: seen['firebase.login'] ?? 0, appcheck: { ok: check('ok'), missing: check('missing'), invalid: check('invalid') } }, run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
 }

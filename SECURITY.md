@@ -6,7 +6,7 @@
 |---|---|---|
 | Acesso indevido | Cadastro por convite, credencial por aparelho guardada só como resumo, revogação | `account.test.ts` |
 | Conta de outra pessoa | Toda consulta pessoal filtra pela conta | `account.test.ts` |
-| Painel | Segredo longo, código de 6 dígitos sem reuso, sessão de 1 hora, limite de tentativas, tudo registrado | `account.test.ts` |
+| Painel | Só a conta Google do proprietário, com e-mail verificado e UID fixo; entrada por segredo e código fechada, só para emergência; sessão de 1 hora, limite de tentativas, tudo registrado | `account.test.ts` |
 | Roubo da credencial por script | Cookie `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`; política de conteúdo sem código externo | `e2e.mjs` |
 | CSRF | Conferência de origem em toda escrita por cookie | `account.test.ts` |
 | Texto malicioso em nota ou fonte | A interface escreve texto, nunca HTML | `e2e.mjs`, com uma nota contendo HTML |
