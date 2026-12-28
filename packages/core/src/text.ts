@@ -4,6 +4,7 @@ const SLANG: Record<string, string> = {
   hj: 'hoje', amh: 'amanha', msm: 'mesmo', qnd: 'quando', qdo: 'quando', qto: 'quanto', qnt: 'quanto', qnto: 'quanto', qts: 'quantos', cmg: 'comigo',
   n: 'nao', nn: 'nao', eh: 'e', ta: 'esta', to: 'estou', td: 'tudo', blz: 'beleza', vlw: 'valeu', obg: 'obrigado', pfv: '', pf: '', pfvr: '',
   mt: 'muito', mto: 'muito', dps: 'depois', agr: 'agora', ngm: 'ninguem', eua: 'estados unidos', km: 'quilometro', zap: 'whatsapp', wpp: 'whatsapp',
+  qm: 'quem', ql: 'qual', qlqr: 'qualquer', pra: 'para', pro: 'para o', pras: 'para as', pros: 'para os', tava: 'estava', vdd: 'verdade', ctz: 'certeza', msg: 'mensagem', cel: 'celular', fzr: 'fazer', dnv: 'de novo', kd: 'cade', num: 'em um', numa: 'em uma', nd: 'nada', tds: 'todos', mds: '',
 };
 const COURTESY = /^(?:(?:ei|oi|ola|elonext|entao|bom|por favor|me (?:diz|diga|fala|fale|explica|explique|conta|conte|responde)|(?:voce )?(?:sabe|sabia)(?: me)?(?: dizer)?|(?:voce )?(?:pode|poderia|consegue) me (?:dizer|falar|explicar)|(?:eu )?(?:quero|queria|gostaria de) saber|sera que)\s+)+/;
 
@@ -14,11 +15,16 @@ const keepSense = (s: string): string => s.toLowerCase().normalize('NFC')
   .replace(/(?<!\p{L})av[ôõ]s?(?!\p{L})/gu, 'avomasc').replace(/(?<!\p{L})avós?(?!\p{L})/gu, 'avofem').replace(/(?<!\p{L})cocô(?!\p{L})/gu, 'fezes');
 
 export function normalize(text: string): string {
-  const flat = fold(keepSense(text)).replace(/(\d)[.](?=\d{3}(?!\d))/g, '$1').replace(/(\d),(\d)/g, '$1.$2')
+  const flat = fold(keepSense(spell(text))).replace(/(\d)[.](?=\d{3}(?!\d))/g, '$1').replace(/(\d),(\d)/g, '$1.$2')
     .replace(/[^\p{L}\p{N}.%+#]+/gu, ' ').replace(/\.(?!\d)|(?<!\d)\./g, ' ').trim();
   const words = flat.split(/\s+/).map((w) => (Object.hasOwn(SLANG, w) ? SLANG[w]! : w)).filter(Boolean).join(' ');
-  return words.replace(COURTESY, '').replace(/ (?:por favor|obrigado|obrigada)$/, '').trim();
+  return words.replace(COURTESY, '').replace(/ (?:por favor|obrigado|obrigada)$/, '')
+    .replace(/^(?:o )?que (?:que )?(?=(?:e|sao|significa) )/, 'o que ').replace(AI, '$1inteligencia artificial').trim();
 }
+/** "ia" também é verbo ("eu ia"): só é a sigla depois de artigo, preposição ou "o que é". */
+const AI = /((?:^| )(?:o que (?:e|sao|significa)(?: (?:a|uma))?|uma?|a|de|da|com|sobre|na|essa|esta|usar|usando) )ia(?= |$)/g;
+/** Sigla em maiúsculas é sigla; letra repetida é ênfase, menos em número romano. */
+const spell = (s: string): string => (/\p{Ll}/u.test(s) ? s.replace(/(?<!\p{L})IA(?!\p{L})/gu, 'inteligência artificial') : s).replace(/\p{L}+/gu, (w) => (/^(?:[ivxlcdm]+|w+)$/i.test(w) ? w : w.replace(/(\p{L})\1{2,}/gu, '$1')));
 
 const STOP = new Set(('a o as os um uma uns umas de da do das dos em no na nos nas ao aos e que qual quais se por pelo pela pelos pelas com me ' +
   'eu voce ele ela isso isto esse essa este esta tem ter ha seja sao ser esta estao fica ficam existe entre ate the of is are what which').split(' '));
@@ -48,7 +54,7 @@ export function tokens(text: string): string[] {
   const w = content(text); return w.length === 2 && w.includes('significado') ? w.filter((x) => x !== 'significado') : w;
 }
 function content(text: string): string[] {
-  return normalize(text).split(' ').filter((w) => w && !STOP.has(w)).map((w) => (/^\d/.test(w) ? w : singular(w))).map((w) => (Object.hasOwn(SYNONYM, w) ? SYNONYM[w]! : w));
+  return normalize(text).replace(/\bwi fi\b/g, 'wifi').split(' ').filter((w) => w && !STOP.has(w)).map((w) => (/^\d/.test(w) ? w : singular(w))).map((w) => (Object.hasOwn(SYNONYM, w) ? SYNONYM[w]! : w));
 }
 
 /**
@@ -82,3 +88,22 @@ export function detectLanguage(text: string): 'pt' | 'en' | 'es' {
 
 export const clip = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…');
 export const sentences = (s: string): string[] => s.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“])/u).filter(Boolean);
+
+const LINK = new Set('de da do das dos o a os as of the'.split(' ')), bare = (s: string): string[] => normalize(s).split(' ').filter((w) => w && !LINK.has(w));
+/** O assunto sem o complemento entre parênteses: "Mercúrio (planeta)". */
+export const subjectOf = (title: string): string => title.replace(/ ?\([^()]{0,200}\)/g, '').trim();
+/** "Céu Azul" é uma cidade; "o céu é azul" não fala dela. Nome próprio composto só serve quando aparece inteiro na pergunta. */
+export function fits(question: string, title: string): boolean {
+  const base = subjectOf(title), named = base.split(/\s+/).filter((w) => !LINK.has(fold(w))); if (named.length < 2 || !named.every((w) => /^[\p{Lu}\d]/u.test(w))) return true;
+  const q = bare(question), t = bare(base), have = new Set(tokens(question)); if (!tokens(base).every((w) => have.has(w))) return true;
+  return q.some((_, i) => t.every((w, k) => singular(q[i + k] ?? '') === singular(w)));
+}
+/** "diferença entre A e B", "A vs B", "compare A com B": os dois assuntos, ou null. */
+export function comparison(question: string): [string, string] | null {
+  const n = normalize(question), art = '(?:(?:o|a|os|as|um|uma) )?', a = '(.{1,60}?)', b = '(.{1,60})';
+  const m = n.match(new RegExp(`\\bdiferencas? entre ${art}${a} (?:e|ou|para|x|vs|versus) ${art}${b}$`)) ?? n.match(new RegExp(`\\bdiferencas? d(?:e|o|a|os|as) ${a} (?:para|e|com) ${art}${b}$`)) ?? n.match(new RegExp(`^compar\\w* ${art}${a} (?:e|com|ao|a|x|versus) ${art}${b}$`))
+    ?? n.match(new RegExp(`^(?:qual|o que) (?:e |sao )?(?:o |a )?melhor ${art}${a} ou ${art}${b}$`)) ?? n.match(/^(.{1,60}?) (?:x|vs|versus) (.{1,60})$/);
+  return m && tokens(m[1]!).length && tokens(m[2]!).length && !/^\d+$/.test(m[1]!) ? [m[1]!, m[2]!] : null;
+}
+/** Tira as marcas de Markdown para quem mostra ou fala texto simples. */
+export const plain = (s: string): string => s.replace(/^```.*$/gm, '').replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '').replace(/^([ \t]*)[-*+][ \t]+/gm, '$1• ').replace(/\[([^[\]\n]{1,300})\]\([^)\s]{0,500}\)/g, '$1').replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2').replace(/(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])/g, '$1').replace(/`([^`\n]+)`/g, '$1').trim();

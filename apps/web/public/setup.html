@@ -65,7 +65,7 @@ grant select, insert, update on public.nexus_backup to service_role;
 <label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="openrouter"><summary><span>OpenRouter</span><span class="state"></span></summary>
 <p>Terceira opção de modelo, só com os modelos gratuitos da lista autorizada.</p><p class="free">Sem créditos comprados: 50 pedidos por dia. A central recusa a chave se a conta tiver comprado créditos.</p>
 <p class="links"><a class="button" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Abrir painel</a></p>
-<ol><li>Se o cadastro continuar com problema, pule: nada depende dele.</li><li>Crie a chave elonext-nexus com limite de crédito 0 e grave como OPENROUTER_API_KEY.</li></ol>
+<ol><li>Se o cadastro continuar com problema, pule: nada depende dele.</li><li>Crie a chave elonext-nexus com limite de crédito 0 e grave como OPENROUTER_API_KEY.</li><li>Se o diagnóstico disser que a conta não permite os modelos gratuitos, decida em openrouter.ai/settings/privacy. Permitir significa que alguns provedores gratuitos podem treinar com o que recebem; a central só manda para eles perguntas sem dado pessoal, de quem autorizou. Sem permitir, o OpenRouter fica parado e os outros seguem.</li></ol>
 
 <div class="secret"><code>OPENROUTER_API_KEY</code><button type="button" data-copy="OPENROUTER_API_KEY">Copiar nome</button><a href="https://dash.cloudflare.com/?to=/:account/workers/services/view/elonext-nexus/production/settings" target="_blank" rel="noopener noreferrer">Gravar na Cloudflare</a></div>
 <label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="gemini"><summary><span>Google Gemini</span><span class="state"></span></summary>

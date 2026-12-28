@@ -1,4 +1,4 @@
-import { clip, detectLanguage, fold, normalize, scan, singular, stripInjection, suspicious, tokens } from '@nexus/core';
+import { clip, detectLanguage, fits, fold, normalize, scan, singular, stripInjection, suspicious, tokens } from '@nexus/core';
 import { db, now, type Env, type Param } from './env.ts';
 import { incident, limitOf, take } from './limits.ts';
 import { sha256 } from './crypto.ts';
@@ -62,7 +62,7 @@ export async function invalidate(e: Env, knowledgeId: number): Promise<void> {
 }
 
 const STOPWORDS = /^(?:o|a|e|de|do|da|que|em|no|na|foi|era|quem|qual|como|quando|onde|quanto|quantos|por|para|ser|sao|um|uma|os|as|dos|das|the|is|of|what)$/;
-export const ftsQuery = (q: string): string => [...new Set(normalize(q).split(' ').filter((w) => w.length > 1 && !STOPWORDS.test(w)).flatMap((w) => { const s = singular(w).replace(/[^\p{L}\p{N}]/gu, ''); return s ? [s.length >= 4 ? `"${s}"*` : `"${s}"`] : []; }))].slice(0, 12).join(' OR ');
+export const ftsQuery = (q: string): string => [...new Set(normalize(q).replace(/\bwi fi\b/g, 'wifi').split(' ').filter((w) => w.length > 1 && !STOPWORDS.test(w)).flatMap((w) => { const s = singular(w).replace(/[^\p{L}\p{N}]/gu, ''); return s === 'wifi' ? ['"wi fi"', '"wifi"'] : s ? [s.length >= 4 ? `"${s}"*` : `"${s}"`] : []; }))].slice(0, 12).join(' OR ');
 
 export function coverage(q: string[], text: string): number {
   if (!q.length) return 0; const t = new Set(tokens(text)); return q.filter((w) => t.has(w)).length / q.length;
@@ -80,7 +80,7 @@ export async function search(e: Env, f: Record<string, string>, q: string, k: nu
   if (missing.length) for (const r of await db.all<Item>(e, `SELECT k.* FROM json_each(?) JOIN knowledge k ON k.id=json_each.value WHERE k.status='active'`, JSON.stringify(missing))) rows.set(r.id, r);
   const score = rrf([text.map((r) => r.id), near]), want = tokens(q), t = now(), semantic = new Set(near.slice(0, 3));
   return [...rows.values()].map((r) => ({ ...r, score: score.get(r.id) ?? 0, coverage: coverage(want, r.title + ' ' + r.body), stale: r.expires_at !== null && r.expires_at < t }))
-    .filter((r) => o.after === 'any' || r.coverage >= 0.6 || semantic.has(r.id) && r.coverage >= 0.3).sort((a, b) => b.score * (0.5 + b.coverage) - a.score * (0.5 + a.coverage)).slice(0, k);
+    .filter((r) => o.after === 'any' || (r.coverage >= 0.6 || semantic.has(r.id) && r.coverage >= 0.3) && fits(q, r.title)).sort((a, b) => b.score * (0.5 + b.coverage) - a.score * (0.5 + a.coverage)).slice(0, k);
 }
 /** Texto seguro para virar evidência: sem as frases que tentam dar ordens. */
 export const safeBody = (i: Item): string => stripInjection(i.body);

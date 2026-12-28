@@ -10,5 +10,8 @@ const REPLIES: Array<[RegExp, string]> = [
 export function smallTalk(text: string): string | null {
   const raw = fold(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), n = normalize(text);
   for (const [re, answer] of REPLIES) if (re.test(raw) || re.test(n)) return answer;
+  // Quem diz o próprio nome está falando de si, não do assistente.
+  const name = text.trim().match(/^(?:o? ?meu nome (?:é|e|eh)|(?:eu )?me chamo|pode me chamar de) ((?:\p{L}+[ .'’-]?){1,3})[.!]*$/iu)?.[1]?.trim();
+  if (name) return `Prazer, ${name}! Se quiser que eu lembre, diga: guarde que meu nome é ${name}.`;
   return null;
 }

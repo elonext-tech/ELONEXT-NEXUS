@@ -16,6 +16,17 @@ describe('provedores e custo zero', () => {
     const groq = n.calls.filter((c) => c === 'api.groq.com').length; expect(groq).toBeLessThanOrEqual(4);
     n.calls = []; await n.ask(token, poem + ' de novo'); expect(n.calls).toEqual(['openrouter.ai']);
   });
+  test('404 de configuração da conta: um erro basta, descansa uma hora e os outros seguem', async () => {
+    n = await Nexus.start({ OPENROUTER_API_KEY: 'b', GROQ_API_KEY: 'a' }); const { token } = await n.device(); await agree(token); await n.sql("INSERT OR REPLACE INTO flags(key,value) VALUES('provider.groq.enabled','off')");
+    n.net = (u) => (u.hostname === 'openrouter.ai' ? { status: 404, json: { error: { message: 'No endpoints found matching your data policy (Free model training).' } } } : chat('Mar.')); await n.ask(token, poem);
+    const [b] = await n.sql("SELECT * FROM breakers WHERE provider='openrouter'") as any[]; expect(b.open_until - Date.now() / 1000).toBeGreaterThan(3500); const before = n.calls.filter((c) => c === 'openrouter.ai').length; expect(before).toBeLessThanOrEqual(1);
+    await n.sql("DELETE FROM flags WHERE key='provider.groq.enabled'"); expect((await n.ask(token, poem + ' azul')).json.text).toBe('Mar.'); expect(n.calls.filter((c) => c === 'openrouter.ai')).toHaveLength(before);
+  });
+  test('painel mede conferidas, sem fonte, avaliações e tokens', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const { token } = await n.device(); n.net = (u) => (u.hostname === 'api.groq.com' ? { json: { choices: [{ message: { content: 'Porque sim.' } }], usage: { total_tokens: 40 } } } : empty);
+    const a = (await n.ask(token, 'por que o gato mia?')).json; expect(a.notice).toBe('unsourced'); await n.call('POST', '/v1/feedback', { answer_id: a.id, verdict: 'wrong', question: 'por que o gato mia?', text: a.text }, { token });
+    expect((await n.call('GET', '/admin/v1/overview', undefined, { headers: await n.admin() })).json).toMatchObject({ quality: { unsourced: 1, bad: 1, reviews_open: 1 }, tokens_today: 40 });
+  });
   test('OpenRouter só recebe modelo :free e teto de preço zero', async () => {
     n = await Nexus.start({ OPENROUTER_API_KEY: 'b' }); const { token } = await n.device(); await agree(token); n.net = () => chat('Ondas.');
     await n.ask(token, poem);

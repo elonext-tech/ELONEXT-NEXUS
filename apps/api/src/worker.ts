@@ -3,10 +3,11 @@ import { clip } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, webConfig } from './firebase.ts';
-import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
+import { ask, tokensOf, checkFiles, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Ctx, type Env } from './env.ts';
+import { listReviews, resolveReview } from './review.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
@@ -27,7 +28,7 @@ async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Pro
   if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
   if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
 }
-const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms)]).catch(() => {}));
+const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : [])], { tokens: tokensOf(a) }).catch(() => {}));
 
 /** Mesma chave, mesma resposta por 24 horas. A chave é da conta, e um corpo diferente com a mesma chave é erro do cliente. */
 async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>): Promise<Response> {
@@ -87,7 +88,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
     const limit = b.limit ?? 10, at = Number(b.cursor) || 0, hits = await search(c.e, f, b.query, limit, { offset: at, after: 'any', ...(b.topic ? { topic: b.topic } : {}) });
     return json({ items: hits.map((h) => ({ id: h.id, title: h.title, excerpt: clip(safeBody(h), 1000), url: h.url, source: h.source, license: h.license, topic: h.topic, confidence: h.stale ? Math.min(0.4, h.confidence) : h.confidence, verified_at: h.verified_at })), ...(hits.length === limit ? { next_cursor: String(at + limit) } : {}) });
   }) },
-  '/v1/feedback': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'FeedbackRequest', 8 * KB); if (!(await take(c.e, 'fb:' + who.accountId, 100))) throw new ApiError('rate_limited', '', 3600); return once(c, who, raw, () => feedback(c.e, who, body)); }) },
+  '/v1/feedback': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'FeedbackRequest', 100 * KB); if (!(await take(c.e, 'fb:' + who.accountId, 100))) throw new ApiError('rate_limited', '', 3600); return once(c, who, raw, () => feedback(c.e, who, body)); }) },
   '/v1/sync': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'SyncRequest', 1000 * KB); if (!(await take(c.e, 'sync:' + who.accountId, 60, 1, 60))) throw new ApiError('rate_limited', '', 60); return once(c, who, raw, () => sync(c.e, who, body)); }) },
   '/v1/models': { GET: device(async (c) => { const f = await flags(c.e); return json({ items: providersView(c.e, f).filter((p) => p.available) }); }) },
   '/v1/knowledge/status': { GET: device(async (c) => json(await knowledgeStatus(c.e))) },
@@ -106,6 +107,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/overview': { GET: owner(async (c) => json(await overview(c.e, await flags(c.e)))) },
   '/admin/v1/knowledge': { GET: owner(async (c) => json(await listKnowledge(c.e, c.url.searchParams))), POST: sensitive(async (c) => { const { body } = await readBody<{ items: NewItem[] }>(c.r, 'AdminIngest', 500 * KB), r = await ingest(c.e, body.items, 'administrador'); await audit(c.e, 'administrador', 'incluir', '', `${r.added} itens`); return json({ added: r.added, rejected: r.rejected }); }) },
   '/admin/v1/knowledge/:id': { GET: owner(async (c) => json(await knowledgeItem(c.e, itemId(c)))), POST: sensitive(async (c) => { const { body } = await readBody<any>(c.r, 'AdminKnowledge', 40 * KB); return json(await changeKnowledge(c.e, itemId(c), body)); }) },
+  '/admin/v1/reviews': { GET: owner(async (c) => json(await listReviews(c.e))) },
+  '/admin/v1/reviews/:id': { POST: sensitive(async (c) => { const { body } = await readBody<{ action: 'right' | 'wrong' | 'fix'; text?: string }>(c.r, 'AdminReview', 20 * KB); return json(await resolveReview(c.e, c.id, body)); }) },
   '/admin/v1/flags': { POST: sensitive(async (c) => { const { body } = await readBody<{ key: string; value: string }>(c.r, 'AdminFlag', 2 * KB); await setFlag(c.e, body.key, body.value); await audit(c.e, 'administrador', 'ajuste', body.key, body.value); return json({ ok: true }); }) },
   '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100') })) },
   '/admin/v1/export': { GET: sensitive(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },

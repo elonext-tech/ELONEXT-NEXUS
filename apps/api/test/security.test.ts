@@ -13,13 +13,15 @@ const jwt = (claims: object, kid = 'k1', key = privateKey) => { const b = (o: ob
 const jwks = { json: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] } };
 const freshCode = () => n.sql("DELETE FROM quota WHERE bucket LIKE 'totp%'");
 
+/** Quantos pedidos passam antes do freio. A janela vira a cada minuto; se a virada cair no meio, a contagem recomeça uma vez. */
+const passes = async (limit: number, go: (i: number) => Promise<{ status: number }>): Promise<number> => { for (let i = 0; i <= 2 * limit; i++) { const { status } = await go(i); if (status === 429) return i; expect(status).toBe(200); } return Infinity; };
 describe('limites', () => {
   test('um endereço só não derruba a central nem chega ao banco depois do teto', async () => {
-    await start(); const headers = { 'cf-connecting-ip': '203.0.113.50' }, s: number[] = []; for (let i = 0; i < 305; i++) s.push((await n.call('GET', '/v1/health', undefined, { headers })).status);
-    expect(s.slice(0, 200).every((x) => x === 200)).toBe(true); expect(s.at(-1)).toBe(429); expect((await n.call('GET', '/v1/health', undefined, { headers: { 'cf-connecting-ip': '203.0.113.51' } })).status).toBe(200);
+    await start(); const headers = { 'cf-connecting-ip': '203.0.113.50' }, ok = await passes(300, () => n.call('GET', '/v1/health', undefined, { headers }));
+    expect(ok).toBeGreaterThanOrEqual(300); expect(ok).toBeLessThanOrEqual(600); expect((await n.call('GET', '/v1/health', undefined, { headers: { 'cf-connecting-ip': '203.0.113.51' } })).status).toBe(200);
   });
   test('um aparelho só também tem teto, mesmo trocando de endereço', async () => {
-    await start(); const { token } = await n.device(); let last = 0; for (let i = 0; i < 125; i++) last = (await n.call('GET', '/v1/account', undefined, { token, headers: { 'cf-connecting-ip': `198.51.100.${i}` } })).status; expect(last).toBe(429);
+    await start(); const { token } = await n.device(); const ok = await passes(120, (i) => n.call('GET', '/v1/account', undefined, { token, headers: { 'cf-connecting-ip': `198.51.100.${i}` } })); expect(ok).toBeGreaterThanOrEqual(120); expect(ok).toBeLessThanOrEqual(240);
   });
   test('o mesmo convite não cria contas sem fim num dia', async () => {
     await start(); await n.sql("INSERT INTO flags(key,value) VALUES('limits.accounts_per_day','2')"); await n.device(); const { token } = await n.device(); await expect(n.device()).rejects.toThrow(/quota_exhausted/);

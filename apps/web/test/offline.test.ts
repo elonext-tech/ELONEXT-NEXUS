@@ -50,3 +50,12 @@ test('mudou de conta: busca tudo de novo, larga o que era da outra e guarda o qu
   const kv = memoryKv(), old = new Server(), s = await Store.open(kv, { sync: (a, b) => remote.sync(a, b) }); let remote = old; await s.put('note', { text: 'da conta antiga' }); await s.sync(); remote = new Server(); for (let i = 0; i < 1; i++) await remote.sync(0, [{ collection: 'note', id: 'n1', base_rev: 0, data: { text: 'da conta nova' } }]);
   old.down = true; await s.put('note', { text: 'ainda aqui' }); await s.adopt(); await s.sync(); const text = (x: Store) => x.list('note').map((i) => i.data.text).sort(); expect(text(s)).toEqual(['ainda aqui', 'da conta nova']); expect(text(await Store.open(kv, remote))).toEqual(['ainda aqui', 'da conta nova']);
 });
+test('memória pela conversa: guardar, corrigir o mesmo assunto, achar e apagar', async () => {
+  const s = new Server(), a = await Store.open(memoryKv(), s); expect(await a.keep({ text: 'meu nome de teste é Atlas', about: 'nome teste' })).toBe('new'); expect(await a.keep({ text: 'meu nome de teste é Zênite', about: 'nome teste' })).toBe('changed'); await a.keep({ text: 'comprar pão' });
+  expect(a.find('qual é o meu nome de teste?').map((i) => i.data.text)).toEqual(['meu nome de teste é Zênite']); expect(a.list('note')).toHaveLength(2); await a.sync(); const b = await Store.open(memoryKv(), s); await b.sync(); expect(b.find('meu nome de teste')).toHaveLength(1);
+  const i = a.find('meu nome de teste')[0]!; await a.remove(i.collection, i.id); await a.sync(); await b.sync(); expect(a.find('qual é o meu nome de teste?')).toEqual([]); expect(b.find('qual é o meu nome de teste?')).toEqual([]);
+});
+test('resposta apontada como errada sai do aparelho; pedido incompleto vira pergunta mesmo sem rede', async () => {
+  const o = await Offline.open(memoryKv()); await o.remember('o que é zinco?', answer()); await o.forget('O que é zinco'); expect(o.answer('o que é zinco?')).toBeNull(); expect(o.answer('Cria um conta')?.text).toMatch(/\?/);
+  expect(o.answer('faz um resumo', true)).toBeNull();
+});

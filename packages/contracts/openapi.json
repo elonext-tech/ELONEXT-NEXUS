@@ -1165,6 +1165,90 @@
     }
    }
   },
+  "/admin/v1/reviews": {
+   "get": {
+    "summary": "Respostas contestadas que esperam uma pessoa",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/reviews/{id}": {
+   "post": {
+    "summary": "Confirma, descarta ou corrige uma resposta contestada",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminReview"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/admin/v1/flags": {
    "post": {
     "summary": "Liga e desliga provedores, limites e funções",
@@ -1799,6 +1883,16 @@
      "comment": {
       "type": "string",
       "maxLength": 1000
+     },
+     "question": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "A pergunta feita, para a revisão. Só é guardada se não tiver dado pessoal."
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 20000,
+      "description": "O texto avaliado, usado quando a central não o guardou. Mesma regra."
      }
     },
     "required": [
@@ -2186,6 +2280,28 @@
      "reason": {
       "type": "string",
       "maxLength": 500
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   },
+   "AdminReview": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "maxLength": 5,
+      "enum": [
+       "right",
+       "wrong",
+       "fix"
+      ]
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 4000
      }
     },
     "required": [

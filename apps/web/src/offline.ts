@@ -17,12 +17,15 @@ export class Offline {
     for (const [x, y] of this.m) { if (this.size <= this.max) break; this.m.delete(x); this.size -= JSON.stringify(y).length; gone.push(x); }
     await this.kv.set([[k, v]], gone);
   }
-  answer(question: string): Answer | null {
-    const i = detectIntent(question), lang = detectLanguage(question), make = (o: Partial<Answer>): Answer => ({ id: 'local', kind: 'answer', text: '', language: lang, route: 'local', confidence: 1, verified: false, direct: true, citations: [], learned: false, latency_ms: 0, ...o });
+  answer(question: string, talking = false): Answer | null {
+    const i = detectIntent(question, talking), lang = detectLanguage(question), make = (o: Partial<Answer>): Answer => ({ id: 'local', kind: 'answer', text: '', language: lang, route: 'local', confidence: 1, verified: false, direct: true, citations: [], learned: false, latency_ms: 0, ...o });
     if (i.command) return make({ kind: 'command', command: i.command });
     if (i.type === 'math') { const v = i.value ?? calculate(question); if (v !== null) return make({ text: formatNumber(v, lang) }); }
     if (i.type === 'chat') { const t = smallTalk(question); if (t) return make({ text: t }); }
+    if (i.ask) return make({ text: i.ask, confidence: 0, direct: false });
     const k = this.m.get(normalize(question)); return k && this.now() - k.at < DAYS_30 ? { ...k.answer, notice: 'Guardada neste aparelho.' } : null;
   }
+  /** A pessoa disse que está errada: não volta daqui. */
+  async forget(question: string): Promise<void> { const k = normalize(question), old = this.m.get(k); if (!old) return; this.m.delete(k); this.size -= JSON.stringify(old).length; await this.kv.set([], [k]); }
   async clear(): Promise<void> { this.m.clear(); this.size = 0; await this.kv.clear(); }
 }

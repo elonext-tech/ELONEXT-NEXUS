@@ -59,7 +59,7 @@ export class NexusClient {
     try { return await run(); } catch (x) { if (x instanceof NexusError && (x.status === 0 || x.status >= 500)) return run(); throw x; }   // mesma chave: não repete o efeito
   }
   search = (query: string, cursor?: string) => this.json<{ items: Hit[]; next_cursor?: string }>('POST', '/v1/search', { query, ...(cursor ? { cursor } : {}) });
-  feedback = (answer_id: string, verdict: 'good' | 'wrong' | 'outdated' | 'unsafe', comment?: string) => this.json('POST', '/v1/feedback', { answer_id, verdict, ...(comment ? { comment } : {}) });
+  feedback = (answer_id: string, verdict: 'good' | 'wrong' | 'outdated' | 'unsafe', comment?: string, asked?: { question: string; text: string }) => this.json('POST', '/v1/feedback', { answer_id, verdict, ...(comment ? { comment } : {}), ...(asked ? { question: asked.question.slice(0, 4000), text: asked.text.slice(0, 20_000) } : {}) });
   config = () => this.json<WebConfig>('GET', '/v1/config');
   linkGoogle = (id_token: string) => this.json<{ account_id: string }>('POST', '/v1/account/firebase', { id_token });
   account = () => this.json<{ id: string; device_id: string; google?: boolean; settings: Settings }>('GET', '/v1/account');

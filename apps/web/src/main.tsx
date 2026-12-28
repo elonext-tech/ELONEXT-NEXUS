@@ -1,14 +1,14 @@
 import 'virtual:tokens.css';
 import './base.css';
 import { NexusClient, NexusError, type Answer, type Command, type Hit, type Question, type Settings } from '@nexus/sdk-js';
-import { detectIntent } from '@nexus/core';
+import { detectIntent, yours } from '@nexus/core';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { browserKv } from './kv.ts';
 import { Offline } from './offline.ts';
 import { platform, type Files, type Found, type Platform } from './platform.ts';
 import { Store, agenda, type Item, type Outcome } from './store.ts';
-import { Brand, Field, Icon, Picture, Robot, Source, formData, when } from './ui.tsx';
+import { Brand, Field, Icon, Markdown, Picture, Robot, Source, formData, when } from './ui.tsx';
 import { canListen, canSpeak, listen, silence, speak } from './voice.ts';
 
 interface Turn { q: string; a?: Answer; text: string; status?: string; problem?: string; pending?: Command }
@@ -39,7 +39,8 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
 
   async function execute(c: Command): Promise<string> {
     const t = String(c.args.text ?? '');
-    if (c.name === 'create_note') { await app.store.put('note', { text: t }); return 'Anotado.'; }
+    if (c.name === 'create_note') { const how = await app.store.keep({ text: t, ...(c.args.about ? { about: String(c.args.about) } : {}) }); return c.args.about ? `${how === 'changed' ? 'Atualizei' : 'Guardei'}. ${yours(t)}` : 'Anotado.'; }
+    if (c.name === 'forget') { const i = app.store.find(String(c.args.query))[0]; if (!i) return 'Não encontrei isso no que você guardou.'; await app.store.remove(i.collection, i.id); return 'Apaguei da sua memória.'; }
     if (c.name === 'create_task') { await app.store.put('task', { text: t, done: false }); return 'Tarefa criada.'; }
     if (c.name === 'search_files' && app.host.files) { sessionStorage.setItem('files', String(c.args.query ?? '')); location.hash = 'pesquisa'; return 'Veja em Pesquisa.'; }
     if (c.name === 'create_event') { sessionStorage.setItem('event', t); location.hash = 'memoria'; return 'Escolha a data e a hora em Memória.'; }
@@ -48,11 +49,11 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   async function send(raw: string) {
     const q = raw.trim(); if (!q || busy) return; const history = turns.slice(-6).filter((t) => t.text && !t.problem).flatMap((t) => [{ role: 'user' as const, text: t.q.slice(0, 4000) }, { role: 'assistant' as const, text: t.text.slice(0, 4000) }]);
     setText(''); setNote(''); setTurns((t) => [...t, { q, text: '' }]); setBusy(true); const sent = files; setFiles([]);
-    const settle = async (a: Answer) => { if (a.command) return app.host.needsConfirmation(a.command) ? last((t) => ({ ...t, a, pending: a.command! })) : finish({ a, text: await execute(a.command) }); finish({ a, text: a.text }); };
+    const settle = async (a: Answer) => { if (a.command?.name === 'forget' && !app.store.find(String(a.command.args.query)).length) return finish({ a, text: await execute(a.command) }); if (a.command) return app.host.needsConfirmation(a.command) ? last((t) => ({ ...t, a, pending: a.command! })) : finish({ a, text: await execute(a.command) }); finish({ a, text: a.text }); };
     try {
-      const near = sent.length ? null : app.offline.answer(q);
+      const near = sent.length ? null : app.offline.answer(q, history.length > 0);
       if (near && (near.command || !near.notice)) await settle(near);                                   // conta, conversa curta e comando: na hora, sem rede
-      else if (!sent.length && detectIntent(q).type === 'personal') { const own = app.store.find(q); finish({ text: own.length ? own.slice(0, 5).map((i) => '• ' + i.data.text).join('\n') : 'Não encontrei isso no que você guardou.' }); }
+      else if (!sent.length && detectIntent(q).type === 'personal') { const own = app.store.find(q); finish({ text: own.length > 1 ? own.slice(0, 5).map((i) => '- ' + yours(String(i.data.text))).join('\n') : own.length ? yours(String(own[0]!.data.text)) : 'Não encontrei isso no que você guardou.' }); }
       else {
         stop.current = new AbortController();
         const a = await app.client.ask({ question: q, language: 'pt', ...(history.length ? { history } : {}), ...(sent.length ? { attachments: sent } : {}), ...(settings.share_default ? { share: true } : {}) },
@@ -74,13 +75,16 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
       <div class="row"><label class="button row"><Icon name="attach" />Anexar<input type="file" hidden multiple accept="image/*,text/*,.md,.csv,.json" onChange={attach} /></label>{canListen() && <button type="button" aria-pressed={!!ears} onClick={hear}><Icon name="mic" />{ears ? 'Parar' : 'Falar'}</button>}<span class="grow" />{busy ? <button type="button" onClick={() => stop.current?.abort()}>Cancelar</button> : <button class="primary" disabled={!text.trim()}><Icon name="send" />Enviar</button>}</div></form></>;
 }
 const NOTICE: Record<string, string> = { no_provider: 'Nenhum modelo está ligado, e não encontrei isso no conhecimento guardado.', quota_exhausted: 'A cota gratuita de hoje acabou. O conhecimento guardado continua funcionando.', provider_failed: 'Os modelos não responderam agora. Tente mais tarde.' };
+/** A dúvida aparece junto da resposta, não escondida. */
+const DOUBT: Record<string, string> = { unsourced: 'Escrita por um modelo, sem fonte. Pode conter erro.', stale: 'Fonte antiga: pode ter mudado.', under_review: 'Alguém apontou erro nesta resposta. Ela está em revisão.' };
 function Reply({ t, app, onRun }: { t: Turn; app: App; onRun(yes: boolean): void }) {
-  const [rated, setRated] = useState(false), a = t.a, rate = (v: 'good' | 'wrong') => app.client.feedback(a!.id, v).then(() => setRated(true), () => {});
-  if (t.pending) return <div class="card" role="alertdialog" aria-label="Confirmar"><p>Confirmar: {({ open_site: 'abrir o site', open_app: 'abrir o aplicativo', send_message: 'enviar mensagem', call: 'ligar' } as Record<string, string>)[t.pending.name] ?? t.pending.name} {Object.values(t.pending.args).join(' ')}</p><div class="row"><button class="primary" onClick={() => onRun(true)}>Confirmar</button><button onClick={() => onRun(false)}>Cancelar</button></div></div>;
-  return <div class="card">{t.problem ? <p class="danger" role="alert">{t.problem}</p> : <p class="reply">{t.text || (a?.kind === 'unavailable' ? NOTICE[a.notice ?? ''] ?? 'Não encontrei uma resposta segura.' : t.status ?? 'Um momento')}</p>}
+  const [rated, setRated] = useState<'good' | 'wrong'>(), a = t.a, rate = (v: 'good' | 'wrong') => { if (v === 'wrong') void app.offline.forget(t.q); return app.client.feedback(a!.id, v, undefined, v === 'wrong' ? { question: t.q, text: t.text } : undefined).then(() => setRated(v), () => {}); };
+  if (t.pending) return <div class="card" role="alertdialog" aria-label="Confirmar"><p>Confirmar: {({ open_site: 'abrir o site', open_app: 'abrir o aplicativo', forget: 'apagar da sua memória', send_message: 'enviar mensagem', call: 'ligar' } as Record<string, string>)[t.pending.name] ?? t.pending.name} {t.pending.name === 'forget' ? `“${app.store.find(String(t.pending.args.query))[0]?.data.text ?? t.pending.args.query}”` : Object.values(t.pending.args).join(' ')}</p><div class="row"><button class="primary" onClick={() => onRun(true)}>Confirmar</button><button onClick={() => onRun(false)}>Cancelar</button></div></div>;
+  return <div class="card">{t.problem ? <p class="danger" role="alert">{t.problem}</p> : <Markdown text={t.text || (a?.kind === 'unavailable' ? NOTICE[a.notice ?? ''] ?? 'Não encontrei uma resposta segura.' : t.status ?? 'Um momento')} />}
+    {a?.kind === 'answer' && t.text && DOUBT[a.notice ?? ''] && <p class="warning soft">{DOUBT[a.notice!]}</p>}
     {a?.citations?.some((c) => c.source === 'Wikimedia Commons') && <div class="pictures">{a.citations.map((c) => <figure key={c.n}><Picture url={c.url} title={c.title} /><figcaption class="soft">{c.author}. {c.license}</figcaption></figure>)}</div>}
     {!!a?.citations?.length && <details><summary class="soft">{a.verified ? 'Conferida em' : 'Fontes:'} {a.citations.map((c) => c.source).filter((s, i, l) => l.indexOf(s) === i).join(', ')}</summary>{a.citations.map((c) => <p class="soft">[{c.n}] <Source url={c.url}>{c.title}</Source>. {c.license}{c.date ? `. ${c.date}` : ''}</p>)}</details>}
-    {a && a.id !== 'local' && a.kind === 'answer' && !t.problem && <div class="row">{a.route === 'model' && !a.verified && <span class="soft">Escrita por um modelo, sem fonte.</span>}<span class="grow" />{canSpeak() && <button class="plain" onClick={() => speak(t.text)}>Ouvir</button>}{rated ? <span class="soft">Obrigado.</span> : <><button class="plain" onClick={() => rate('good')}>Correta</button><button class="plain" onClick={() => rate('wrong')}>Errada</button></>}</div>}</div>;
+    {a && a.id !== 'local' && a.kind === 'answer' && !['clarify', 'ambiguous'].includes(a.notice ?? '') && !t.problem && <div class="row"><span class="grow" />{canSpeak() && <button class="plain" onClick={() => speak(t.text)}>Ouvir</button>}{rated ? <span class="soft">{rated === 'wrong' ? 'Obrigado. A pergunta e a resposta foram para revisão.' : 'Obrigado.'}</span> : <><button class="plain" onClick={() => rate('good')}>Correta</button><button class="plain" onClick={() => rate('wrong')}>Errada</button></>}</div>}</div>;
 }
 
 function Search({ app }: { app: App }) {
@@ -116,7 +120,7 @@ function Preferences({ app, settings, onSettings, onOut, onNew }: { app: App; se
   const save = async () => { try { const a = document.createElement('a'); a.href = URL.createObjectURL(await app.client.exportAccount()); a.download = 'elonext-dados.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch (x) { setProblem(say(x)); } };
   const erase = async () => { try { await app.client.deleteAccount(); await app.store.clear(); await app.offline.clear(); onOut(); } catch (x) { setProblem(say(x)); } };
   return <main><div class="column">{problem && <p class="danger" role="alert">{problem}</p>}
-    <h2>Privacidade</h2>{option('sync_conversations', 'Sincronizar conversas', 'Desligado, elas ficam só neste aparelho.')}{option('share_default', 'Contribuir com o conhecimento coletivo', 'Perguntas gerais, sem dado pessoal, podem ajudar outras pessoas.')}{option('allow_training_providers', 'Usar provedores que treinam com o conteúdo', 'Alguns modelos gratuitos usam o que recebem para melhorar. Dado pessoal nunca vai para eles.')}<p class="soft">Ao usar Falar, alguns navegadores enviam o áudio ao fabricante para transcrever.</p>
+    <h2>Privacidade</h2>{option('sync_conversations', 'Sincronizar conversas', 'Desligado, elas ficam só neste aparelho.')}{option('share_default', 'Contribuir com o conhecimento coletivo', 'Perguntas gerais, sem dado pessoal, podem ajudar outras pessoas.')}{option('allow_training_providers', 'Usar provedores que treinam com o conteúdo', 'Alguns modelos gratuitos usam o que recebem para melhorar. Dado pessoal nunca vai para eles.')}<p class="soft">Ao marcar Errada, a pergunta e a resposta vão para revisão, sem dizer de quem são. Com dado pessoal, não vão.</p><p class="soft">Ao usar Falar, alguns navegadores enviam o áudio ao fabricante para transcrever.</p>
     <h2>Conversas</h2><div class="row"><button onClick={() => onNew()}>Nova conversa</button></div>{app.store.list('conversation').slice(0, 20).map((c) => <div class="card row" key={c.id}><button class="plain grow" onClick={() => onNew(c.id)}>{c.data.turns?.[0]?.q?.slice(0, 80) ?? 'Conversa'}</button><button class="plain danger" onClick={() => app.store.remove('conversation', c.id)}>Apagar</button></div>)}
     <h2>Aparelhos</h2>{devices?.items.map((d) => <div class="card row" key={d.id}><span class="grow">{d.name ?? d.platform}{d.id === devices.current && <span class="soft"> (este)</span>}</span>{d.id !== devices.current && <button class="plain danger" onClick={() => app.client.removeDevice(d.id).then(load, (x) => setProblem(say(x)))}>Retirar</button>}</div>)}<div class="row"><button onClick={() => app.client.link().then((r) => setCode(r.code), (x) => setProblem(say(x)))}>Conectar outro aparelho</button>{code && <strong>{code}</strong>}</div>{code && <p class="soft">Vale por 10 minutos e uma vez só.</p>}
     {login && <><h2>Conta Google</h2><p class="soft">Para recuperar seus dados ao trocar de aparelho.</p><div class="row"><a class="button" href="/entrar">Abrir</a></div></>}

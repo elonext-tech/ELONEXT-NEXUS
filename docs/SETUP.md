@@ -123,6 +123,7 @@ Terceira opção de modelo, só com os modelos gratuitos da lista autorizada.
 
 1. Se o cadastro continuar com problema, pule: nada depende dele.
 2. Crie a chave elonext-nexus com limite de crédito 0 e grave como OPENROUTER_API_KEY.
+3. Se o diagnóstico disser que a conta não permite os modelos gratuitos, decida em openrouter.ai/settings/privacy. Permitir significa que alguns provedores gratuitos podem treinar com o que recebem; a central só manda para eles perguntas sem dado pessoal, de quem autorizou. Sem permitir, o OpenRouter fica parado e os outros seguem.
 
 ### Google Gemini
 

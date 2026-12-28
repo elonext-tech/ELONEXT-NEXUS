@@ -9,54 +9,54 @@
  "resultados": [
   {
    "medida": "intenção + privacidade + assinatura, no Node",
-   "p50_ms": 0.025,
-   "p95_ms": 0.056,
-   "max_ms": 2.165,
+   "p50_ms": 0.03,
+   "p95_ms": 0.064,
+   "max_ms": 3.293,
    "amostras": 2000
   },
   {
    "medida": "pergunta local (conta)",
-   "p50_ms": 8.304,
-   "p95_ms": 10.703,
-   "max_ms": 13.245,
+   "p50_ms": 8.367,
+   "p95_ms": 11.062,
+   "max_ms": 12.629,
    "amostras": 100
   },
   {
    "medida": "conhecimento já guardado, primeira vez",
-   "p50_ms": 16.907,
-   "p95_ms": 20.731,
-   "max_ms": 23.748,
+   "p50_ms": 18.04,
+   "p95_ms": 21.237,
+   "max_ms": 24.816,
    "amostras": 100
   },
   {
    "medida": "resposta pronta reaproveitada",
-   "p50_ms": 9.609,
-   "p95_ms": 12.142,
-   "max_ms": 12.809,
+   "p50_ms": 8.565,
+   "p95_ms": 11.037,
+   "max_ms": 12.504,
    "amostras": 100,
    "nota": "alvo: 300 ms"
   },
   {
    "medida": "busca no conhecimento",
-   "p50_ms": 13.929,
-   "p95_ms": 19.384,
-   "max_ms": 21.254,
+   "p50_ms": 13.71,
+   "p95_ms": 15.921,
+   "max_ms": 24.561,
    "amostras": 100
   },
   {
    "medida": "sincronizar 20 itens",
-   "p50_ms": 8.271,
-   "p95_ms": 11.82,
-   "max_ms": 12.05,
+   "p50_ms": 8.683,
+   "p95_ms": 10.947,
+   "max_ms": 11.247,
    "amostras": 40
   },
   {
    "medida": "200 perguntas ao mesmo tempo, 40 aparelhos",
-   "p50_ms": 1923.768,
-   "p95_ms": 2073.819,
-   "max_ms": 2074.171,
+   "p50_ms": 2108.153,
+   "p95_ms": 2252.308,
+   "max_ms": 2252.544,
    "amostras": 200,
-   "nota": "96 por segundo nesta máquina"
+   "nota": "89 por segundo nesta máquina"
   }
  ],
  "falhas": []

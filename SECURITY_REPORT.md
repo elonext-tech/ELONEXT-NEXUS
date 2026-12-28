@@ -2,7 +2,7 @@
 
 28/12/2026. Escopo: este repositório e o POCO (branch do PR 3, `c290102d`, só leitura). Não houve teste de invasão externo, e nada foi testado em aparelho físico. Este relatório não declara segurança total.
 
-As proteções novas estão no PR deste relatório. **Só passam a valer na central publicada depois do aceite dele.**
+As proteções deste relatório estão publicadas desde o PR 3. O PR 8 acrescenta a seção seguinte e só vale depois do aceite.
 
 ## Resumo
 
@@ -36,6 +36,21 @@ A homologação real da central, com credenciais de verdade, terminou: resultado
 | P3 | Baixa | POCO: `health()`, `status()` e `contract()` da ponte respondem a cliente ainda não aprovado, e revelam os modelos instalados | Recomendação: exigir aprovação |
 
 Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (negação de serviço local). `cargo tree --target all` mostra que ele não é compilado em nenhum sistema. O OSV-Scanner também cita `zvariant` e `zbus_names`, sem manutenção, sem falha conhecida; vêm do Tauri.
+
+## Conferência do PR 8
+
+| O quê | Resultado |
+|---|---|
+| Segredos no que chega ao cliente: HTML, JavaScript, service worker e respostas públicas do site no ar | Nenhum. Os mapas de código respondem 404 |
+| Arquivos internos no site no ar (`.env`, `.dev.vars`, `.git/config`, `wrangler.jsonc`) | 404 |
+| Histórico Git, Gitleaks em 24 commits | Um alerta: valor fictício de `security.test.ts` |
+| APK | Este repositório não gera APK. O adaptador não carrega chave; o APK do POCO não foi analisado |
+| XSS no Markdown | Texto vira elemento, nunca HTML; só `https` vira link. Provado no Chromium com `<img onerror>` e `javascript:` |
+| Rotas de revisão | Só com sessão do painel; decidir exige o código recente. Aparelho recebe 401 |
+| Abuso da avaliação | Achado e corrigido nesta revisão: uma conta podia contestar qualquer pergunta para todos, e trocar a pergunta mostrada ao administrador |
+| Dado pessoal na revisão | Pergunta ou resposta com dado pessoal não entra; a fila não guarda a conta |
+| Texto malicioso contra as regras novas | Nada acima de 20 ms com 4.000 caracteres repetidos |
+| `npm audit` | 0 vulnerabilidades conhecidas. O OSV-Scanner não rodou: o servidor dele é bloqueado aqui |
 
 ## Matriz dos 80 critérios
 
@@ -222,7 +237,7 @@ As ferramentas rodaram fora do repositório, sem virar dependência. O servidor 
 
 ## Como voltar atrás
 
-- **Central:** `npx wrangler rollback`, ou publique o commit anterior. A migração 0004 só acrescenta uma coluna e dois gatilhos, e a versão anterior funciona com ela.
+- **Central:** `npx wrangler rollback`, ou publique o commit anterior. As migrações 0004 e 0005 só acrescentam (coluna, gatilhos e as tabelas `reviews` e `restore_drill`), e a versão anterior funciona com elas. Não apague nada no banco para voltar.
 - **App Check:** desligue `appcheck.android` ou `appcheck.web` no painel; vale na hora.
 - **Homologação pública:** `homologation.public` ligado abre, desligado fecha na hora.
 - **Firebase:** antes de publicar as regras, copie as atuais. O console guarda o histórico e permite restaurar.
@@ -235,8 +250,8 @@ As ferramentas rodaram fora do repositório, sem virar dependência. O servidor 
 
 ## Pendências que dependem do proprietário
 
-1. Aceitar o PR destas proteções.
-2. Firebase: até 28/12/2026 às 16:10 UTC a central não via as variáveis. O proprietário informou que já as gravou. O passo `firebase.web` confere sozinho depois da publicação; falta uma pessoa entrar com Google em `/entrar`.
+1. Aceitar o PR 8.
+2. Firebase: às 18:35 UTC de 28/12/2026 a central não via `FIREBASE_APP_ID` nem `RECAPTCHA_SITE_KEY`. Grave as duas no Worker `elonext-nexus`, em Configurações, Variáveis e segredos; depois, uma pessoa entra com Google em `/entrar`.
 3. Conferir colaboradores do GitHub e o alcance do token da Cloudflare.
 4. Decidir sobre Cloudflare Access e cifra de ponta a ponta.
 5. Concordar ou não com o prazo de 365 dias. Depois dele, uma conta sem login do Google e sem aparelho ativo é apagada.
