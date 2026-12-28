@@ -21,7 +21,8 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 | Item | Depende de |
 |---|---|
-| Colocar a homologação no ar e testar com credenciais reais | Segredos no GitHub ([docs/SETUP.md](docs/SETUP.md)) e PR aceito na `main`, onde o botão de publicar aparece |
+| Colocar a homologação no ar e testar com credenciais reais | Token da Cloudflare no formulário seguro; depois, chaves no cofre da central ([docs/SETUP.md](docs/SETUP.md)) |
+| Verificação automática e instaladores pelo GitHub | O GitHub não inicia execuções: pagamento pendente ou limite de gasto na conta da organização |
 | Robô, Logotipo A, ícones C e animações | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android usando a central | Autorização para o agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md) |
 | Windows e macOS homologados | Central publicada, instalador gerado e teste em cada sistema |

@@ -12,6 +12,9 @@ test('publicação para antes de começar e diz tudo que falta, sem mostrar valo
   expect(problems(good)).toEqual([]); expect(problems({})).toHaveLength(5);
   const bad = problems({ ...good, CLOUDFLARE_ACCOUNT_ID: 'valor-secreto', ADMIN_TOKEN: 'curto', SUPABASE_URL: 'https://x.supabase.co' }); expect(bad).toHaveLength(3); expect(bad.join()).not.toMatch(/valor-secreto|curto/);
 });
+test('publicar sem os segredos do aplicativo é um modo pedido, não um acidente', () => {
+  expect(problems({}, true)).toEqual([]); expect(problems({ CLOUDFLARE_ACCOUNT_ID: 'x' }, true)).toHaveLength(1); expect(problems({ CLOUDFLARE_API_TOKEN: 't' })).toHaveLength(4);
+});
 test('configuração publicada é de homologação, usa D1 e recebe os recursos reais', () => {
   const c = configure(text('apps/api/wrangler.jsonc'), { d1: 'D', kv: 'K' }); expect(c.d1_databases[0].database_id).toBe('D'); expect(c.kv_namespaces[0].id).toBe('K'); expect(c.vars).toEqual({ DATABASE: 'd1', NEXUS_ENV: 'homologacao' });
 });

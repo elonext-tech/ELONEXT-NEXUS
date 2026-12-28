@@ -12,7 +12,8 @@ const md = `# Configuração pelo celular
 > Gerado por \`scripts/setup-page.ts\`. Não edite à mão.
 
 Regras de segurança:
-- Grave as chaves só em [GitHub › Secrets](${SECRETS_PAGE}). Depois de salvas, nem o GitHub as mostra de novo.
+- Ordem: primeiro o token da Cloudflare, no formulário seguro do Claude, e a publicação; só então existe o cofre onde ficam as outras chaves.
+- Grave as chaves só no [cofre da central](${SECRETS_PAGE}): **Variables and Secrets**, **Add**, tipo **Secret**, **Deploy**. Depois de salvas, ninguém as lê de novo.
 - Não envie chave por conversa, e-mail, captura de tela ou commit. Se uma vazar, revogue no painel do serviço e crie outra.
 - Não informe cartão em nenhum serviço. Nada aqui precisa de plano pago.
 
@@ -30,9 +31,11 @@ ${groups.map(([need, list]) => `## ${need === 'obrigatório' ? '2. ' : need === 
 
 ## 5. Publicar e conferir
 
-1. Abra [Publicar homologação](${PUBLISH}) e toque em **Run workflow**. O botão aparece depois que o arquivo estiver na \`main\`.
-2. No fim, o endereço da central aparece no resumo da execução.
-3. Entre em \`/admin.html\`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
+1. Com o token da Cloudflare cadastrado, peça ao Claude para publicar a homologação. O endereço aparece na resposta.
+2. Grave os segredos e chaves no cofre da central.
+3. Entre em \`/admin\`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
+
+Outro caminho: [Publicar homologação](${PUBLISH}) no GitHub, com os mesmos nomes em Secrets. Hoje o GitHub não inicia execuções nesta organização, por pagamento pendente ou limite de gasto na conta.
 `;
 
 const card = (i: (typeof INTEGRATIONS)[number]) => `<details class="card" data-id="${i.id}"><summary><span>${esc(i.label)}</span><span class="state"></span></summary>
@@ -40,7 +43,7 @@ const card = (i: (typeof INTEGRATIONS)[number]) => `<details class="card" data-i
 <p class="links"><a class="button" href="${esc(i.panel)}" target="_blank" rel="noopener noreferrer">Abrir painel</a>${(i.links ?? []).map(([l, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(l)}</a>`).join('')}</p>
 <ol>${i.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>
 ${i.id === 'supabase' ? `<button type="button" data-copy="${esc(sql)}">Copiar o script do banco</button>` : ''}
-${i.secrets.map((s) => `<div class="secret"><code>${s}</code><button type="button" data-copy="${s}">Copiar nome</button><a href="${SECRETS_PAGE}" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>`).join('')}
+${i.secrets.map((s) => `<div class="secret"><code>${s}</code><button type="button" data-copy="${s}">Copiar nome</button><a href="${SECRETS_PAGE}" target="_blank" rel="noopener noreferrer">Gravar na Cloudflare</a></div>`).join('')}
 ${i.need === 'não usar' ? '' : '<label class="done"><input type="checkbox"> Feito</label>'}</details>`;
 const css = `:root{color-scheme:light dark;--bg:#F1F3F4;--surface:#FFF;--line:#D3D8DC;--text:#0C0F12;--soft:#4E565D;--accent:#1F6B55;--on:#FFF}@media(prefers-color-scheme:dark){:root{--bg:#0C0F12;--surface:#181D20;--line:#343940;--text:#DFE2E5;--soft:#9AA2A9;--accent:#55D6A2;--on:#0C0F12}}
 :root[data-theme=dark]{color-scheme:dark;--bg:#0C0F12;--surface:#181D20;--line:#343940;--text:#DFE2E5;--soft:#9AA2A9;--accent:#55D6A2;--on:#0C0F12}:root[data-theme=light]{color-scheme:light;--bg:#F1F3F4;--surface:#FFF;--line:#D3D8DC;--text:#0C0F12;--soft:#4E565D;--accent:#1F6B55;--on:#FFF}
@@ -62,11 +65,12 @@ document.getElementById('own').hidden=false;document.getElementById('otp').href=
 $('[data-secret]').forEach(b=>b.addEventListener('click',()=>copy(b,secret[b.dataset.secret]||'')));
 draw();`;
 const body = `<main><h1>Configurar as integrações</h1><p id="progress" class="note"></p>
-<p>As chaves vão direto do painel de cada serviço para os segredos do GitHub. Não envie nenhuma por conversa, e-mail ou captura de tela. Nada aqui precisa de cartão.</p>
+<p>As chaves vão direto do painel de cada serviço para o cofre da central, na Cloudflare: Variables and Secrets, Add, tipo Secret. Não envie nenhuma por conversa, e-mail ou captura de tela. Nada aqui precisa de cartão.</p>
+<h2>Ordem</h2><ol><li>Crie o token da Cloudflare e cole só no formulário seguro do Claude.</li><li>O Claude publica a homologação. Só então existe o cofre da central.</li><li>Grave ali os três segredos e as chaves dos outros serviços.</li></ol>
 <h2>Segredos da central</h2><details class="card" data-id="own" open><summary><span>Criar os três segredos</span><span class="state"></span></summary><p>São criados neste aparelho, não são enviados e somem quando a página fecha.</p><button type="button" id="make">Gerar segredos</button>
-<div id="own" hidden>${OWN.map(([k, d]) => `<div class="secret"><code>${k}</code><span class="note">${esc(d)}</span><button type="button" data-copy="${k}">Copiar nome</button><button type="button" data-secret="${k}">Copiar valor</button>${k === 'ADMIN_TOTP_SECRET' ? '<a id="otp" href="#">Abrir no autenticador</a>' : ''}<a href="${SECRETS_PAGE}" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>`).join('')}</div><label class="done"><input type="checkbox"> Feito</label></details>
+<div id="own" hidden>${OWN.map(([k, d]) => `<div class="secret"><code>${k}</code><span class="note">${esc(d)}</span><button type="button" data-copy="${k}">Copiar nome</button><button type="button" data-secret="${k}">Copiar valor</button>${k === 'ADMIN_TOTP_SECRET' ? '<a id="otp" href="#">Abrir no autenticador</a>' : ''}<a href="${SECRETS_PAGE}" target="_blank" rel="noopener noreferrer">Gravar na Cloudflare</a></div>`).join('')}</div><label class="done"><input type="checkbox"> Feito</label></details>
 ${groups.map(([need, list]) => `<h2>${title[need]}</h2>${list.map(card).join('')}`).join('')}
-<h2>Publicar e conferir</h2><details class="card" data-id="publish"><summary><span>Publicar a homologação</span><span class="state"></span></summary><ol><li>Abra a página e toque em Run workflow. O botão aparece depois que o PR for aceito.</li><li>O endereço da central aparece no resumo da execução.</li><li>Entre em /admin.html, abra Diagnóstico e toque em Testar em cada serviço.</li></ol><p class="links"><a class="button" href="${PUBLISH}" target="_blank" rel="noopener noreferrer">Abrir publicação</a></p><label class="done"><input type="checkbox"> Feito</label></details></main>`;
+<h2>Conferir</h2><details class="card" data-id="publish"><summary><span>Testar cada serviço</span><span class="state"></span></summary><ol><li>Entre em /admin no endereço da central.</li><li>Abra Diagnóstico e toque em Testar em cada serviço configurado.</li></ol><label class="done"><input type="checkbox"> Feito</label></details></main>`;
 const page = (style: string, script: string) => `<!DOCTYPE html>\n<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Configurar o ELONEXT NEXUS</title><meta name="claude:search" content="Assistente de configuração das integrações da central ELONEXT NEXUS. Lista cada serviço com link do painel, passos, nome da credencial e custo; gera segredos no próprio aparelho e marca etapas feitas.">${style}</head><body>${body}${script}</body></html>\n`;
 writeFileSync(at('docs/SETUP.md'), md); writeFileSync(at('apps/web/public/setup.html'), page('<link rel="stylesheet" href="/setup.css">', '<script src="/setup.js"></script>')); writeFileSync(at('apps/web/public/setup.css'), css + '\n'); writeFileSync(at('apps/web/public/setup.js'), js + '\n');
 if (process.argv[2]) writeFileSync(process.argv[2], page(`<style>${css}</style>`, `<script>${js}</script>`));

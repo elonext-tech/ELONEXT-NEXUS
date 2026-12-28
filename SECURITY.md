@@ -18,7 +18,7 @@
 | Dado pessoal no cache do navegador | O service worker guarda só a casca do aplicativo | `e2e.mjs` |
 | Comando perigoso no computador | Lista fechada validada em Rust, sem shell; nenhum plugin exposto à página | `commands.rs`, `apps/desktop/e2e.mjs` |
 | Arquivo fora da pasta autorizada | Caminho real conferido na hora de abrir; executáveis recusados | `files.rs` |
-| Chave no repositório | Segredos só no GitHub e na Cloudflare; publicação confere e não imprime | `deploy.test.ts` |
+| Chave no repositório | Segredos só no cofre do Worker, ou no do GitHub se ele for usado; a publicação não imprime valor | `deploy.test.ts` |
 | Dependência ou ação trocada | Lockfiles e ações presas por commit | `deploy.test.ts` |
 
 ## Limites conhecidos

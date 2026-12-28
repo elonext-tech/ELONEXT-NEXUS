@@ -18,5 +18,5 @@
 | 14 | Tauri 2 com a mesma interface web | Uma tela para manter; binário pequeno | Depende do WebView do sistema |
 | 15 | No computador, lista fechada de ações, sem shell | Texto de modelo não pode virar comando | Aplicativo novo exige código |
 | 16 | Cofre do sistema para o acesso; sem ele, só até fechar | Nada de credencial em arquivo aberto | Entrar de novo em alguns Linux |
-| 17 | Publicação por botão no GitHub | Funciona do celular e nada vai ao ar sozinho | O fluxo só aparece depois que o PR entra na `main` |
+| 17 | Publicação pela sessão do Claude, com o botão do GitHub como alternativa | O GitHub Actions da organização está parado por cobrança, e o orçamento é zero | Publicar depende de uma sessão até o Actions voltar |
 | 18 | Design por contrato, sem arte provisória | O design oficial está em outro projeto | Interface sóbria até ele chegar |

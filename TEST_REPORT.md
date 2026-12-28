@@ -4,7 +4,7 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 185 de 185, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 186 de 186, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 ## 2. Reais neste computador (Linux x86)
 
@@ -25,6 +25,7 @@
 
 | O quê | Falta |
 |---|---|
+| Verificação no GitHub (`ci.yml`) | A máquina não iniciou: pagamento pendente ou limite de gasto na conta da organização |
 | Cloudflare, Groq, OpenRouter, Gemini, Supabase, Firebase e Turso reais | Credenciais do proprietário. Depois, `publicar.yml` roda `scripts/live.ts` |
 | Pesquisa nas fontes reais | A rede desta sessão bloqueia a Wikimedia |
 | Android em emulador e aparelho | Integração no projeto POCO |

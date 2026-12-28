@@ -18,6 +18,6 @@ Os comandos leem `NEXUS_URL`, `ADMIN_TOKEN` e `ADMIN_TOTP_SECRET` do ambiente.
 - **Banco apagado ou alterado por engano**: `npx wrangler d1 time-travel restore elonext-nexus --timestamp=<data>`.
 - **Publicação com defeito**: `npx wrangler rollback`, ou publique o commit anterior.
 - **Cloudflare D1 fora do ar**: a variável `DATABASE=turso` muda para o banco reserva. É uma decisão manual, porque trocar sozinho dividiria os dados em dois lugares. A reserva começa sem dado pessoal.
-- **Chave vazada**: revogue no painel do provedor, crie outra, troque no GitHub e publique. `INVITE_CODE` e `ADMIN_TOKEN` trocam do mesmo jeito.
+- **Chave vazada**: revogue no painel do provedor, crie outra, troque no cofre da central. `INVITE_CODE` e `ADMIN_TOKEN` trocam do mesmo jeito.
 
 Ensaiado: 450 itens reconstruídos da cópia externa numa central vazia, e uma cópia adulterada recusada (`apps/api/test/recovery.test.ts`, com serviços simulados). Falta ensaiar com as contas reais.

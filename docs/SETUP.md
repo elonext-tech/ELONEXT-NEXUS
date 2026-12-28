@@ -3,7 +3,8 @@
 > Gerado por `scripts/setup-page.ts`. Não edite à mão.
 
 Regras de segurança:
-- Grave as chaves só em [GitHub › Secrets](https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new). Depois de salvas, nem o GitHub as mostra de novo.
+- Ordem: primeiro o token da Cloudflare, no formulário seguro do Claude, e a publicação; só então existe o cofre onde ficam as outras chaves.
+- Grave as chaves só no [cofre da central](https://dash.cloudflare.com/?to=/:account/workers/services/view/elonext-nexus/production/settings): **Variables and Secrets**, **Add**, tipo **Secret**, **Deploy**. Depois de salvas, ninguém as lê de novo.
 - Não envie chave por conversa, e-mail, captura de tela ou commit. Se uma vazar, revogue no painel do serviço e crie outra.
 - Não informe cartão em nenhum serviço. Nada aqui precisa de plano pago.
 
@@ -24,15 +25,13 @@ Gere pela página `/setup.html` ou num terminal:
 Hospeda a central e guarda os dados: é a única fonte da verdade.
 
 - **Painel:** <https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22workers_kv_storage%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&accountId=%2A&zoneId=all&name=ELONEXT%20NEXUS>
-- **Account ID (visão geral da conta):** <https://dash.cloudflare.com/?to=/:account/workers-and-pages>
-- **Credenciais:** `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
+- **Credenciais:** nenhuma
 - **Custo:** Plano Workers Free: ao passar do limite, os pedidos falham até o dia seguinte e nada é cobrado. Não assine o Workers Paid.
 
 1. Abra o painel: as permissões já vêm preenchidas. Confira se aparecem Workers Scripts, Workers KV Storage e D1.
 2. Em Account Resources, escolha só a sua conta. Toque em Continue to summary e em Create Token.
-3. Copie o token e grave no GitHub com o nome CLOUDFLARE_API_TOKEN.
-4. Abra a visão geral da conta, copie o Account ID e grave como CLOUDFLARE_ACCOUNT_ID.
-5. O banco e o KV são criados sozinhos na primeira publicação.
+3. Copie o token e cole só no formulário seguro que o Claude abre para api.cloudflare.com. Nunca na conversa.
+4. O banco e o KV são criados sozinhos na primeira publicação.
 
 ### Cloudflare KV
 
@@ -67,7 +66,7 @@ Modelo maior, para perguntas difíceis.
 - **Custo:** Plano Free sem cartão: acima do limite responde 429. Não mude para o Developer, que é cobrado.
 
 1. Toque em Create API Key, com o nome elonext-nexus.
-2. Copie a chave, que aparece uma vez só, e grave no GitHub como GROQ_API_KEY.
+2. Copie a chave, que aparece uma vez só, e grave como GROQ_API_KEY.
 
 ### Supabase
 
@@ -160,6 +159,8 @@ Redis repetiria o papel do KV e do D1. Fica de fora para reduzir pontos de falha
 
 ## 5. Publicar e conferir
 
-1. Abra [Publicar homologação](https://github.com/elonext-tech/ELONEXT-NEXUS/actions/workflows/publicar.yml) e toque em **Run workflow**. O botão aparece depois que o arquivo estiver na `main`.
-2. No fim, o endereço da central aparece no resumo da execução.
-3. Entre em `/admin.html`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
+1. Com o token da Cloudflare cadastrado, peça ao Claude para publicar a homologação. O endereço aparece na resposta.
+2. Grave os segredos e chaves no cofre da central.
+3. Entre em `/admin`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
+
+Outro caminho: [Publicar homologação](https://github.com/elonext-tech/ELONEXT-NEXUS/actions/workflows/publicar.yml) no GitHub, com os mesmos nomes em Secrets. Hoje o GitHub não inicia execuções nesta organização, por pagamento pendente ou limite de gasto na conta.
