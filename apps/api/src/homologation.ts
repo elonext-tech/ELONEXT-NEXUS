@@ -7,7 +7,7 @@ import { ask, tokensOf, type Answer } from './ask.ts';
 import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
 import { db, now, type Env } from './env.ts';
-import { firebaseIgnored, firebaseNames, webConfig } from './firebase.ts';
+import { firebaseIgnored, firebaseNames, webConfig, withAppId } from './firebase.ts';
 import { egress } from './http.ts';
 import { feedback } from './feedback.ts';
 import { flags, setFlag, used } from './limits.ts';
@@ -70,12 +70,13 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     return out(await refused(firebaseUid(e, `${b({ alg: 'RS256', kid: 'falsa' })}.${b({ iss: 'https://securetoken.google.com/' + p, aud: p, sub: 'x', iat: t, auth_time: t, exp: t + 600 })}.AAAA`)), { forged_token_refused: true });
   }],
   // Só leitura: nenhuma conta é criada. O primeiro login de verdade depende de uma pessoa e aparece em `web`.
-  ['firebase.web.3', async ({ e }) => {
+  ['firebase.web.4', async ({ e: raw }) => {
+    const e = await withAppId(raw), source = raw.FIREBASE_APP_ID ? 'variável' : e.FIREBASE_APP_ID ? 'publicado pelo Firebase' : null;
     const { firebase: w, recaptcha_site_key: site } = webConfig(e); if (!w?.appId || !site) return { state: 'pending', detail: { missing: ['FIREBASE_PROJECT_ID', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'RECAPTCHA_SITE_KEY'].filter((k) => !firebaseNames(e)[k]), ignored_names: firebaseIgnored(e), seen: JSON.parse(e.DEPLOY_SEEN ?? 'null') } };
     const call = async (url: string, body?: object): Promise<{ status: number; j: any }> => { const r = await egress(`${url}?key=${w.apiKey}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, j: await r.json().catch(() => ({})) }; }, why = (r: { status: number; j: any }): string => `${r.status} ${String(r.j.error?.message ?? '').replaceAll(w.apiKey, '').slice(0, 120)}`.trim();
     const auth = 'https://identitytoolkit.googleapis.com/v1/', p = await call(auth + 'projects'), g = await call(auth + 'accounts:createAuthUri', { providerId: 'google.com', continueUri: `https://${w.authDomain}/__/auth/handler` }), a = await call(`https://firebaseappcheck.googleapis.com/v1/projects/${w.projectId}/apps/${w.appId}:exchangeRecaptchaEnterpriseToken`, { recaptchaEnterpriseToken: 'falsa' });
     const google = !!g.j.authUri, domain = !!p.j.authorizedDomains?.some((d: string) => d.endsWith('.workers.dev')), forged = a.status >= 400 && a.status < 500 && !a.j.token;
-    return out(google && domain && forged && p.j.projectId === w.messagingSenderId, { google_login_enabled: google, ...(google ? {} : { login_error: String(g.j.error?.message ?? why(g)).slice(0, 120) }), workers_domain_authorized: domain, ...(p.status === 200 ? { same_project: p.j.projectId === w.messagingSenderId } : { config_error: why(p) }), forged_app_refused: forged, appcheck_answer: why(a) });
+    return out(google && domain && forged && p.j.projectId === w.messagingSenderId, { app_id_from: source, google_login_enabled: google, ...(google ? {} : { login_error: String(g.j.error?.message ?? why(g)).slice(0, 120) }), workers_domain_authorized: domain, ...(p.status === 200 ? { same_project: p.j.projectId === w.messagingSenderId } : { config_error: why(p) }), forged_app_refused: forged, appcheck_answer: why(a) });
   }],
   ['agentes.locais', async (c) => {
     const m = await say(c, 'a', 'quanto é 17 vezes 23?'), k = await say(c, 'a', 'abre o WhatsApp');

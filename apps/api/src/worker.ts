@@ -2,7 +2,7 @@ import { openapi } from '@nexus/contracts';
 import { clip } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
-import { firebaseNames, stored, webConfig } from './firebase.ts';
+import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
 import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
@@ -70,7 +70,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/health': { GET: async (c) => { let ok = false; try { ok = !!(await db.one(c.e, 'SELECT 1')); } catch { /* informado abaixo */ } return json({ status: ok ? 'ok' : 'degraded', database: ok ? 'ok' : 'indisponível', time: now() }); } },
   '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
   '/v1/capabilities': { GET: async (c) => json(capabilities(c.e, await flags(c.e))) },
-  '/v1/config': { GET: async (c) => json(webConfig(c.e)) },
+  '/v1/config': { GET: async (c) => json(webConfig(await withAppId(c.e))) },
   '/v1/homologation': { GET: async (c) => { if (!(await homologationOpen(c.e, await flags(c.e)))) await admin(c.e, c.r); return json(await homologation(c.e)); } },
   '/v1/openapi.json': { GET: async () => json(PUBLIC_API) },
   '/v1/devices/register': { POST: async (c) => {
