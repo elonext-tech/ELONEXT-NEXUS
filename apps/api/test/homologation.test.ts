@@ -44,3 +44,10 @@ test('cópia vazia não prova recuperação; a prova copia de novo e exige itens
   const lost = await again(); expect(lost.state).toBe('ok'); expect(lost.detail.restored).toBe(lost.detail.items);   // conhecimento perdido: volta da cópia
   saved = undefined; expect(await again()).toMatchObject({ state: 'failed', detail: { items: 0 } });
 });
+test('login da Web: confere a configuração real sem criar conta, e a contagem de logins aparece', async () => {
+  const seen: string[] = [], google = (over: Record<string, any> = {}) => (u: URL, b: any, h: Headers) => { if (!/identitytoolkit|firebaseappcheck/.test(u.hostname)) return net(u, b, h); const k = u.pathname.split('/').pop()!; seen.push(k); return over[k] ?? ({ projects: { json: { projectId: '123', authorizedDomains: ['localhost', 'x.workers.dev'] } }, 'accounts:createAuthUri': { json: { authUri: 'https://accounts.google.com/x' } } } as Record<string, any>)[k] ?? { status: 403, json: { error: { status: 'PERMISSION_DENIED', message: 'App attestation failed.' } } }; };
+  const vars = { ...ALL, FIREBASE_WEB_API_KEY: 'AIza' + 'a'.repeat(35), FIREBASE_APP_ID: '1:123:web:abc', RECAPTCHA_SITE_KEY: '6L' + 'b'.repeat(38) }, step = async () => { await n.sql("DELETE FROM homologation WHERE step='firebase.web'"); await tick(); return (await view()).steps.find((s: any) => s.step === 'firebase.web'); };
+  n = await Nexus.start(vars); saved = undefined; n.net = google(); await run(); expect((await view()).steps.find((s: any) => s.step === 'firebase.web')).toMatchObject({ state: 'ok', detail: { google_login_enabled: true, workers_domain_authorized: true, forged_app_refused: true } });
+  n.net = google({ 'accounts:createAuthUri': { status: 400, json: { error: { message: 'OPERATION_NOT_ALLOWED' } } } }); expect(await step()).toMatchObject({ state: 'failed', detail: { google_login_enabled: false, login_error: 'OPERATION_NOT_ALLOWED' } });
+  await n.sql("INSERT INTO metrics(day,name,value) VALUES(1,'firebase.login',2),(2,'appcheck.web.ok',3)"); expect((await view()).web).toMatchObject({ logins: 2, appcheck: { ok: 3 } }); expect((await n.call('GET', '/v1/homologation')).text).not.toContain('AIza');
+});

@@ -25,3 +25,5 @@
 | 21 | Freio de rajada na memória, e não o limitador da Cloudflare | Não há confirmação de que o limitador seja gratuito | O freio é aproximado; os tetos diários seguram o resto |
 | 22 | App Check mede antes de exigir | Exigir de início derrubaria aparelhos legítimos | A proteção só vale quando for ligada |
 | 23 | Aparelho sem uso por 365 dias perde o acesso, e conta inalcançável é apagada | Guardar dado sem finalidade contraria a LGPD | Quem não vinculou o Google perde a memória depois de um ano parado |
+| 24 | Login com Google numa página só dele, `/entrar` | O código do Google e a política de segurança mais aberta ficam fora da conversa e do painel | Mais uma página; a prova do App Check na Web vale para entrar e vincular, não para cada pergunta |
+| 25 | Publicar mantém as variáveis comuns do painel da Cloudflare (`keep_vars`) | Sem isso, cada publicação apagaria o que foi gravado lá | Tirar uma variável exige apagar no painel |

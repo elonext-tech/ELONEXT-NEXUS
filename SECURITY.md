@@ -23,7 +23,8 @@
 | Registro de alterações adulterado | O banco recusa mudar ou apagar | `security.test.ts` |
 | Rajada e contas em massa | Freio por endereço e aparelho antes do banco; teto de contas novas por dia | `security.test.ts` |
 | Arquivo disfarçado | O conteúdo decide o tipo; só texto, PNG, JPEG e WebP | `security.test.ts` |
-| Login do Firebase roubado | Só vincula com login de até dez minutos | `security.test.ts` |
+| Login do Firebase roubado | Só entra ou vincula com login de até dez minutos; o Google confirma se a conta foi desativada ou a sessão revogada | `security.test.ts`, `firebase.test.ts` |
+| Código do Google na página | Só `/entrar` o carrega. O login vive na memória e termina ao ser conferido; a sessão é o cookie HttpOnly da central | `entrar.mjs` |
 | Diagnóstico exposto | Rotas do painel fora do contrato público. A homologação fecha um dia depois da última prova; `homologation.public` manda mais | `security.test.ts` |
 | Dependência ou ação trocada | Lockfiles e ações presas por commit | `deploy.test.ts` |
 

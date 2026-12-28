@@ -49,8 +49,8 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 
 | Nº | Critério | Situação | Prova | Evidência e pendência |
 |---|---|---|---|---|
-| 1 | Firebase com validação no servidor | Parcial | S | `jwt.ts`, `account`. Falta um login real, e a Web ainda não tem o botão de entrar com o Google |
-| 2 | App Check | Parcial | S | `appcheck.ts`, `security`. Falta `FIREBASE_PROJECT_NUMBER` e os aplicativos enviarem a prova |
+| 1 | Firebase com validação no servidor | Parcial | S | `jwt.ts`, `firebase`, `entrar.mjs`. A Web entra e vincula com Google. Falta um login real |
+| 2 | App Check | Parcial | S | `appcheck.ts`, `firebase`, `entrar.mjs`. A Web envia a prova ao entrar e ao vincular. Falta uma prova real, e o Android enviar a dele |
 | 3 | Play Integrity | Pendente | D | Configuração escrita em [INTEGRATION_POCO.md](INTEGRATION_POCO.md); depende de autorizar a integração |
 | 4 | reCAPTCHA Enterprise na Web | Pendente | D | Só em projeto Spark, sem faturamento. Com faturamento, cobra acima de 10.000 por mês |
 | 5 | Proteção no computador | Atendido | S | O Firebase não oferece prova para computador. Valem credencial por aparelho no cofre do sistema e limites. Nenhuma credencial de administrador no aplicativo |
@@ -191,9 +191,10 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 
 | O quê | Resultado |
 |---|---|
-| Suíte da central e do núcleo | 231 de 231, nenhum pulado |
+| Suíte da central e do núcleo | 243 de 243, nenhum pulado |
 | Testes novos de segurança | 27 em `security`, e outros em `recovery`, `diagnostics` e `core.test.ts`; os de correção falhavam antes |
 | Web em Chromium | 15 de 15, com a confirmação do painel e "Sair de todos" |
+| Entrada com Google em Chromium, SDK oficial, servidores do Google simulados | 9 de 9 |
 | Regras nativas do computador | 8 de 8 |
 | SDK Java e adaptador contra o PR 3 do POCO | Aprovados |
 | Regras do Firebase, no emulador oficial | 21 de 21 acessos negados |
@@ -235,7 +236,7 @@ As ferramentas rodaram fora do repositório, sem virar dependência. O servidor 
 ## Pendências que dependem do proprietário
 
 1. Aceitar o PR destas proteções.
-2. Firebase: a central publicada informa que `FIREBASE_PROJECT_ID` **não está** no cofre dela. Confira em Workers, elonext-nexus, Configurações, Variáveis e segredos; uma variável de montagem não chega ao programa. Grave ali também `FIREBASE_PROJECT_NUMBER` e `FIREBASE_WEB_API_KEY`, que são valores públicos. Depois registre os aplicativos, publique as regras de `infra/firebase/` e faça um login de teste.
+2. Firebase: até 28/12/2026 às 16:10 UTC a central não via as variáveis. O proprietário informou que já as gravou. O passo `firebase.web` confere sozinho depois da publicação; falta uma pessoa entrar com Google em `/entrar`.
 3. Conferir colaboradores do GitHub e o alcance do token da Cloudflare.
 4. Decidir sobre Cloudflare Access e cifra de ponta a ponta.
 5. Concordar ou não com o prazo de 365 dias. Depois dele, uma conta sem login do Google e sem aparelho ativo é apagada.

@@ -1,0 +1,69 @@
+import { createSign, generateKeyPairSync } from 'node:crypto';
+import { afterEach, describe, expect, test } from 'vitest';
+import { firebaseNames } from '../src/firebase.ts';
+import { chosen, configure, own } from '../../../scripts/deploy.ts';
+import { Nexus, ORIGIN, SECRETS } from './harness.ts';
+
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 }), now = Math.floor(Date.now() / 1000), b64 = (x: unknown) => Buffer.from(JSON.stringify(x)).toString('base64url');
+const jwt = (claims: object) => { const h = `${b64({ alg: 'RS256', typ: 'JWT', kid: 'k1' })}.${b64(claims)}`; return `${h}.${createSign('RSA-SHA256').update(h).sign(privateKey).toString('base64url')}`; };
+const jwks = { json: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] } };
+const API = 'AIza' + 'a'.repeat(35), APP = '1:123:web:abc123', SITE = '6L' + 'b'.repeat(38), PUBLIC = { FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: API, FIREBASE_APP_ID: APP, RECAPTCHA_SITE_KEY: SITE };
+const login = (sub: string, o: object = {}) => jwt({ iss: 'https://securetoken.google.com/p1', aud: 'p1', sub, iat: now - 5, exp: now + 3000, auth_time: now - 5, ...o });
+const proof = (sub = APP) => jwt({ iss: 'https://firebaseappcheck.googleapis.com/123', aud: ['projects/123', 'projects/p1'], sub, iat: now - 5, exp: now + 3000 });
+let n: Nexus; afterEach(() => n?.stop());
+let referers: Array<string | null> = [];
+const start = async (vars: Record<string, string> = PUBLIC) => { referers = []; n = await Nexus.start(vars); n.net = (u, b, h) => { if (u.pathname.endsWith('accounts:lookup')) { referers.push(h.get('referer')); return { json: { users: [{ localId: JSON.parse(Buffer.from(b.idToken.split('.')[1], 'base64url').toString()).sub, validSince: '1' }] } }; } return jwks; }; };
+const enter = (body: object, check?: string) => n.call('POST', '/v1/devices/register', { platform: 'web', cookie: true, ...body }, { headers: { origin: ORIGIN, ...(check ? { 'x-firebase-appcheck': check } : {}) } });
+
+describe('nomes das variáveis', () => {
+  test('aceita os nomes usuais e completa o que dá para deduzir', () => {
+    const want = { FIREBASE_PROJECT_ID: 'p1', FIREBASE_PROJECT_NUMBER: '123', FIREBASE_WEB_API_KEY: API, FIREBASE_APP_ID: APP, FIREBASE_AUTH_DOMAIN: 'p1.firebaseapp.com', RECAPTCHA_SITE_KEY: SITE };
+    expect(firebaseNames(PUBLIC)).toEqual(want); expect(firebaseNames({ VITE_FIREBASE_API_KEY: ` ${API} `, VITE_FIREBASE_AUTH_DOMAIN: 'p1.firebaseapp.com', VITE_FIREBASE_APP_ID: APP, VITE_RECAPTCHA_ENTERPRISE_SITE_KEY: SITE })).toEqual(want);
+    expect(firebaseNames({ FIREBASE_MESSAGING_SENDER_ID: '123', FIREBASE_APPCHECK_SITE_KEY: SITE })).toEqual({ FIREBASE_PROJECT_NUMBER: '123', RECAPTCHA_SITE_KEY: SITE });
+  });
+  test('segredo e chave de outro serviço nunca viram valor público', () => {
+    expect(firebaseNames({ RECAPTCHA_SECRET_KEY: SITE, GEMINI_API_KEY: API, FIREBASE_PRIVATE_KEY: 'x', FIREBASE_SERVICE_ACCOUNT: '{}', FIREBASE_WEB_API_KEY: 'senha-colada-errado', RECAPTCHA_SITE_KEY: 'curta' })).toEqual({});
+  });
+  test('publicar não apaga o que foi gravado no painel, nem repete o que já está lá', () => {
+    expect(configure('{"d1_databases":[{}],"kv_namespaces":[{}],"keep_vars":true}', { d1: 'a', kv: 'b' }).keep_vars).toBe(true);
+    expect(chosen({ VITE_FIREBASE_API_KEY: API })).toMatchObject({ FIREBASE_WEB_API_KEY: API });
+    expect(own({ FIREBASE_PROJECT_ID: 'p1', GROQ_API_KEY: 'g' }, [{ name: 'FIREBASE_PROJECT_ID', type: 'plain_text' }, { name: 'GROQ_API_KEY', type: 'secret_text' }])).toEqual({ GROQ_API_KEY: 'g' });
+  });
+});
+test('a página recebe só valores públicos, e só quando o login está completo', async () => {
+  await start({ ...PUBLIC, GEMINI_API_KEY: 'AIza' + 'z'.repeat(35) }); const r = await n.call('GET', '/v1/config'); expect(r.json).toEqual({ firebase: { apiKey: API, authDomain: 'p1.firebaseapp.com', projectId: 'p1', appId: APP, messagingSenderId: '123' }, recaptcha_site_key: SITE });
+  for (const s of [...Object.values(SECRETS), 'zzzz']) expect(r.text).not.toContain(s); await n.stop();
+  await start({ FIREBASE_PROJECT_ID: 'p1' }); expect((await n.call('GET', '/v1/config')).json).toEqual({ firebase: null, recaptcha_site_key: null });
+});
+describe('entrar com Google', () => {
+  test('convite cria a conta; outro aparelho volta a ela só com o login', async () => {
+    await start(); expect((await enter({ id_token: login('u1') })).status).toBe(403);   // sem convite não cria
+    const a = await enter({ id_token: login('u1'), invite: SECRETS.INVITE_CODE }); expect(a.status).toBe(200); expect(a.json.token).toBeUndefined(); expect(a.headers.get('set-cookie')).toContain('HttpOnly');
+    const b = await enter({ id_token: login('u1') }); expect(b.json.account_id).toBe(a.json.account_id); expect(b.json.device_id).not.toBe(a.json.device_id);
+    expect((await n.sql('SELECT COUNT(*) n FROM accounts'))[0].n).toBe(1); expect((await n.call('GET', '/v1/account', undefined, { headers: { cookie: b.headers.get('set-cookie')!.split(';')[0]! } })).json.google).toBe(true);
+    expect(referers.every((x) => x === ORIGIN + '/')).toBe(true); expect((await n.sql("SELECT value FROM metrics WHERE name='firebase.login'"))[0].value).toBe(2);
+  });
+  test('login falso, de outro projeto ou antigo não entra nem com convite', async () => {
+    await start(); for (const t of [login('u', { aud: 'p2' }), login('u', { auth_time: now - 900 }), login('u').slice(0, -8) + 'AAAAAAAA']) expect((await enter({ id_token: t, invite: SECRETS.INVITE_CODE })).status).toBe(401);
+    expect((await n.sql('SELECT COUNT(*) n FROM accounts'))[0].n).toBe(0);
+  });
+  test('cadastro fechado barra conta nova, não quem já tem conta', async () => {
+    await start(); await enter({ id_token: login('u1'), invite: SECRETS.INVITE_CODE }); await n.sql("INSERT INTO flags(key,value) VALUES('registration','closed')");
+    expect((await enter({ id_token: login('u1') })).status).toBe(200); expect((await enter({ id_token: login('u2'), invite: SECRETS.INVITE_CODE })).status).toBe(403);
+  });
+  test('chave da web recusada pelo Google é defeito de configuração, não login inválido', async () => {
+    await start(); const old = n.net; n.net = (u, b, h) => (u.pathname.endsWith('accounts:lookup') ? { status: 403, json: {} } : old(u, b, h)); expect((await enter({ id_token: login('u1'), invite: SECRETS.INVITE_CODE })).status).toBe(503);
+  });
+});
+describe('App Check na Web', () => {
+  test('desligado só mede: entrar, vincular e conversar continuam', async () => {
+    await start(); const r = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: r.headers.get('set-cookie')!.split(';')[0]! }; expect(r.status).toBe(200); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof())).status).toBe(200);
+    expect((await n.call('POST', '/v1/account/firebase', { id_token: login('u3') }, { headers: { ...headers, 'x-firebase-appcheck': proof() } })).status).toBe(200); expect((await n.call('POST', '/v1/ask', { question: 'oi' }, { headers })).status).toBe(200);
+    expect(await n.sql("SELECT name,value FROM metrics WHERE name LIKE 'appcheck%' ORDER BY name")).toEqual([{ name: 'appcheck.web.missing', value: 1 }, { name: 'appcheck.web.ok', value: 2 }]);
+  });
+  test('ligado: exige a prova do aplicativo da Web para entrar; quem já entrou continua', async () => {
+    await start(); const r = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: r.headers.get('set-cookie')!.split(';')[0]! }; await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.web','on')");
+    expect((await enter({ invite: SECRETS.INVITE_CODE })).status).toBe(403); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof('1:123:android:zzz'))).status).toBe(403); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof())).status).toBe(200);
+    expect((await n.call('POST', '/v1/ask', { question: 'oi' }, { headers })).status).toBe(200); expect((await n.call('POST', '/v1/account/firebase', { id_token: login('u3') }, { headers })).status).toBe(403);
+  });
+});

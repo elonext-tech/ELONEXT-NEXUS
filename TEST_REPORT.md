@@ -4,13 +4,14 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 231 de 231, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 243 de 243, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 ## 2. Reais neste computador (Linux x86)
 
 | O quê | Resultado |
 |---|---|
 | Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 15 de 15 etapas: entrada, conversa, fontes, dois aparelhos, sem rede, painel, confirmação, exclusão |
+| Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 9 de 9 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
 | SDK Java | 15 de 15 |
@@ -79,9 +80,9 @@ A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token.
 | O quê | Falta |
 |---|---|
 | Verificação no GitHub (`ci.yml`) | A máquina não iniciou: pagamento pendente ou limite de gasto na conta da organização |
-| OpenRouter, login falso no Firebase e recuperação com itens, contra os serviços reais | Aceite do PR; rodam sozinhos em cerca de 10 minutos |
+| OpenRouter, Firebase (login falso, provedor Google, domínio e App Check) e recuperação com itens, contra os serviços reais | Aceite do PR; rodam sozinhos em cerca de 10 minutos |
 | Imagem pelo Gemini | Confirmação humana do Free tier |
-| Login real no Firebase | `FIREBASE_PROJECT_ID` no cofre da central e uma pessoa entrar com a conta de teste |
+| Login real com Google e prova real do App Check | Aceite do PR e uma pessoa entrar em `/entrar`; a contagem aparece em `/v1/homologation`, campo `web` |
 | Turso | Adiado pelo proprietário |
 | Pesquisa nas fontes reais | A rede desta sessão bloqueia a Wikimedia |
 | Android em emulador e aparelho | Integração no projeto POCO |

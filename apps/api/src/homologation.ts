@@ -7,6 +7,8 @@ import { ask, type Answer } from './ask.ts';
 import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
 import { db, now, type Env } from './env.ts';
+import { firebaseNames, webConfig } from './firebase.ts';
+import { egress } from './http.ts';
 import { flags, setFlag, used } from './limits.ts';
 import { backup, readBackup, restore } from './maintenance.ts';
 import { generate, usable } from './providers.ts';
@@ -49,6 +51,14 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     if (!e.FIREBASE_PROJECT_ID) return { state: 'pending', detail: { missing: ['FIREBASE_PROJECT_ID'] } };
     const b = (x: unknown) => btoa(JSON.stringify(x)).replace(/=+$/, ''), t = now(), p = e.FIREBASE_PROJECT_ID;
     return out(await refused(firebaseUid(e, `${b({ alg: 'RS256', kid: 'falsa' })}.${b({ iss: 'https://securetoken.google.com/' + p, aud: p, sub: 'x', iat: t, auth_time: t, exp: t + 600 })}.AAAA`)), { forged_token_refused: true });
+  }],
+  // Só leitura: nenhuma conta é criada. O primeiro login de verdade depende de uma pessoa e aparece em `web`.
+  ['firebase.web', async ({ e }) => {
+    const { firebase: w, recaptcha_site_key: site } = webConfig(e); if (!w || !site) return { state: 'pending', detail: { missing: ['FIREBASE_PROJECT_ID', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'RECAPTCHA_SITE_KEY'].filter((k) => !firebaseNames(e)[k]) } };
+    const call = async (url: string, body?: object): Promise<{ status: number; j: any }> => { const r = await egress(`${url}?key=${w.apiKey}`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, j: await r.json().catch(() => ({})) }; }, why = (r: { status: number; j: any }): string => `${r.status} ${String(r.j.error?.message ?? '').replaceAll(w.apiKey, '').slice(0, 120)}`.trim();
+    const auth = 'https://identitytoolkit.googleapis.com/v1/', p = await call(auth + 'projects'), g = await call(auth + 'accounts:createAuthUri', { providerId: 'google.com', continueUri: `https://${w.authDomain}/__/auth/handler` }), a = await call(`https://firebaseappcheck.googleapis.com/v1/projects/${w.projectId}/apps/${w.appId}:exchangeRecaptchaEnterpriseToken`, { recaptchaEnterpriseToken: 'falsa' });
+    const google = !!g.j.authUri, domain = !!p.j.authorizedDomains?.some((d: string) => d.endsWith('.workers.dev')), forged = a.status >= 400 && a.status < 500 && !a.j.token;
+    return out(google && domain && forged && p.j.projectId === w.messagingSenderId, { google_login_enabled: google, ...(google ? {} : { login_error: String(g.j.error?.message ?? why(g)).slice(0, 120) }), workers_domain_authorized: domain, ...(p.status === 200 ? { same_project: p.j.projectId === w.messagingSenderId } : { config_error: why(p) }), forged_app_refused: forged, appcheck_answer: why(a) });
   }],
   ['agentes.locais', async (c) => {
     const m = await say(c, 'a', 'quanto é 17 vezes 23?'), k = await say(c, 'a', 'abre o WhatsApp');
@@ -115,5 +125,6 @@ export async function homologationOpen(e: Env, f: Record<string, string>): Promi
 }
 export async function homologation(e: Env) {
   const rows = await db.all<{ step: string; at: number; state: string; ms: number; detail: string }>(e, 'SELECT step,at,state,ms,detail FROM homologation WHERE run=? AND at>? ORDER BY rowid', RUN, now() - 7 * 86_400);
-  return { run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
+  const seen = Object.fromEntries((await db.all<{ name: string; n: number }>(e, "SELECT name,SUM(value) n FROM metrics WHERE name='firebase.login' OR name LIKE 'appcheck.web.%' GROUP BY name")).map((r) => [r.name, r.n])), check = (k: string) => seen['appcheck.web.' + k] ?? 0;
+  return { web: { logins: seen['firebase.login'] ?? 0, appcheck: { ok: check('ok'), missing: check('missing'), invalid: check('invalid') } }, run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
 }

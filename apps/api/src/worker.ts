@@ -2,6 +2,7 @@ import { openapi } from '@nexus/contracts';
 import { clip } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
+import { firebaseNames, webConfig } from './firebase.ts';
 import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
@@ -22,7 +23,7 @@ const VERSION = '0.1.0', KB = 1024, SESSION = 180 * 86_400;
 
 async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Promise<void> {
   if (f['ask.enabled'] === 'off') throw new ApiError('unavailable', 'Perguntas desligadas pelo administrador.');
-  await appCheck(c.e, f, c.r, who.platform);
+  if (who.platform !== 'web') await appCheck(c.e, f, c.r, who.platform);
   if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
   if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
 }
@@ -68,10 +69,11 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/health': { GET: async (c) => { let ok = false; try { ok = !!(await db.one(c.e, 'SELECT 1')); } catch { /* informado abaixo */ } return json({ status: ok ? 'ok' : 'degraded', database: ok ? 'ok' : 'indisponível', time: now() }); } },
   '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
   '/v1/capabilities': { GET: async (c) => json(capabilities(c.e, await flags(c.e))) },
+  '/v1/config': { GET: async (c) => json(webConfig(c.e)) },
   '/v1/homologation': { GET: async (c) => { if (!(await homologationOpen(c.e, await flags(c.e)))) await admin(c.e, c.r); return json(await homologation(c.e)); } },
   '/v1/openapi.json': { GET: async () => json(PUBLIC_API) },
   '/v1/devices/register': { POST: async (c) => {
-    const { body } = await readBody<Register>(c.r, 'RegisterRequest', 4 * KB); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
+    const { body } = await readBody<Register>(c.r, 'RegisterRequest', 8 * KB); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
     if (c.r.headers.get('origin') !== c.url.origin) throw new ApiError('forbidden', 'Origem não permitida.');
     return json({ device_id: d.device_id, account_id: d.account_id }, { 'set-cookie': setCookie(COOKIE, d.token, SESSION) });
   } },
@@ -90,12 +92,12 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/models': { GET: device(async (c) => { const f = await flags(c.e); return json({ items: providersView(c.e, f).filter((p) => p.available) }); }) },
   '/v1/knowledge/status': { GET: device(async (c) => json(await knowledgeStatus(c.e))) },
   '/v1/account': {
-    GET: device(async (c, who) => { const t = c.r.headers.get('authorization') ? '' : cookie(c.r, COOKIE); return json({ id: who.accountId, device_id: who.deviceId, settings: who.settings }, t ? { 'set-cookie': setCookie(COOKIE, t, SESSION) } : {}); }),
+    GET: device(async (c, who) => { const t = c.r.headers.get('authorization') ? '' : cookie(c.r, COOKIE); return json({ id: who.accountId, device_id: who.deviceId, google: !!who.google, settings: who.settings }, t ? { 'set-cookie': setCookie(COOKIE, t, SESSION) } : {}); }),
     PATCH: device(async (c, who) => { const { body } = await readBody<Settings>(c.r, 'Settings', 4 * KB), settings = { ...who.settings, ...body }; await db.run(c.e, 'UPDATE accounts SET settings=? WHERE id=?', JSON.stringify(settings), who.accountId); return json({ id: who.accountId, settings }); }),
     DELETE: device(async (c, who) => { await deleteAccount(c.e, who); return json({ ok: true }, { 'set-cookie': setCookie(COOKIE, '', 0) }); }),
   },
   '/v1/account/export': { GET: device(async (c, who) => json(await exportAccount(c.e, who), { 'content-disposition': 'attachment; filename="elonext-dados.json"' })) },
-  '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); return json({ account_id: await linkFirebase(c.e, who, await firebaseUid(c.e, body.id_token)) }); }) },
+  '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); if (who.platform === 'web') await appCheck(c.e, await flags(c.e), c.r, 'web'); const account_id = await linkFirebase(c.e, who, await firebaseUid(c.e, body.id_token, c.url.origin)); await count(c.e, ['firebase.login']); return json({ account_id }); }) },
 
   '/admin/v1/login': { POST: async (c) => { const { body } = await readBody<{ token: string; totp: string }>(c.r, 'AdminLogin', 2 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminLogin(c.e, c.r, body), 3600) }); } },
   '/admin/v1/logout': { POST: async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions WHERE token_hash=?', await admin(c.e, c.r)); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); } },
@@ -120,8 +122,9 @@ function route(path: string): { methods: Record<string, Handler>; id: string } |
 const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify({ path: c.url.pathname.replace(/\/[\w-]{16,}$/, '/:id'), error: x instanceof Error ? `${x.name}: ${clip(x.message, 160)}` : 'erro' }));
 
 /** D1 é o banco. DATABASE=turso troca para a reserva, por decisão de quem opera (docs/RECOVERY.md); nunca sozinho, para não dividir os dados. */
-const reserve = new WeakMap<Env, Env>();
-const withDatabase = (e: Env): Env => { if (e.DATABASE !== 'turso' || !e.TURSO_URL || !e.TURSO_TOKEN) return e; let r = reserve.get(e); if (!r) reserve.set(e, (r = { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) })); return r; };
+const reserve = new WeakMap<Env, Env>(), named = new WeakMap<Env, Env>();
+const withNames = (e: Env): Env => { let r = named.get(e); if (!r) named.set(e, (r = { ...e, ...firebaseNames(e) })); return r; };
+const withDatabase = (raw: Env): Env => { const e = withNames(raw); if (e.DATABASE !== 'turso' || !e.TURSO_URL || !e.TURSO_TOKEN) return e; let r = reserve.get(e); if (!r) reserve.set(e, (r = { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) })); return r; };
 
 export default {
   async fetch(r: Request, env: Env, ctx: Ctx): Promise<Response> {

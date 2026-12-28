@@ -90,6 +90,34 @@
     }
    }
   },
+  "/v1/config": {
+   "get": {
+    "summary": "Valores públicos que a página de entrada usa: login do Google e App Check",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/homologation": {
    "get": {
     "summary": "Resultado da prova real feita pela própria central; exige o painel, salvo se ele abrir",
@@ -1808,6 +1836,11 @@
      "link_code": {
       "type": "string",
       "maxLength": 20
+     },
+     "id_token": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Login do Firebase de até dez minutos. Entra na conta já vinculada; com convite, cria e vincula."
      },
      "cookie": {
       "type": "boolean",

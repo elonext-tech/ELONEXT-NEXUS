@@ -13,6 +13,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Cópia no Supabase, reserva no Turso e recuperação, ensaiadas com simulação.
 - Central publicada em homologação privada, testada por fora: 30 verificações.
 - Homologação real com credenciais: 24 passos executados, 19 provados. Detalhes em TEST_REPORT.md, seção 4.
+- Login com Google e App Check na Web, na página `/entrar`; testados com os servidores do Google simulados.
 - Proteções do Security Shield e relatório dos 80 critérios, na branch deste PR.
 - Contrato do design system.
 - Imagens do Wikimedia Commons, com autor e licença de cada arquivo.
@@ -26,9 +27,8 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 | Item | Depende de |
 |---|---|
 | OpenRouter | Descobrir a causa do 404 pelo diagnóstico novo |
-| Firebase | `FIREBASE_PROJECT_ID` no cofre da central (Workers, Configurações, Variáveis e segredos) |
 | Imagem pelo Gemini | O proprietário confirmar no AI Studio que o projeto está no Free tier e ligar no painel |
-| Login real pelo Firebase | Uma conta de teste entrar com o Google; a central já recusa login falso |
+| Login real pelo Firebase | Aceite do PR e uma pessoa entrar com Google em `/entrar`. Só depois ligar `appcheck.web` no painel |
 | Verificação automática e instaladores pelo GitHub | O GitHub não inicia execuções: pagamento pendente ou limite de gasto na conta da organização |
 | Robô, Logotipo A, ícones C e animações | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android usando a central | Autorização para o agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md) |

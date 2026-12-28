@@ -3,10 +3,10 @@ import { randomId, sameSecret, sha256, totpStep } from './crypto.ts';
 import { ApiError, egress } from './http.ts';
 import { appCheck } from './appcheck.ts';
 import { verifyJwt } from './jwt.ts';
-import { audit, burst, flags, incident, limitOf, take } from './limits.ts';
+import { audit, burst, count, flags, incident, limitOf, take } from './limits.ts';
 
 export interface Settings { sync_conversations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
-export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings }
+export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean }
 export const COOKIE = '__Host-nexus', ADMIN_COOKIE = '__Host-nexus-admin';
 export const DESKTOP_ORIGINS = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']);
 export const cookie = (r: Request, name: string): string => (r.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
@@ -22,29 +22,30 @@ export async function principal(e: Env, r: Request): Promise<Principal> {
   if (!h) { token = cookie(r, COOKIE); if (token) sameOrigin(r); }
   if (!/^nxd_[\w-]{40,60}$/.test(token)) throw new ApiError('unauthorized');
   const hash = await sha256(token); if (!burst('d' + hash, 120)) throw new ApiError('rate_limited', '', 60);
-  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
+  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; google: number }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid IS NOT NULL google FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
   if (!d || d.last_seen_day < today() - IDLE_DAYS) throw new ApiError('unauthorized');
   if (d.last_seen_day !== today()) await db.run(e, 'UPDATE devices SET last_seen_day=? WHERE id=?', today(), d.id);
-  return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings) };
+  return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings), google: !!d.google };
 }
 
-export interface Register { platform: string; app_version?: string; name?: string; invite?: string; link_code?: string; cookie?: boolean }
+export interface Register { platform: string; app_version?: string; name?: string; invite?: string; link_code?: string; id_token?: string; cookie?: boolean }
 export async function register(e: Env, r: Request, b: Register): Promise<{ device_id: string; account_id: string; token: string }> {
   if (!(await take(e, 'register:' + await address(r), 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
   await appCheck(e, await flags(e), r, b.platform);   // depois do limite por endereço, porque grava medida
-  let account = '';
+  let account = '', uid: string | null = null;
+  if (b.id_token && !b.link_code) { uid = await firebaseUid(e, b.id_token, new URL(r.url).origin); account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
   if (b.link_code) {
     const c = await db.one<{ account_id: string }>(e, 'DELETE FROM link_codes WHERE code_hash=? AND expires_at>? RETURNING account_id', await sha256(b.link_code.toUpperCase().replace(/[^A-Z0-9]/g, '')), now());
     if (!c) throw new ApiError('forbidden', 'Código inválido ou vencido.'); account = c.account_id;
-  } else {
+  } else if (!account) {
     if ((await flags(e)).registration !== 'invite' || !e.INVITE_CODE) throw new ApiError('forbidden', 'Cadastro fechado.');
-    if (!b.invite || !(await sameSecret(b.invite, e.INVITE_CODE))) throw new ApiError('forbidden', 'Convite inválido.');
+    if (!b.invite || !(await sameSecret(b.invite, e.INVITE_CODE))) throw new ApiError('forbidden', uid && !b.invite ? 'Este login ainda não tem conta. Preencha o convite e entre com Google de novo.' : 'Convite inválido.');
     if (!(await take(e, 'accounts', limitOf(await flags(e), 'accounts_per_day')))) throw new ApiError('quota_exhausted', 'O limite de contas novas de hoje acabou.', 86_400 - (now() % 86_400));
   }
   const token = randomId('nxd_', 32), device = randomId('dv_'), t = now(), st = [];
-  if (!account) { account = randomId('ac_'); st.push(db.st(e, 'INSERT INTO accounts(id,created_at) VALUES(?,?)', account, t)); }
+  if (!account) { account = randomId('ac_'); st.push(db.st(e, 'INSERT INTO accounts(id,created_at,firebase_uid) VALUES(?,?,?)', account, t, uid)); }
   st.push(db.st(e, 'INSERT INTO devices(id,account_id,token_hash,platform,app_version,name,created_at,last_seen_day) VALUES(?,?,?,?,?,?,?,?)', device, account, await sha256(token), b.platform, b.app_version ?? null, b.name ?? null, t, today()));
-  await e.DB.batch(st); return { device_id: device, account_id: account, token };
+  await e.DB.batch(st); if (uid) await count(e, ['firebase.login']); return { device_id: device, account_id: account, token };
 }
 export async function linkCode(e: Env, who: Principal): Promise<{ code: string; expires_at: number }> {
   if (!(await take(e, 'link:' + who.accountId, 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
@@ -58,13 +59,14 @@ const RECENT = 600;
  * Confere assinatura, emissor, projeto e validade do login do Firebase. Vincular conta é ação sensível, então o login precisa ter até dez minutos: um
  * token roubado e antigo não serve. Com FIREBASE_WEB_API_KEY (chave pública do projeto), pergunta também ao Firebase se a conta foi desativada ou a sessão revogada.
  */
-export async function firebaseUid(e: Env, token: string): Promise<string> {
+export async function firebaseUid(e: Env, token: string, origin = ''): Promise<string> {
   const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'Login do Firebase não configurado.');
   const c = await verifyJwt(token, 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', (c) => c.iss === 'https://securetoken.google.com/' + p && c.aud === p && c.exp > t && c.iat <= t + 60 && c.auth_time <= t + 60 && c.auth_time > t - RECENT && typeof c.sub === 'string' && !!c.sub);
   if (!c) throw no();
   if (e.FIREBASE_WEB_API_KEY) {
-    const r = await egress('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(e.FIREBASE_WEB_API_KEY), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ idToken: token }) }), u = ((await r.json().catch(() => ({}))) as any).users?.[0];
-    if (r.status >= 500) throw new ApiError('unavailable', 'O serviço de login não respondeu.');
+    const r = await egress('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(e.FIREBASE_WEB_API_KEY), { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { referer: origin + '/' } : {}) }, body: JSON.stringify({ idToken: token }) }), u = ((await r.json().catch(() => ({}))) as any).users?.[0];
+    // 403: a chave da web tem restrição que barra a consulta. O login pode ser bom, mas sem conferir ele não entra.
+    if (r.status >= 500 || r.status === 403) throw new ApiError('unavailable', 'O serviço de login não respondeu.');
     if (!r.ok || u?.localId !== c.sub || u.disabled || Number(u.validSince ?? 0) > c.auth_time) throw no();
   }
   return c.sub;
