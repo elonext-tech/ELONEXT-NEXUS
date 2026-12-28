@@ -1,0 +1,1 @@
+{"name":"@nexus/api","version":"0.1.0","private":true,"type":"module","scripts":{"build":"esbuild src/worker.ts --bundle --format=esm --target=es2022 --minify --outfile=dist/worker.js","dev":"wrangler dev","deploy":"wrangler deploy"}}

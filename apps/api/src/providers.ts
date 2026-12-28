@@ -1,0 +1,88 @@
+import { db, now, type Env } from './env.ts';
+import { count, limitOf, take } from './limits.ts';
+import { egress } from './http.ts';
+import { PROVIDERS, freeModel, type Model, type Provider } from './registry.ts';
+
+export interface Message { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
+export interface Job { messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void }
+export interface Generated { text: string; provider: string; model: string; reusable: boolean }
+export type NoModel = 'no_provider' | 'quota_exhausted' | 'provider_failed';
+class ProviderError extends Error { readonly status: number; readonly retryAfter: number; constructor(status: number, retryAfter = 0) { super('provedor ' + status); this.status = status; this.retryAfter = retryAfter; } }
+
+const OPEN_AFTER = 3, REST = 300;
+export const usable = (e: Env, f: Record<string, string>, p: Provider): boolean =>
+  p.billing === 'free' && f['models.enabled'] !== 'off' && (f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) === 'on' && (p.id === 'cloudflare' ? !!e.AI : !!(p.secret && e[p.secret]));
+export function modelOf(f: Record<string, string>, p: Provider): Model | null {
+  const chosen = f[`provider.${p.id}.model`], base = p.models[0];
+  if (!base) return null; if (!chosen) return base;
+  return freeModel(p, chosen) ? { ...(p.models.find((m) => m.id === chosen) ?? { ...base, id: chosen, reusable: false }) } : null;
+}
+
+/** Provider Router + Recovery Agent: um provedor por vez, no máximo três tentativas, sempre dentro da cota gratuita. */
+export async function generate(e: Env, f: Record<string, string>, job: Job): Promise<Generated | NoModel> {
+  const open = new Map((await db.all<{ provider: string; open_until: number; failures: number }>(e, 'SELECT provider,open_until,failures FROM breakers')).map((b) => [b.provider, b]));
+  const candidates = PROVIDERS.flatMap((p) => { const m = usable(e, f, p) ? modelOf(f, p) : null; return m && m.caps.includes(job.needs) ? [{ p, m }] : []; })
+    .filter(({ p }) => !p.trains || job.allowTraining && !job.privateData)
+    // Pergunta fácil fica no modelo barato da própria borda; difícil começa pelo melhor.
+    .sort((a, b) => (job.hard ? b.m.quality - a.m.quality : Number(b.p.id === 'cloudflare') - Number(a.p.id === 'cloudflare') || b.m.quality - a.m.quality));
+  if (!candidates.length) return 'no_provider';
+  let why: NoModel = 'quota_exhausted', attempts = 0;
+  for (const { p, m } of candidates) {
+    if ((open.get(p.id)?.open_until ?? 0) > now()) { why = 'provider_failed'; continue; }
+    for (let again = 0; again < 2 && attempts < 3; again++) {
+      if (!(await take(e, `provider:${p.id}`, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests)))) break;
+      if (m.neurons && !(await take(e, 'neurons', limitOf(f, 'neurons_per_day'), Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6)))) break;
+      attempts++;
+      const t0 = Date.now(); let sent = false;
+      const delta = job.onDelta && ((t: string) => { sent = true; job.onDelta!(t); });
+      try {
+        const text = (p.id === 'cloudflare' ? await workersAi(e, m, job, delta) : await openAiStyle(e, p, m, job, delta)).trim();
+        if (!text) throw new ProviderError(502);
+        if (open.has(p.id)) await db.run(e, 'DELETE FROM breakers WHERE provider=?', p.id);
+        await count(e, [`provider.${p.id}.ok`, `model.${m.id}`, `provider.${p.id}.ms.${Math.min(60_000, Math.ceil((Date.now() - t0) / 500) * 500)}`]);
+        return { text, provider: p.id, model: m.id, reusable: m.reusable };
+      } catch (x) {
+        if (job.signal?.aborted) throw x;
+        if (sent) job.onReset?.();
+        const status = x instanceof ProviderError ? x.status : 0, retry = x instanceof ProviderError ? x.retryAfter : 0; why = 'provider_failed';
+        const failures = (open.get(p.id)?.failures ?? 0) + 1, trip = status === 429 || status === 401 || status === 403 || failures >= OPEN_AFTER;
+        const until = trip ? now() + (retry || (status === 401 || status === 403 ? 3600 : REST)) : 0;
+        open.set(p.id, { provider: p.id, failures, open_until: until });
+        await db.run(e, 'INSERT INTO breakers(provider,failures,open_until,last_error) VALUES(?1,?2,?3,?4) ON CONFLICT(provider) DO UPDATE SET failures=?2,open_until=?3,last_error=?4', p.id, failures, until, status ? `HTTP ${status}` : 'sem resposta');
+        await count(e, [`provider.${p.id}.fail`]);
+        if (trip || status >= 400 && status < 500) break;
+        await new Promise((ok) => setTimeout(ok, 150 + Math.random() * 350));
+      }
+    }
+  }
+  return why;
+}
+const size = (m: Message[]): number => Math.ceil(m.reduce((a, x) => a + (typeof x.content === 'string' ? x.content.length : 4000), 0) / 3);
+
+async function workersAi(e: Env, m: Model, job: Job, delta?: (t: string) => void): Promise<string> {
+  const run = e.AI!.run(m.id, { messages: job.messages, max_tokens: job.maxTokens, stream: !!delta });
+  const r = await Promise.race([run, new Promise<never>((_, no) => setTimeout(() => no(new ProviderError(504)), 25_000))]);
+  return delta && r instanceof ReadableStream ? readSse(r, delta) : String(r.response ?? r.choices?.[0]?.message?.content ?? '');
+}
+async function openAiStyle(e: Env, p: Provider, m: Model, job: Job, delta?: (t: string) => void): Promise<string> {
+  const r = await egress(p.endpoint!, {
+    method: 'POST', timeoutMs: 25_000, ...(job.signal ? { signal: job.signal } : {}), headers: { authorization: 'Bearer ' + String(e[p.secret!]), 'content-type': 'application/json' },
+    body: JSON.stringify({ model: m.id, messages: job.messages, max_tokens: job.maxTokens, temperature: 0.2, stream: !!delta, ...(p.id === 'openrouter' ? { provider: { max_price: { prompt: 0, completion: 0 } } } : {}) }),
+  });
+  if (!r.ok) { await r.body?.cancel(); throw new ProviderError(r.status, Math.min(86_400, Number(r.headers.get('retry-after')) || 0)); }
+  if (delta && r.body && /event-stream/.test(r.headers.get('content-type') ?? '')) return readSse(r.body, delta);
+  const j = await r.json() as { choices?: Array<{ message?: { content?: string } }> }; return j.choices?.[0]?.message?.content ?? '';
+}
+export async function readSse(body: ReadableStream<Uint8Array>, delta: (t: string) => void): Promise<string> {
+  const reader = body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader(); let rest = '', out = '';
+  for (;;) {
+    const { done, value } = await reader.read(); rest += value ?? '';
+    const lines = rest.split('\n'); rest = done ? '' : lines.pop()!;
+    for (const l of lines) {
+      if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue;
+      let j: any; try { j = JSON.parse(d); } catch { continue; }
+      const t = j.choices?.[0]?.delta?.content ?? j.response; if (typeof t === 'string' && t) { out += t; delta(t); if (out.length > 20_000) { await reader.cancel(); return out; } }
+    }
+    if (done) return out;
+  }
+}

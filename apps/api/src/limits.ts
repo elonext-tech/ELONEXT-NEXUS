@@ -1,0 +1,46 @@
+import { db, now, today, type Env } from './env.ts';
+import { ApiError } from './http.ts';
+import { isPaidSwitch } from './registry.ts';
+
+/** Budget Agent: reserva antes de gastar. A soma e o teto são conferidos na mesma instrução, então pedidos simultâneos não passam do limite. */
+export async function take(e: Env, bucket: string, limit: number, amount = 1, windowSec = 86_400): Promise<boolean> {
+  if (amount > limit) return false;
+  const win = Math.floor(now() / windowSec);
+  return (await db.all(e, `INSERT INTO quota(bucket,win,used,expires_at) VALUES(?1,?2,?3,?4) ON CONFLICT(bucket,win) DO UPDATE SET used=used+?3 WHERE used+?3<=?5 RETURNING used`, bucket, win, amount, (win + 2) * windowSec, limit)).length > 0;
+}
+export const used = async (e: Env, bucket: string): Promise<number> => (await db.one<{ used: number }>(e, 'SELECT used FROM quota WHERE bucket=? AND win=?', bucket, today()))?.used ?? 0;
+
+export const DEFAULT_FLAGS: Record<string, string> = {
+  'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', registration: 'invite',
+  'limits.ask_per_minute': '20', 'limits.ask_per_day': '300',
+  // Cada pergunta grava ~10 linhas no D1 (100 mil por dia no plano gratuito).
+  'limits.global_per_day': '7000', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
+};
+const FLAG_KEYS = /^(?:ask|research|models|vectors)\.enabled$|^registration$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
+let cache: { at: number; for: Env; v: Record<string, string> } | undefined;
+export async function flags(e: Env): Promise<Record<string, string>> {
+  if (cache && cache.for === e && Date.now() - cache.at < Number(e.FLAGS_TTL_MS ?? 30_000)) return cache.v;
+  const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, 'SELECT key,value FROM flags')) v[r.key] = r.value;
+  cache = { at: Date.now(), for: e, v }; return v;
+}
+export async function setFlag(e: Env, key: string, value: string): Promise<void> {
+  if (!FLAG_KEYS.test(key)) throw new ApiError('invalid_request', 'Ajuste desconhecido.');
+  if (/\.enabled$/.test(key) && !/^(?:on|off)$/.test(value) || /^limits\.|daily_requests$/.test(key) && !/^\d{1,7}$/.test(value) || key === 'registration' && !/^(?:invite|closed)$/.test(value)) throw new ApiError('invalid_request', 'Valor inválido para este ajuste.');
+  if (isPaidSwitch(key, value)) throw new ApiError('forbidden', 'Integração paga: bloqueada pelo princípio de custo zero. Mudar isso exige alteração revisada no código.');
+  await db.run(e, 'INSERT INTO flags(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2', key, value); cache = undefined;
+}
+export const limitOf = (f: Record<string, string>, key: string): number => Number(f['limits.' + key] ?? 0);
+
+/** Latência em faixas fixas: um contador por faixa basta para p50, p95 e p99 sem guardar cada pedido. */
+export const BUCKETS = [25, 50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000];
+export const latencyBucket = (ms: number): number => BUCKETS.find((b) => ms <= b) ?? 60_000;
+export function percentile(counts: Array<{ le: number; n: number }>, p: number): number {
+  const s = [...counts].sort((a, b) => a.le - b.le), total = s.reduce((a, x) => a + x.n, 0); let seen = 0;
+  for (const x of s) if ((seen += x.n) >= total * p && total > 0) return x.le; return 0;
+}
+export async function count(e: Env, names: string[]): Promise<void> {
+  if (!names.length) return;
+  await db.run(e, 'INSERT INTO metrics(day,name,value) SELECT ?1, value, COUNT(*) FROM json_each(?2) GROUP BY value ON CONFLICT(day,name) DO UPDATE SET value=value+excluded.value', today(), JSON.stringify(names));
+}
+export const incident = (e: Env, kind: string, detail: string): Promise<number> => db.run(e, 'INSERT INTO incidents(at,kind,detail) VALUES(?,?,?)', now(), kind, detail.slice(0, 500));
+export const audit = (e: Env, actor: string, action: string, target: string, detail = ''): Promise<number> => db.run(e, 'INSERT INTO audit(at,actor,action,target,detail) VALUES(?,?,?,?,?)', now(), actor, action, target, detail.slice(0, 1000));

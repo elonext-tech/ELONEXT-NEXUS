@@ -1,0 +1,19 @@
+import { redact } from '@nexus/core';
+import { db, now, type Env } from './env.ts';
+import { forget, invalidate } from './knowledge.ts';
+import { audit, incident } from './limits.ts';
+import type { Principal } from './auth.ts';
+/** Quantas contas diferentes precisam apontar erro para um fato sair de uso até alguém conferir. */
+export const REPORTS_TO_QUARANTINE = 3;
+/** Quality Agent: uma reclamação refaz a resposta; só várias contas isolam o fato, para uma pessoa não derrubar conhecimento. */
+export async function feedback(e: Env, who: Principal, b: { answer_id: string; verdict: string; comment?: string }): Promise<{ accepted: true; effect: string }> {
+  await db.run(e, 'INSERT INTO feedback(answer_id,account_id,verdict,comment,at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(answer_id,account_id) DO UPDATE SET verdict=?3,comment=?4,at=?5', b.answer_id, who.accountId, b.verdict, b.comment ? redact(b.comment) : null, now());
+  if (b.verdict === 'good') return { accepted: true, effect: 'registrado' };
+  const refs = (await db.all<{ knowledge_id: number }>(e, 'SELECT knowledge_id FROM answer_refs WHERE answer_id=?', b.answer_id)).map((r) => r.knowledge_id);
+  await forget(e, (await db.all<{ key: string }>(e, 'DELETE FROM answers WHERE id=? RETURNING key', b.answer_id)).map((r) => r.key));
+  if (!refs.length) return { accepted: true, effect: 'registrado' };
+  await db.run(e, 'INSERT OR IGNORE INTO knowledge_reports(knowledge_id,account_id,at) SELECT value,?2,?3 FROM json_each(?1)', JSON.stringify(refs), who.accountId, now());
+  const out = await db.all<{ id: number; title: string }>(e, `UPDATE knowledge SET status='quarantine',reason='apontado como errado por várias contas' WHERE status='active' AND source<>'Proprietário' AND id IN (SELECT knowledge_id FROM knowledge_reports WHERE knowledge_id IN (SELECT value FROM json_each(?1)) GROUP BY knowledge_id HAVING COUNT(*)>=?2) RETURNING id,title`, JSON.stringify(refs), REPORTS_TO_QUARANTINE);
+  for (const k of out) { await invalidate(e, k.id); await audit(e, 'qualidade', 'quarentena', String(k.id), k.title); await incident(e, 'qualidade', `"${k.title}" isolado por avaliações`); }
+  return { accepted: true, effect: out.length ? 'isolado para conferência' : 'resposta será refeita' };
+}

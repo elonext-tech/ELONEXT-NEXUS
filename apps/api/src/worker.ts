@@ -1,0 +1,128 @@
+import { openapi } from '@nexus/contracts';
+import { clip } from '@nexus/core';
+import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
+import { ask, type Answer, type AskRequest } from './ask.ts';
+import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminLogin, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
+import { randomId, sha256 } from './crypto.ts';
+import { db, now, type Ctx, type Env } from './env.ts';
+import { feedback } from './feedback.ts';
+import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
+import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
+import { audit, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
+import { exportPage, maintain, restore } from './maintenance.ts';
+import { deleteAccount, exportAccount, sync } from './sync.ts';
+
+interface Call { e: Env; r: Request; ctx: Ctx; url: URL; id: string }
+type Handler = (c: Call) => Promise<Response>;
+const VERSION = '0.1.0', KB = 1024;
+
+async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Promise<void> {
+  if (f['ask.enabled'] === 'off') throw new ApiError('unavailable', 'Perguntas desligadas pelo administrador.');
+  if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
+  if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
+}
+const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms)]).catch(() => {}));
+
+/** Mesma chave, mesma resposta por 24 horas. A chave é da conta, e um corpo diferente com a mesma chave é erro do cliente. */
+async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>): Promise<Response> {
+  const k = c.r.headers.get('idempotency-key'); if (!k) return json(await run());
+  if (!/^[\w-]{1,64}$/.test(k)) throw new ApiError('invalid_request', 'Idempotency-Key inválida.');
+  const key = `${who.accountId}|${c.url.pathname}|${k}`, hash = await sha256(raw);
+  if (!(await db.all(c.e, 'INSERT INTO idempotency(key,body_hash,expires_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body_hash=?2,response=NULL,expires_at=?3 WHERE expires_at<?4 RETURNING key', key, hash, now() + 86_400, now())).length) {
+    const old = await db.one<{ body_hash: string; response: string | null }>(c.e, 'SELECT body_hash,response FROM idempotency WHERE key=?', key);
+    if (old?.body_hash !== hash) throw new ApiError('conflict', 'Esta chave já foi usada com outro conteúdo.'); if (!old.response) throw new ApiError('conflict', 'O pedido original ainda está em andamento.', 2);
+    return new Response(old.response, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', 'idempotent-replay': 'true' } });
+  }
+  try { const text = JSON.stringify(await run()); await db.run(c.e, 'UPDATE idempotency SET response=? WHERE key=?', text, key); return new Response(text, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8' } }); }
+  catch (x) { await db.run(c.e, 'DELETE FROM idempotency WHERE key=?', key); throw x; }
+}
+
+async function askStream(c: Call): Promise<Response> {
+  const who = await principal(c.e, c.r), { body } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); await allowAsk(c, who, f);
+  const stop = new AbortController(), enc = new TextEncoder(); let open = true;
+  const stream = new ReadableStream<Uint8Array>({
+    async start(out) {
+      const send = (event: string, data: unknown): void => { if (open) try { out.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { open = false; } };
+      try { const a = await ask(c.e, f, who, body, { status: (text) => send('status', { text }), delta: (text) => send('delta', { text }), reset: () => send('replace', { text: '' }), signal: stop.signal }); send('done', a); measure(c, a); }
+      catch (x) { const p = x instanceof ApiError ? x : new ApiError('internal'); if (!stop.signal.aborted) { if (!(x instanceof ApiError)) log(c, x); send('error', { code: p.code, title: p.message, status: 500 }); } }
+      if (open) { open = false; out.close(); }
+    },
+    cancel() { open = false; stop.abort(); },     // a pessoa cancelou: a chamada ao modelo para junto
+  });
+  return new Response(stream, { headers: { ...BASE_HEADERS, 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' } });
+}
+
+const device = (h: (c: Call, who: Principal) => Promise<Response>): Handler => async (c) => h(c, await principal(c.e, c.r));
+const owner = (h: Handler): Handler => async (c) => { await admin(c.e, c.r); return h(c); };
+const itemId = (c: Call): number => { const n = Number(c.id); if (!Number.isSafeInteger(n) || n < 1) throw new ApiError('not_found'); return n; };
+
+const ROUTES: Record<string, Record<string, Handler>> = {
+  '/v1/health': { GET: async (c) => { let ok = false; try { ok = !!(await db.one(c.e, 'SELECT 1')); } catch { /* informado abaixo */ } return json({ status: ok ? 'ok' : 'degraded', database: ok ? 'ok' : 'indisponível', time: now() }); } },
+  '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
+  '/v1/capabilities': { GET: async (c) => json(capabilities(c.e, await flags(c.e))) },
+  '/v1/openapi.json': { GET: async () => json(openapi) },
+  '/v1/devices/register': { POST: async (c) => {
+    const { body } = await readBody<Register>(c.r, 'RegisterRequest', 4 * KB); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
+    if (c.r.headers.get('origin') !== c.url.origin) throw new ApiError('forbidden', 'Origem não permitida.');
+    return json({ device_id: d.device_id, account_id: d.account_id }, { 'set-cookie': setCookie(COOKIE, d.token, 180 * 86_400) });
+  } },
+  '/v1/devices/link': { POST: device(async (c, who) => json(await linkCode(c.e, who))) },
+  '/v1/devices': { GET: device(async (c, who) => json({ current: who.deviceId, items: await db.all(c.e, 'SELECT id,platform,app_version,name,created_at FROM devices WHERE account_id=?', who.accountId) })) },
+  '/v1/devices/:id': { DELETE: device(async (c, who) => { if (!(await db.all(c.e, 'DELETE FROM devices WHERE id=? AND account_id=? RETURNING id', c.id, who.accountId)).length) throw new ApiError('not_found'); return json({ ok: true }); }) },
+  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); await allowAsk(c, who, f); return once(c, who, raw, async () => { const a = await ask(c.e, f, who, body); measure(c, a); return a; }); }) },
+  '/v1/ask/stream': { POST: askStream },
+  '/v1/search': { POST: device(async (c, who) => {
+    const { body: b } = await readBody<{ query: string; limit?: number; topic?: string; cursor?: string }>(c.r, 'SearchRequest', 8 * KB), f = await flags(c.e); await allowAsk(c, who, f);
+    const limit = b.limit ?? 10, at = Number(b.cursor) || 0, hits = await search(c.e, f, b.query, limit, { offset: at, after: 'any', ...(b.topic ? { topic: b.topic } : {}) });
+    return json({ items: hits.map((h) => ({ id: h.id, title: h.title, excerpt: clip(safeBody(h), 1000), url: h.url, source: h.source, license: h.license, topic: h.topic, confidence: h.stale ? Math.min(0.4, h.confidence) : h.confidence, verified_at: h.verified_at })), ...(hits.length === limit ? { next_cursor: String(at + limit) } : {}) });
+  }) },
+  '/v1/feedback': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'FeedbackRequest', 8 * KB); if (!(await take(c.e, 'fb:' + who.accountId, 100))) throw new ApiError('rate_limited', '', 3600); return once(c, who, raw, () => feedback(c.e, who, body)); }) },
+  '/v1/sync': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'SyncRequest', 1000 * KB); if (!(await take(c.e, 'sync:' + who.accountId, 60, 1, 60))) throw new ApiError('rate_limited', '', 60); return once(c, who, raw, () => sync(c.e, who, body)); }) },
+  '/v1/models': { GET: device(async (c) => { const f = await flags(c.e); return json({ items: providersView(c.e, f).filter((p) => p.available) }); }) },
+  '/v1/knowledge/status': { GET: device(async (c) => json(await knowledgeStatus(c.e))) },
+  '/v1/account': {
+    GET: device(async (_, who) => json({ id: who.accountId, device_id: who.deviceId, settings: who.settings })),
+    PATCH: device(async (c, who) => { const { body } = await readBody<Settings>(c.r, 'Settings', 4 * KB), settings = { ...who.settings, ...body }; await db.run(c.e, 'UPDATE accounts SET settings=? WHERE id=?', JSON.stringify(settings), who.accountId); return json({ id: who.accountId, settings }); }),
+    DELETE: device(async (c, who) => { await deleteAccount(c.e, who); return json({ ok: true }, { 'set-cookie': setCookie(COOKIE, '', 0) }); }),
+  },
+  '/v1/account/export': { GET: device(async (c, who) => json(await exportAccount(c.e, who), { 'content-disposition': 'attachment; filename="elonext-dados.json"' })) },
+  '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); return json({ account_id: await linkFirebase(c.e, who, await firebaseUid(c.e, body.id_token)) }); }) },
+
+  '/admin/v1/login': { POST: async (c) => { const { body } = await readBody<{ token: string; totp: string }>(c.r, 'AdminLogin', 2 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminLogin(c.e, c.r, body), 3600) }); } },
+  '/admin/v1/logout': { POST: async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions WHERE token_hash=?', await admin(c.e, c.r)); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); } },
+  '/admin/v1/overview': { GET: owner(async (c) => json(await overview(c.e, await flags(c.e)))) },
+  '/admin/v1/knowledge': { GET: owner(async (c) => json(await listKnowledge(c.e, c.url.searchParams))), POST: owner(async (c) => { const { body } = await readBody<{ items: NewItem[] }>(c.r, 'AdminIngest', 500 * KB), r = await ingest(c.e, body.items, 'administrador'); await audit(c.e, 'administrador', 'incluir', '', `${r.added} itens`); return json({ added: r.added, rejected: r.rejected }); }) },
+  '/admin/v1/knowledge/:id': { GET: owner(async (c) => json(await knowledgeItem(c.e, itemId(c)))), POST: owner(async (c) => { const { body } = await readBody<any>(c.r, 'AdminKnowledge', 40 * KB); return json(await changeKnowledge(c.e, itemId(c), body)); }) },
+  '/admin/v1/flags': { POST: owner(async (c) => { const { body } = await readBody<{ key: string; value: string }>(c.r, 'AdminFlag', 2 * KB); await setFlag(c.e, body.key, body.value); await audit(c.e, 'administrador', 'ajuste', body.key, body.value); return json({ ok: true }); }) },
+  '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100') })) },
+  '/admin/v1/export': { GET: owner(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },
+  '/admin/v1/restore': { POST: owner(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
+  '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
+};
+function route(path: string): { methods: Record<string, Handler>; id: string } | null {
+  if (Object.hasOwn(ROUTES, path)) return { methods: ROUTES[path]!, id: '' };
+  const m = path.match(/^(\/.+)\/([\w-]{1,64})$/), k = m && m[1] + '/:id'; return k && Object.hasOwn(ROUTES, k) ? { methods: ROUTES[k]!, id: m[2]! } : null;
+}
+/** Registro sem conteúdo: só o caminho e o nome do erro. Perguntas, notas e credenciais nunca vão para o log. */
+const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify({ path: c.url.pathname.replace(/\/[\w-]{16,}$/, '/:id'), error: x instanceof Error ? `${x.name}: ${clip(x.message, 160)}` : 'erro' }));
+
+export default {
+  async fetch(r: Request, e: Env, ctx: Ctx): Promise<Response> {
+    const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
+    const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};
+    if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-max-age': '86400' } : {}) } });
+    let res: Response;
+    try {
+      const to = route(url.pathname); if (!to) { if (e.ASSETS && r.method === 'GET' && !/^\/(?:admin\/)?v1\//.test(url.pathname)) return e.ASSETS.fetch(r); throw new ApiError('not_found'); }
+      const h = Object.hasOwn(to.methods, r.method) ? to.methods[r.method] : undefined; if (!h) throw new ApiError('method_not_allowed');
+      res = await h({ e, r, ctx, url, id: to.id });
+    } catch (x) {
+      const p = x instanceof ApiError ? x : new ApiError(/D1_ERROR|SQLITE/.test(String(x)) ? 'unavailable' : 'internal'); if (!(x instanceof ApiError)) log({ url }, x);
+      if (p.code === 'internal' || p.code === 'unavailable') ctx.waitUntil(count(e, [`error.${p.code}`]).catch(() => {}));
+      res = problem(p, id);
+    }
+    for (const [k, v] of Object.entries({ ...cors, 'x-request-id': id, 'strict-transport-security': 'max-age=31536000' })) res.headers.set(k, v);
+    return res;
+  },
+  async scheduled(_: unknown, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(maintain(e).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
+};

@@ -1,0 +1,16 @@
+/** Source Agent: licenças aceitas para guardar e reaproveitar, e quanto cada fonte pesa. */
+const LICENSES: Array<[RegExp, { attribution: boolean }]> = [
+  [/^CC0\b/i, { attribution: false }], [/^CC BY(?:-SA)? \d\.\d$/i, { attribution: true }], [/^(?:Domínio público|Public domain)$/i, { attribution: false }],
+  [/^(?:Metadados abertos \(Crossref\)|Dados abertos governamentais|OGL.*|ODbL.*)$/i, { attribution: true }], [/^Autorizado pelo proprietário$/i, { attribution: false }],
+];
+export const licenseOk = (l: string): boolean => LICENSES.some(([re]) => re.test(l.trim()));
+export const TRUST: Record<string, number> = { Wikidata: 0.85, 'Wikipédia': 0.8, Crossref: 0.8, 'Proprietário': 0.95 };
+export const trust = (source: string): number => TRUST[source] ?? 0.6;
+export const CONNECTORS = [
+  { id: 'wikipedia', source: 'Wikipédia', entity: 'Wikimedia Foundation', license: 'CC BY-SA 4.0', attribution: 'título, link e licença em cada trecho', status: 'implemented' },
+  { id: 'wikidata', source: 'Wikidata', entity: 'Wikimedia Foundation', license: 'CC0 1.0', attribution: 'não exigida; o link é mostrado', status: 'implemented' },
+  { id: 'crossref', source: 'Crossref', entity: 'Crossref', license: 'Metadados abertos (Crossref)', attribution: 'DOI de cada trabalho; sem resumos nem textos', status: 'implemented' },
+  { id: 'owner', source: 'Proprietário', entity: 'ELONEXT', license: 'Autorizado pelo proprietário', attribution: 'conforme cada documento', status: 'implemented' },
+  { id: 'commons', source: 'Wikimedia Commons', entity: 'Wikimedia Foundation', license: 'por arquivo', attribution: 'por arquivo', status: 'pending' },
+  { id: 'openalex', source: 'OpenAlex', entity: 'OurResearch', license: 'CC0 1.0', attribution: 'não exigida', status: 'pending' },
+];

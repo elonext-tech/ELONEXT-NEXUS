@@ -1,0 +1,62 @@
+import { afterEach, describe, expect, test } from 'vitest';
+import { Nexus, chat, empty } from './harness.ts';
+let n: Nexus; afterEach(() => n?.stop());
+const agree = (token: string) => n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token });
+const poem = 'escreve um poema sobre o mar';
+describe('provedores e custo zero', () => {
+  test('sem nenhuma chave: diz que está indisponível, sem erro', async () => {
+    n = await Nexus.start(); const { token } = await n.device();
+    const a = (await n.ask(token, poem)).json; expect(a).toMatchObject({ kind: 'unavailable', notice: 'no_provider' });
+  });
+  test('falha de um provedor passa ao próximo e o disjuntor evita insistir', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a', OPENROUTER_API_KEY: 'b' }); const { token } = await n.device(); await agree(token);
+    n.net = (u) => (u.hostname === 'api.groq.com' ? { status: 500 } : u.hostname === 'openrouter.ai' ? chat('Ondas.') : empty);
+    for (let i = 0; i < 4; i++) expect((await n.ask(token, poem + ' ' + i)).json.text).toBe('Ondas.');
+    const groq = n.calls.filter((c) => c === 'api.groq.com').length; expect(groq).toBeLessThanOrEqual(4);
+    n.calls = []; await n.ask(token, poem + ' de novo'); expect(n.calls).toEqual(['openrouter.ai']);
+  });
+  test('OpenRouter só recebe modelo :free e teto de preço zero', async () => {
+    n = await Nexus.start({ OPENROUTER_API_KEY: 'b' }); const { token } = await n.device(); await agree(token); n.net = () => chat('Ondas.');
+    await n.ask(token, poem);
+    const b = n.bodies.find((x) => x?.model); expect(b.model).toMatch(/:free$/); expect(b.provider.max_price).toEqual({ prompt: 0, completion: 0 });
+  });
+  test('modelo pago configurado por engano não é chamado', async () => {
+    n = await Nexus.start({ OPENROUTER_API_KEY: 'b' }); const h = await n.admin();
+    expect((await n.call('POST', '/admin/v1/flags', { key: 'provider.openrouter.model', value: 'openai/gpt-5' }, { headers: h })).status).toBe(403);
+    await n.sql("INSERT INTO flags(key,value) VALUES('provider.openrouter.model','openai/gpt-5')");
+    const { token } = await n.device(); await agree(token); n.net = () => chat('x');
+    expect((await n.ask(token, poem)).json.kind).toBe('unavailable'); expect(n.calls).toEqual([]);
+  });
+  test('provedor pago não pode ser ligado', async () => {
+    n = await Nexus.start(); const h = await n.admin();
+    expect((await n.call('POST', '/admin/v1/flags', { key: 'provider.openai.enabled', value: 'on' }, { headers: h })).status).toBe(403);
+  });
+  test('cota diária esgotada: para de chamar e segue com o conhecimento guardado', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const h = await n.admin(); const { token } = await n.device(); n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Ondas.') : empty);
+    await n.call('POST', '/admin/v1/flags', { key: 'provider.groq.daily_requests', value: '2' }, { headers: h });
+    await n.ask(token, poem + ' 1'); await n.ask(token, poem + ' 2'); n.calls = [];
+    expect((await n.ask(token, poem + ' 3')).json).toMatchObject({ kind: 'unavailable', notice: 'quota_exhausted' }); expect(n.calls).toEqual([]);
+    expect((await n.ask(token, 'quanto é 2+2')).json.text).toContain('4');
+  });
+  test('provedor que treina com os dados só é usado com autorização da pessoa', async () => {
+    n = await Nexus.start({ GEMINI_API_KEY: 'g' }); const h = await n.admin(); const { token } = await n.device(); n.net = () => chat('Ondas.');
+    await n.call('POST', '/admin/v1/flags', { key: 'provider.gemini.enabled', value: 'on' }, { headers: h });
+    expect((await n.ask(token, poem)).json.kind).toBe('unavailable');
+    await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token });
+    expect((await n.ask(token, poem)).json.text).toBe('Ondas.');
+    n.calls = []; await n.ask(token, 'escreve uma carta para minha esposa, meu cpf é 529.982.247-25'); expect(n.calls).toEqual([]);
+  });
+  test('429 respeita o Retry-After', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const { token } = await n.device(); n.net = () => ({ status: 429, headers: { 'retry-after': '60' } });
+    await n.ask(token, poem); n.calls = []; await n.ask(token, poem + ' 2'); expect(n.calls).toEqual([]);
+  });
+  test('a chave do provedor nunca aparece para o cliente', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'gsk_supersecreta' }); const { token } = await n.device(); const h = await n.admin();
+    for (const r of [await n.call('GET', '/v1/models', undefined, { token }), await n.call('GET', '/v1/capabilities'), await n.call('GET', '/admin/v1/overview', undefined, { headers: h })]) { expect(r.status).toBe(200); expect(r.text).not.toContain('supersecreta'); }
+  });
+  test('imagem só vai a modelo que enxerga', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const { token } = await n.device(); n.net = () => chat('x');
+    const a = (await n.ask(token, 'o que tem nesta imagem?', { attachments: [{ type: 'image', mime: 'image/png', data: 'iVBORw0KGgo=' }] })).json;
+    expect(a).toMatchObject({ kind: 'unavailable', notice: 'no_provider' }); expect(n.calls).toEqual([]);
+  });
+});
