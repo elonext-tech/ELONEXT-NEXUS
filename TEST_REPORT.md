@@ -6,6 +6,8 @@
 
 `npx vitest run`: 373 de 373, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
+A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6` e `28ab24d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
+
 ## 2. Reais neste computador (Linux x86)
 
 | O quê | Resultado |
@@ -135,7 +137,6 @@ Oito passos novos: 3 técnicos, todos aprovados, e 5 de conteúdo, 4 certos e 1 
 
 | O quê | Falta |
 |---|---|
-| Verificação no GitHub (`ci.yml`) | A máquina não iniciou: pagamento pendente ou limite de gasto na conta da organização |
 | Login real de uma pessoa em `/entrar` | O proprietário entrar uma vez. A contagem aparece em `/v1/homologation`, campo `web.logins` |
 | Prova verdadeira de outro aplicativo contra a central publicada | Um segundo projeto do Firebase. A recusa foi provada só com assinatura simulada |
 | App Check e login do Google no Android | Registro do aplicativo Android no Firebase, SDK novo no aplicativo e um aparelho |

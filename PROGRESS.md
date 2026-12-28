@@ -23,6 +23,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Avaliação "Errada" tira a resposta do cache e abre revisão no painel, aba Revisão. Nada é promovido sozinho.
 - Markdown desenhado como elementos, sem interpretar HTML.
 - Proteções do Security Shield e relatório dos 80 critérios, publicados.
+- Verificação automática no GitHub (`ci.yml`), aprovada nos PRs 17 e 18.
 - Contrato do design system.
 - Imagens do Wikimedia Commons, com autor e licença de cada arquivo.
 
@@ -37,7 +38,6 @@ Duas perguntas repetidas com as fontes reais, `entende.cerebro.2` e `entende.ram
 | OpenRouter | Causa do 404 provada: a conta não permite modelos gratuitos que usam o conteúdo. O proprietário decide em openrouter.ai/settings/privacy ou deixa parado |
 | Exigir App Check e abrir o cadastro público | Decisão do proprietário, depois de um login real em `/entrar`. Até lá a central só mede |
 | App Check e Google no Android | O proprietário registra os aplicativos `tech.elonext.ai` e `tech.elonext.ai.homologacao` no Firebase, com o SHA-256 do certificado e o Play Integrity |
-| Verificação automática e instaladores pelo GitHub | O GitHub não inicia execuções: pagamento pendente ou limite de gasto na conta da organização |
 | Robô, Logotipo A, ícones C e animações | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android com o SDK novo | O agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md). O aplicativo 0.16.0 já usa a central com o SDK anterior |
 | Windows e macOS homologados | Instalador gerado e teste em cada sistema |
