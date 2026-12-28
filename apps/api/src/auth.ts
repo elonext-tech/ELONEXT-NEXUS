@@ -5,7 +5,7 @@ import { appCheck } from './appcheck.ts';
 import { verifyJwt } from './jwt.ts';
 import { audit, burst, count, flags, incident, limitOf, take } from './limits.ts';
 
-export interface Settings { sync_conversations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
+export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
 export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean }
 export const COOKIE = '__Host-nexus', ADMIN_COOKIE = '__Host-nexus-admin';
 export const DESKTOP_ORIGINS = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']);
@@ -88,7 +88,8 @@ export async function linkFirebase(e: Env, who: Principal, uid: string): Promise
     db.st(e, 'INSERT OR IGNORE INTO sync_items(account_id,collection,id,data,rev,deleted,updated_at) SELECT ?1,collection,id,data,(SELECT rev FROM accounts WHERE id=?1)+ROW_NUMBER() OVER (ORDER BY rev),deleted,updated_at FROM sync_items WHERE account_id=?2', other.id, who.accountId),
     // Permissão que a conta do login nunca escolheu vem da outra; a que ela escolheu vale.
     db.st(e, 'UPDATE accounts SET settings=json_patch((SELECT settings FROM accounts WHERE id=?2),settings) WHERE id=?1', other.id, who.accountId),
-    db.st(e, 'UPDATE accounts SET rev=MAX(rev,(SELECT COALESCE(MAX(rev),0) FROM sync_items WHERE account_id=?1)) WHERE id=?1', other.id),
+    db.st(e, 'UPDATE OR IGNORE operations SET rev=rev+(SELECT rev FROM accounts WHERE id=?1),account_id=?1 WHERE account_id=?2', other.id, who.accountId), db.st(e, 'DELETE FROM operations WHERE account_id=?', who.accountId), db.st(e, 'UPDATE client_reports SET account_id=? WHERE account_id=?', other.id, who.accountId),
+    db.st(e, 'UPDATE accounts SET rev=MAX(rev,(SELECT COALESCE(MAX(rev),0) FROM sync_items WHERE account_id=?1),(SELECT COALESCE(MAX(rev),0) FROM operations WHERE account_id=?1)) WHERE id=?1', other.id),
     db.st(e, 'UPDATE devices SET account_id=? WHERE account_id=?', other.id, who.accountId), db.st(e, 'DELETE FROM sync_items WHERE account_id=?', who.accountId), db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId),
   ]);
   return other.id;

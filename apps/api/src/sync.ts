@@ -31,10 +31,10 @@ export async function sync(e: Env, who: Principal, b: { since: number; limit?: n
   return { rev: more ? items.at(-1)!.rev : Math.max(b.since, items.at(-1)?.rev ?? 0), more, items: items.map(view), conflicts: conflicts.map(view), rejected };
 }
 export async function exportAccount(e: Env, who: Principal) {
-  const [account, devices, items, feedback] = await Promise.all([db.one(e, 'SELECT id,settings,created_at FROM accounts WHERE id=?', who.accountId), db.all(e, 'SELECT id,platform,app_version,name,created_at FROM devices WHERE account_id=?', who.accountId),
-    db.all<Row>(e, 'SELECT collection,id,data,rev,deleted,updated_at FROM sync_items WHERE account_id=? ORDER BY rev', who.accountId), db.all(e, 'SELECT answer_id,verdict,comment,at FROM feedback WHERE account_id=?', who.accountId)]);
-  return { format: 'elonext-nexus-account/1', exported_at: now(), account, devices, items: items.map(view), feedback };
+  const [account, devices, items, feedback, operations] = await Promise.all([db.one(e, 'SELECT id,settings,created_at FROM accounts WHERE id=?', who.accountId), db.all(e, 'SELECT id,platform,app_version,name,created_at FROM devices WHERE account_id=?', who.accountId),
+    db.all<Row>(e, 'SELECT collection,id,data,rev,deleted,updated_at FROM sync_items WHERE account_id=? ORDER BY rev', who.accountId), db.all(e, 'SELECT answer_id,verdict,comment,at FROM feedback WHERE account_id=?', who.accountId), db.all(e, 'SELECT id,title,command,state,code,result,attempts,created_at,updated_at FROM operations WHERE account_id=? ORDER BY rev', who.accountId)]);
+  return { format: 'elonext-nexus-account/1', exported_at: now(), account, devices, items: items.map(view), feedback, operations };
 }
 export async function deleteAccount(e: Env, who: Principal): Promise<void> {
-  await e.DB.batch(['sync_items', 'feedback', 'knowledge_reports', 'link_codes', 'devices'].map((t) => db.st(e, `DELETE FROM ${t} WHERE account_id=?`, who.accountId)).concat(db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId), db.st(e, "DELETE FROM idempotency WHERE key LIKE ?||'|%'", who.accountId)));
+  await e.DB.batch(['sync_items', 'operations', 'client_reports', 'feedback', 'knowledge_reports', 'link_codes', 'devices'].map((t) => db.st(e, `DELETE FROM ${t} WHERE account_id=?`, who.accountId)).concat(db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId), db.st(e, "DELETE FROM idempotency WHERE key LIKE ?||'|%'", who.accountId)));
 }

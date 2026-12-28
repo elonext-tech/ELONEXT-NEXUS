@@ -26,11 +26,12 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Verificação automática no GitHub (`ci.yml`), aprovada nos PRs 17 e 18.
 - Contrato do design system.
 - Robô oficial, Ghost Signature, na conversa da Web. Testado só no Chromium, sem aparelho físico.
+- Operação final, lado da central: versões oficiais com publicação pelo painel e download retomável, operações entre aparelhos com um executor por vez, relatório de diagnóstico, comandos naturais pedidos e SDK Java. Provado no computador; nenhum aparelho físico.
 - Imagens do Wikimedia Commons, com autor e licença de cada arquivo.
 
 ## Em execução
 
-Nada. As provas terminaram às 23:14 UTC de 28/12/2026 (TEST_REPORT.md, seção 4).
+Operação final, com o agente do POCO. Contratos e resultados na issue 7 do repositório POCO.
 
 ## Bloqueado
 
@@ -41,6 +42,7 @@ Nada. As provas terminaram às 23:14 UTC de 28/12/2026 (TEST_REPORT.md, seção 
 | App Check e Google no Android | O proprietário registra os aplicativos `tech.elonext.ai` e `tech.elonext.ai.homologacao` no Firebase, com o SHA-256 do certificado e o Play Integrity |
 | Logotipo A e ícones C | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android com o SDK novo | O agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md). O aplicativo 0.16.0 já usa a central com o SDK anterior |
+| Primeira versão no canal de atualização | O proprietário assina o APK com a chave oficial e publica em Painel, Versões |
 | Windows e macOS homologados | Instalador gerado e teste em cada sistema |
 
 ## Depois

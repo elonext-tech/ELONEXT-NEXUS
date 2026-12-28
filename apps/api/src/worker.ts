@@ -15,6 +15,9 @@ import { audit, burst, count, flags, latencyBucket, limitOf, setFlag, take } fro
 import { diagnose, diagnostics } from './diagnostics.ts';
 import { advance, homologation, homologationOpen } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
+import { changeOperation, createOperation, listOperations } from './operations.ts';
+import { begin, changeRelease, download, latest, listReleases, putPart } from './releases.ts';
+import { listReports, saveReport } from './reports.ts';
 import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
 
@@ -90,6 +93,11 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   }) },
   '/v1/feedback': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'FeedbackRequest', 100 * KB); if (!(await take(c.e, 'fb:' + who.accountId, 100))) throw new ApiError('rate_limited', '', 3600); return once(c, who, raw, () => feedback(c.e, who, body)); }) },
   '/v1/sync': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'SyncRequest', 1000 * KB); if (!(await take(c.e, 'sync:' + who.accountId, 60, 1, 60))) throw new ApiError('rate_limited', '', 60); return once(c, who, raw, () => sync(c.e, who, body)); }) },
+  '/v1/updates': { GET: device(async (c) => json(await latest(c.e, c.url.searchParams))) },
+  '/v1/updates/:id': { GET: device((c, who) => download(c.e, who, c.id, c.r)) },
+  '/v1/operations': { GET: device(async (c, who) => json(await listOperations(c.e, who, Number(c.url.searchParams.get('since') ?? 0)))), POST: device(async (c, who) => json(await createOperation(c.e, who, (await readBody<any>(c.r, 'OperationRequest', 16 * KB)).body))) },
+  '/v1/operations/:id': { POST: device(async (c, who) => json(await changeOperation(c.e, who, c.id, (await readBody<any>(c.r, 'OperationChange', 8 * KB)).body))) },
+  '/v1/diagnostics': { POST: device(async (c, who) => json(await saveReport(c.e, who, (await readBody<any>(c.r, 'DiagnosticReport', 60 * KB)).body))) },
   '/v1/models': { GET: device(async (c) => { const f = await flags(c.e); return json({ items: providersView(c.e, f).filter((p) => p.available) }); }) },
   '/v1/knowledge/status': { GET: device(async (c) => json(await knowledgeStatus(c.e))) },
   '/v1/account': {
@@ -116,6 +124,9 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/restore': { POST: sensitive(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
   '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e, true)))) },
   '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e, true), c.id))) },
+  '/admin/v1/releases': { GET: owner(async (c) => json(await listReleases(c.e))), POST: sensitive(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 16 * KB)).body))) },
+  '/admin/v1/releases/:id': { PUT: owner(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: sensitive(async (c) => json(await changeRelease(c.e, c.id, (await readBody<any>(c.r, 'AdminReleaseAction', KB)).body.action))) },
+  '/admin/v1/reports': { GET: owner(async (c) => json(await listReports(c.e))) },
   '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
 };
 function route(path: string): { methods: Record<string, Handler>; id: string } | null {
@@ -135,7 +146,7 @@ export default {
     const e = await withDatabase(env);
     const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
     const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};
-    if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-max-age': '86400' } : {}) } });
+    if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, range, if-range', 'access-control-max-age': '86400' } : {}) } });
     let res: Response; const ip = r.headers.get('cf-connecting-ip');
     try {
       if (ip && !burst('i' + ip, 300)) throw new ApiError('rate_limited', '', 60);

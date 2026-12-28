@@ -146,4 +146,43 @@ class NexusClientTest {
         for (String bad : new String[] {"{", "[1,]", "{\"a\" 1}", "tru", "\"\\x\"", "1 2", ""}) assertThrows(IOException.class, () -> MiniJson.read(bad), bad);
         StringBuilder deep = new StringBuilder(); for (int i = 0; i < 5000; i++) deep.append('['); assertThrows(IOException.class, () -> MiniJson.read(deep.toString()));
     }
+
+    // ---- atualização, operações e relatório
+    static final byte[] FILE = new byte[300_000]; static { new Random(7).nextBytes(FILE); }
+    static String sum(byte[] b) throws Exception { StringBuilder s = new StringBuilder(); for (byte x : java.security.MessageDigest.getInstance("SHA-256").digest(b)) s.append(String.format("%02x", x)); return s.toString(); }
+    static String offer(String path, String sha) { return "{\"update\":{\"id\":\"rl_1\",\"package\":\"tech.elonext.ai\",\"version_code\":1800,\"version_name\":\"0.18.0\",\"size\":" + FILE.length + ",\"sha256\":\"" + sha + "\",\"cert_sha256\":\"\",\"min_sdk\":27,\"channel\":\"stable\",\"notes\":\"Voz melhor.\",\"path\":\"" + path + "\"}}"; }
+    NexusUpdate offered(String sha) throws Exception { handler = x -> send(x, 200, "application/json", offer("/v1/updates/rl_1", sha)); return client().update("tech.elonext.ai", 1700, 36, new String[] {"arm64-v8a"}, "stable"); }
+    /** Entrega o arquivo com Range, como a central. {@code stop}: corta a primeira resposta neste ponto. */
+    HttpHandler files(byte[] b, String sha, List<String> ranges, int stop) {
+        return x -> {
+            String r = x.getRequestHeaders().getFirst("Range"), i = x.getRequestHeaders().getFirst("If-Range"); ranges.add(String.valueOf(r)); int from = r != null && ("\"" + sha + "\"").equals(i) ? Integer.parseInt(r.replaceAll("\\D", "")) : 0;
+            x.sendResponseHeaders(from > 0 ? 206 : 200, b.length - from); OutputStream o = x.getResponseBody(); int end = ranges.size() == 1 && stop > 0 ? stop : b.length; o.write(b, from, end - from); o.flush(); if (end < b.length) { x.close(); return; } o.close();
+        };
+    }
+    @Test void updateIsOfferedOrNot() throws Exception {
+        NexusUpdate u = offered(sum(FILE)); assertEquals(1800, u.versionCode); assertEquals("Voz melhor.", u.notes);
+        handler = x -> send(x, 200, "application/json", "{\"update\":null}"); assertNull(client().update("tech.elonext.ai", 1800, 36, new String[] {"arm64-v8a"}, "stable"));
+        handler = x -> send(x, 200, "application/json", offer("https://mau.exemplo/a.apk", "00")); assertThrows(IOException.class, () -> client().update("tech.elonext.ai", 1, 36, new String[0], "stable"));
+    }
+    @Test void interruptedDownloadContinues() throws Exception {
+        String sha = sum(FILE); NexusUpdate u = offered(sha); List<String> ranges = Collections.synchronizedList(new ArrayList<>()); File t = dir.resolve("novo.apk").toFile(); handler = files(FILE, sha, ranges, 100_000);
+        NexusClient c = client(); assertThrows(IOException.class, () -> c.download(u, t, null)); assertFalse(t.exists()); clock += 60_000;
+        assertTrue(c.download(u, t, null)); assertArrayEquals(FILE, Files.readAllBytes(t.toPath())); assertEquals("bytes=100000-", ranges.get(1)); assertEquals(1, Objects.requireNonNull(dir.toFile().listFiles((d, n) -> n.startsWith("novo.apk"))).length);
+    }
+    @Test void downloadStopsWhenAskedAndKeepsThePart() throws Exception {
+        String sha = sum(FILE); NexusUpdate u = offered(sha); List<String> ranges = Collections.synchronizedList(new ArrayList<>()); File t = dir.resolve("novo.apk").toFile(); handler = files(FILE, sha, ranges, 0);
+        assertFalse(client().download(u, t, (n, total) -> n < 150_000)); assertFalse(t.exists()); assertTrue(client().download(u, t, null)); assertTrue(ranges.get(1).startsWith("bytes=1")); assertArrayEquals(FILE, Files.readAllBytes(t.toPath()));
+    }
+    @Test void tamperedFileIsNeverDelivered() throws Exception {
+        String sha = sum(FILE); NexusUpdate u = offered(sha); byte[] bad = FILE.clone(); bad[5] ^= 1; File t = dir.resolve("novo.apk").toFile(); handler = files(bad, sha, Collections.synchronizedList(new ArrayList<>()), 0);
+        assertTrue(assertThrows(IOException.class, () -> client().download(u, t, null)).getMessage().contains("não confere")); assertEquals(0, Objects.requireNonNull(dir.toFile().listFiles((d, n) -> n.startsWith("novo.apk"))).length);
+        handler = files(new byte[FILE.length + 1], sha, Collections.synchronizedList(new ArrayList<>()), 0); assertThrows(IOException.class, () -> client().download(u, t, null)); assertFalse(t.exists());
+    }
+    @Test void operationsAndReport() throws Exception {
+        handler = x -> send(x, 200, "application/json", "{\"id\":\"rp_1\",\"lease\":\"ls_1\"}"); NexusClient c = client();
+        c.createOperation("id-1", "Abrir o WhatsApp", "open_app", Collections.singletonMap("app", "whatsapp"), null); assertEquals("{\"id\":\"id-1\",\"title\":\"Abrir o WhatsApp\",\"command\":{\"name\":\"open_app\",\"args\":{\"app\":\"whatsapp\"}}}", bodies.get(0));
+        assertEquals("ls_1", c.claimOperation("id-1").get("lease")); c.changeOperation("id-1", "done", "ls_1", "ok", null); assertEquals("{\"state\":\"done\",\"lease\":\"ls_1\",\"code\":\"ok\"}", bodies.get(2));
+        assertEquals("rp_1", c.report(Collections.singletonMap("checks", Collections.emptyList()))); assertEquals("{\"checks\":[],\"consent\":true}", bodies.get(3));
+        handler = x -> send(x, 409, "application/problem+json", "{\"code\":\"conflict\",\"title\":\"Conflito.\"}"); assertEquals(409, assertThrows(NexusException.class, () -> c.claimOperation("id-1")).status); assertTrue(c.ready());
+    }
 }

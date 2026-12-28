@@ -25,6 +25,44 @@ Copie de novo, sem editar, `sdk/java/src/main/java/tech/elonext/nexus/`. O adapt
 | `signOut()` | Tirar o aparelho da conta e apagar a credencial. Hoje "Desconectar" só apaga no celular, e o aparelho continua listado na conta |
 | `feedback(id, "unhelpful")` | "Não foi útil" sem dizer que está errada: registra e não abre revisão. Para erro, continue usando `wrong` |
 
+## Operação final: atualização, aparelhos e diagnóstico
+
+Contrato v1, só com acréscimos. O aplicativo 0.17.0 continua funcionando sem mudar nada. A coordenação entre os dois agentes está na issue 7 do repositório POCO.
+
+### Atualização do aplicativo
+
+1. `update(pacote, versionCode, SDK_INT, SUPPORTED_ABIS, "stable")` devolve a versão mais nova que serve no aparelho, ou null. Consulte ao abrir, no máximo uma vez a cada seis horas, e no botão "Procurar atualização".
+2. Mostre `versionName`, `size` e `notes`. Baixe só depois do toque, e em rede medida avise antes.
+3. `download(versão, arquivo, progresso)` continua de onde parou, inclusive depois de fechar o aplicativo, e só entrega o arquivo com a soma certa.
+4. **Antes de instalar, confira no arquivo baixado:** pacote igual, `versionCode` maior e certificado igual ao do aplicativo instalado (`GET_SIGNING_CERTIFICATES` nos dois). A central já recusa APK de outro certificado, mas ela nunca é a única garantia.
+5. Instale com `PackageInstaller`. O Android sempre pede a confirmação; a permissão é `REQUEST_INSTALL_PACKAGES`. Não existe atualização silenciosa.
+
+O pacote de teste `tech.elonext.ai.homologacao` usa o mesmo caminho com o certificado dele, então dá para provar a atualização antes de a versão oficial estar assinada.
+
+### Operações entre aparelhos
+
+Exige a permissão `sync_operations`, ligada pela pessoa.
+
+| Passo | Chamada | Cuidado |
+|---|---|---|
+| Pedir | `createOperation(id, título, comando, argumentos, alvo)` | Grave o `id` antes de enviar. Repetir com o mesmo não duplica |
+| Receber | `operations(rev)` | Ao abrir, ao voltar a rede e junto da sincronização. Nunca em laço |
+| Executar | `claimOperation(id)` | 409: outro aparelho pegou. Não execute. Ação sensível ainda pede a confirmação da pessoa aqui |
+| Andamento | `changeOperation(id, "running", lease, …)` | Antes de dois minutos sem notícia. 409: foi cancelada, então pare |
+| Encerrar | `"done"` ou `"failed"` | Só `done` depois de conferir o resultado real |
+
+Quem some por mais de dois minutos deixa a operação pausada. Ninguém a refaz sozinho: a ação pode ter acontecido antes da queda. A pessoa decide em "Tentar de novo".
+
+A lista de comandos ganhou `operation`, com `action` igual a `status`, `cancel`, `retry` ou `resume`: "o que você estava fazendo?", "cancela", "tenta novamente", "continua trabalhando".
+
+### Relatório de diagnóstico
+
+`report(corpo)` envia só depois de a pessoa ver o conteúdo e tocar em enviar. A central aceita códigos em minúsculas e números, e recusa texto livre. Mostre o número devolvido: é por ele que o painel acha o relatório. Exemplo em `apps/api/test/universal.test.ts`.
+
+### Ghost One no Android
+
+O shader aprovado é GLSL ES 1.00 e está em `packages/design/src/ghost.ts`, com as posturas em `POSES`. Os estados têm os mesmos nomes. Duas posturas só do Android, do protótipo aprovado: segundo plano (`w .16, l .048, r .048, c -1.1, pit .16, br .7, og .1`) e jogo (igual ao repouso, com metade do tamanho e 90% recolhido na borda). Em repouso não desenhe quadros.
+
 ## Entrar com Google dentro do aplicativo
 
 1. O aplicativo faz o login com o Firebase Authentication e obtém o `idToken` do Firebase, não o do Google.

@@ -6,7 +6,7 @@ Consultado em 28/12/2026 na documentação dos fornecedores, por busca e pelo Co
 |---|---|---|---|---|---|---|---|
 | Cloudflare Workers | Central, site, painel | 100 mil pedidos/dia, 10 ms de CPU | Falha até o dia seguinte | Não | Não | Dados seus | Permitido |
 | Cloudflare D1 | Fonte da verdade | 5 mi de linhas lidas e 100 mil gravadas/dia; 500 MB por banco, 5 GB no total | Falha, sem cobrar | Não | Não | Dados seus | Permitido |
-| Cloudflare KV | Respostas quentes | 100 mil leituras e 1 mil gravações/dia, 1 GB | Falha | Não | Não | Dados seus | Permitido |
+| Cloudflare KV | Respostas quentes e versões do aplicativo (três por canal, cerca de 30 MB cada) | 100 mil leituras e 1 mil gravações/dia, 1 GB | Falha | Não | Não | Dados seus | Permitido |
 | Cloudflare Workers AI | Modelo padrão | 10 mil neurônios/dia; a central para em 8 mil | Falha no plano Free | Não | Não | Não informado aqui; confira os termos | Licença de cada modelo |
 | Cloudflare Vectorize | Não usado | Documentação divergente | | | | | |
 | Groq | Perguntas difíceis | A documentação mostra 100 ou 1.000 pedidos/dia; a central usa 90 | Erro 429 | Não | Não | Confira os termos | Confira os termos |

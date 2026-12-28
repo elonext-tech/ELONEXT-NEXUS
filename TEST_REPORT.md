@@ -28,6 +28,18 @@ A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d
 | Varredura de chaves no repositório | Só valores fictícios dos testes |
 | Código do Windows, `cargo check` para `x86_64-pc-windows-gnu` | Sem erros. Só verificação de tipos: não gerou nem abriu instalador |
 
+### Operação final (28/12/2026), neste computador
+
+| Verificação | Resultado |
+|---|---|
+| Leitor de APK contra o APK 0.1.0 assinado com a chave oficial | Pacote, versão, Android mínimo, processador e certificado `83d622d4…79a5` corretos |
+| SDK Java contra a central em execução local, com esse mesmo APK | Oferta, download interrompido, retomada, arquivo idêntico, segundo executor recusado, relatório aceito |
+| APK sem assinatura, de outro certificado, com dois assinantes, de outro pacote, de depuração ou com versão menor | Todos recusados |
+| Ponta a ponta no Chromium | 22 etapas, com publicação pelo painel e um pedido passando entre dois aparelhos simulados |
+| Automáticos | Vitest 443, SDK Java 23, adaptador contra o POCO `bf8b6ac` compatível |
+
+Não provado: publicar e baixar na central publicada, instalar por cima num celular, Windows. O APK de 0.1.0 serviu só de amostra e não foi publicado.
+
 ## 3. Reais, contra a central publicada, sem credencial
 
 28/12/2026, revisão `7de2f43`, a partir de um servidor em nuvem. Não representa a rede de um celular no Brasil.

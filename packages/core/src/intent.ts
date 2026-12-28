@@ -5,39 +5,50 @@ import { fact } from './memory.ts';
 import { fold, normalize, tokens } from './text.ts';
 export type IntentType = 'command' | 'math' | 'logic' | 'chat' | 'personal' | 'creative' | 'translate' | 'code' | 'clarify' | 'knowledge';
 /** Lista fechada: o servidor só devolve estes nomes e o cliente decide se pode executar. Nunca há comando livre. */
-export const COMMANDS = ['open_app', 'open_site', 'set_alarm', 'set_timer', 'media', 'flashlight', 'volume', 'show_time', 'create_note', 'create_task', 'create_event', 'search_files', 'send_message', 'call', 'forget'] as const;
+export const COMMANDS = ['open_app', 'open_site', 'set_alarm', 'set_timer', 'media', 'flashlight', 'volume', 'show_time', 'create_note', 'create_task', 'create_event', 'search_files', 'send_message', 'call', 'forget', 'operation'] as const;
 export type CommandName = (typeof COMMANDS)[number];
 export interface Command { name: CommandName; args: Record<string, string | number | boolean>; confirm: boolean }
 export interface Intent { type: IntentType; command?: Command; value?: number; /** Pergunta a fazer quando o pedido está incompleto. */ ask?: string; /** Resposta exata, já pronta. */ text?: string }
 
 const cmd = (name: CommandName, args: Command['args'] = {}, confirm = false): Intent => ({ type: 'command', command: { name, args, confirm } });
 const note = (text: string): Intent => { const f = fact(text); return cmd('create_note', { text, ...(f ? { about: f.about } : {}) }); };
+/** Apelidos que no Brasil só têm um sentido depois de "abre". Sozinho, "FF" continua ambíguo e recebe uma pergunta. */
+const APPS: Record<string, string> = { ff: 'free fire', zap: 'whatsapp', zapzap: 'whatsapp', whats: 'whatsapp', wpp: 'whatsapp', insta: 'instagram', face: 'facebook', yt: 'youtube' };
+/** O nome do assistente e a cortesia não fazem parte do pedido. */
+const CALLED = /^(?:(?:ei|ok|oi),? )?(?:(?:it|elonext)\b[,:]? ?|por favor,? )+/i, called = (s: string): string => s.replace(CALLED, '').trim();
+/** Alguém ou algo que a frase sozinha não diz qual é: agir seria adivinhar. */
+const WHO = /^(?:el[ae]s?|ess[ae]|est[ae]|aquel[ae]|voce)(?: (?:pessoa|contato|numero|cara))?$/;
 const QUESTION = /^(?:o que|que|qual|quais|quem|quando|onde|como|por que|quant)\b/;
 
 function command(raw: string): Intent | null {
   if (raw.length > 700) return null;   // o maior comando tem 500 caracteres de texto
-  const f = fold(raw).replace(/[?!]+/g, ' ').replace(/\s+/g, ' ').trim(), n = f.replace(/^(?:elonext,? |por favor,? )+/, '');
+  const f = fold(raw).replace(/[?!]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[ .]+$/, ''), n = called(f);
   let m: RegExpMatchArray | null;
   if (/^(?:que horas (?:sao|e)|que dia e hoje|qual a (?:hora|data)(?: de hoje)?)$/.test(n)) return cmd('show_time');
+  if (/^(?:o )?que (?:e que )?(?:voce|vc|tu) (?:(?:esta|ta|tava|estava) fazendo|fazia)(?: agora| ai)?$/.test(n)) return cmd('operation', { action: 'status' });
   if (QUESTION.test(n)) return null;
+  if (/^(?:cancela|cancele|cancelar)(?: (?:isso|tudo|a operacao|essa operacao|a tarefa))?$/.test(n)) return cmd('operation', { action: 'cancel' });
+  if (/^(?:tent[ae]r?|faz|faca) (?:de novo|novamente|outra vez)$/.test(n)) return cmd('operation', { action: 'retry' });
+  if (/^continu(?:a|e|ar) (?:trabalhando|a operacao|o que (?:voce|vc) (?:estava|tava) fazendo|de onde parou)$/.test(n)) return cmd('operation', { action: 'resume' });
   if ((m = n.match(/^(?:abr[aei]r?|acess[ae]r?|entr[ae]r?) (?:n?o site (?:d[aeo] )?)?((?:https?:\/\/)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|gov|edu|br|io|dev|app|tech|tv)(?:\.br)?(?:\/\S*)?)$/))) return cmd('open_site', { url: m[1]!.startsWith('http') ? m[1]! : 'https://' + m[1] });
-  if ((m = n.match(/^(?:abre|abra|abrir|inicia|inicie|abrir o aplicativo|abre o aplicativo) (?:o |a |meu |minha )?(?:app |aplicativo )?([a-z0-9+ ]{2,30})$/))) return cmd('open_app', { app: m[1]!.trim() });
+  if ((m = n.match(/^(?:abre|abra|abrir|inicia|inicie|abrir o aplicativo|abre o aplicativo) (?:o |a |meu |minha )?(?:app |aplicativo )?([a-z0-9+ ]{2,30})$/))) { const app = m[1]!.trim(); if (!/^(?:aquele|esse|este|aplicativo|app)\b/.test(app)) return cmd('open_app', { app: APPS[app] ?? app }); }
   if ((m = n.match(/\b(?:alarme|despertador|me acord[ae])\b.*?\b(\d{1,2})(?:[:h](\d{2})?)?\b/)) && Number(m[1]) < 24 && Number(m[2] ?? 0) < 60) return cmd('set_alarm', { time: `${m[1]!.padStart(2, '0')}:${m[2] ?? '00'}` });
   if ((m = n.match(/\b(?:timer|temporizador|cronometro)\b.*?(\d+) ?(segundo|minuto|hora|min|seg|h)/))) return cmd('set_timer', { seconds: Number(m[1]) * (m[2]!.startsWith('s') ? 1 : m[2]!.startsWith('m') ? 60 : 3600) });
+  if (/^(?:coloca|coloque|bota|toca|toque|poe) (?:uma |alguma |a |um )?(?:musica|som)$/.test(n)) return cmd('media', { action: 'play' });
   if ((m = n.match(/^(pausa|pause|pausar|para|parar|toca|tocar|toque|continua|continuar|proxima|pula|pular|anterior|volta)\b(?: (?:de tocar )?(?:a |o |essa |esta )?(?:musica|faixa|som|video|podcast))?$/)) && (n.includes(' ') || /^(?:paus|pul|toc)/.test(n))) {
     const a = m[1]!; return cmd('media', { action: /^pa/.test(a) ? 'pause' : /^(?:to|co)/.test(a) ? 'play' : /^(?:pr|pu)/.test(a) ? 'next' : 'previous' });
   }
   if ((m = n.match(/^(liga|ligar|ligue|acende|acenda|desliga|desligar|desligue|apaga|apague) a lanterna$/))) return cmd('flashlight', { on: /^(?:lig|ac)/.test(m[1]!) });
   if ((m = n.match(/^(aumenta|aumente|abaixa|abaixe|diminui|diminua|coloca|coloque) o volume(?: (?:em|para|no) (\d{1,3}))?/))) return cmd('volume', m[2] ? { level: Math.min(100, Number(m[2])) } : { step: m[1]!.startsWith('au') ? 10 : -10 });
-  const text = raw.trim().replace(/[.!]+$/, '');
+  const text = called(raw.trim()).replace(/[.!]+$/, '');
   if ((m = text.match(/^(?:anota|anote|anotar|cria uma nota|crie uma nota|nova nota)(?:\s*:|\s+que|\s+a[ií])?\s+(.{2,500})$/i))) return note(m[1]!);
   if ((m = text.match(/^(?:(?:por favor,? |quero que (?:você |vc |voce )?)?(?:guard[ae]|memoriz[ae]|anot[ae]|n[ãa]o (?:se )?esque[cç]a|lembr[ae](?:-se)?|(?:grav|salv)[ae]|registr[ae])(?: isso| a[ií]| na mem[óo]ria)?(?: de)?(?:\s*:\s*|\s+que\s+)|(?:guard[ae]|memoriz[ae])\s+)(.{2,500})$/i))) return note(m[1]!);
   if ((m = text.match(/^(?:apag|exclu|delet|remov|esque[cç])\S*\s+(?:(?:a|as|minha|minhas|essa) )?(?:nota|anota[cç][ãa]o|lembran[cç]a|mem[óo]ria|o que (?:eu )?(?:guardei|anotei|disse|falei|salvei))\s+(?:de que |que |sobre |de |do |da )?(.{2,200})$/i) ?? text.match(/^(?:apag|exclu|delet|remov|tir)\S*\s+(.{2,200}?) da (?:sua |minha )?mem[óo]ria$/i) ?? text.match(/^esque[cç]\S*\s+(?:de\s+)?(?:que\s+|sobre\s+)?(?!(?:isso|isto|tudo|nada|disso)\b)(.{2,200})$/i))) return cmd('forget', { query: m[1]! }, true);
   if ((m = text.match(/^(?:me lembr[ae]r? (?:de|que)|lembrete[: ]+|cria uma tarefa[: ]+|crie uma tarefa[: ]+|nova tarefa[: ]+|adiciona (?:à|a) (?:minha )?lista[: ]+)\s*(.{2,500})$/i))) return cmd('create_task', { text: m[1]! });
   if ((m = text.match(/^(?:marca|marque|agenda|agende|cria um evento|crie um evento)[: ]+(.{3,300})$/i))) return cmd('create_event', { text: m[1]! });
   if ((m = text.match(/^(?:procura|procure|busca|busque|acha|ache) (?:o |os |um |meus? )?(?:arquivos?|documentos?|pdfs?|planilhas?)\s+(?:de |do |da |sobre |chamado )?(.{2,100})$/i))) return cmd('search_files', { query: m[1]! });
-  if ((m = text.match(/^(?:manda|mande|envia|envie|enviar|mandar) (?:uma )?mensagem (?:para|pra|pro) (?:o |a )?(.{1,60}?)(?: dizendo| falando|:)(?: que)?\s+(.{1,500})$/i))) return cmd('send_message', { to: m[1]!, text: m[2]! }, true);
-  if ((m = text.match(/^(?:liga|ligue|ligar) (?:para|pra|pro) (?:o |a )?(.{1,60})$/i))) return cmd('call', { to: m[1]! }, true);
+  if ((m = text.match(/^(?:manda|mande|envia|envie|enviar|mandar) (?:uma )?mensagem (?:para|pra|pro) (?:o |a )?(.{1,60}?)(?: dizendo| falando|:)(?: que)?\s+(.{1,500})$/i)) && !WHO.test(fold(m[1]!))) return cmd('send_message', { to: m[1]!, text: m[2]! }, true);
+  if ((m = text.match(/^(?:liga|ligue|ligar) (?:para|pra|pro) (?:o |a )?(.{1,60})$/i)) && !WHO.test(fold(m[1]!))) return cmd('call', { to: m[1]! }, true);
   return null;
 }
 
@@ -54,6 +65,10 @@ export function clarify(text: string, talking = false): string | null {
   if (/^(?:o )?que (?:e|significa|quer dizer) ff$/.test(normalize(text).replace(/ (?:a|o) (?=ff$)/, ' '))) return '“FF” pode ser mais de uma coisa: Free Fire (jogo), Final Fantasy (jogo) ou “fast forward” (avançar um vídeo). Qual delas?';
   if (!talking && rewrites(text) && !/[:\n]/.test(text)) return 'Qual texto você quer que eu explique ou reescreva? Cole ele aqui.';
   if (/\?\s*$/.test(text) || QUESTION.test(fold(text).trim())) return null;
+  const plain = called(text.slice(0, 300).trim()).replace(/[.!]+$/, ''), f = fold(plain), to = /^(?:manda|mande|envia|envie|enviar|mandar) (?:uma )?mensagem (?:para|pra|pro) (?:o |a )?(.{1,60})$/i.exec(plain)?.[1];
+  if (/^(?:lig|mand|envi)\w* (?:uma )?(?:mensagem )?(?:para|pra|pro) /.test(f) && WHO.test(f.replace(/^.*? (?:para|pra|pro) (?:o |a )?/, '').replace(/ (?:dizendo|falando)\b.*$/, ''))) return 'Para quem?';
+  if (to) return `O que a mensagem para ${to} deve dizer?`; if (/^(?:abr|inici)\w* (?:aquele|esse|este) (?:app|aplicativo|jogo)\b/.test(f)) return 'Qual aplicativo você quer abrir?';
+  if (/^(?:me )?lembr[ae](?:-me)? (?:disso|disto|isso)$/.test(f)) return 'O que você quer que eu lembre, e quando?'; if (/^(?:cri[ae]|marc[ae]|agend[ae]|marque|agende)r? (?:um |o )?(?:compromisso|evento|reuniao)(?: (?:para )?(?:hoje|amanha|depois de amanha|(?:n[ao] )?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:-feira| feira)?))?$/.test(f)) return 'Qual é o compromisso, e a que horas?';
   const n = normalize(text), bare = MISSING.find(([re]) => re.test(n)); if (bare) return bare[1];
   const m = n.match(MAKE); if (!m) return null; const what = (m[2] ?? '').trim();
   if (!what) return 'O que você quer criar?'; if (tokens(what).length > 1) return null;

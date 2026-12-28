@@ -39,13 +39,25 @@ export const schemas: Record<string, Schema> = {
   RegisterResponse: open(obj({ device_id: str(64), account_id: str(64), token: str(100) }, ['device_id', 'account_id'])),
   LinkResponse: open(obj({ code: str(20), expires_at: int() }, ['code', 'expires_at'])),
   FirebaseRequest: obj({ id_token: str(4000, { minLength: 20 }) }, ['id_token']),
-  Settings: obj({ sync_conversations: bool, share_default: bool, allow_training_providers: { type: 'boolean', description: 'Permite provedores gratuitos que podem usar o conteúdo para melhorar os modelos deles.' } }),
+  Settings: obj({ sync_conversations: bool, sync_operations: { type: 'boolean', description: 'Permite pedir e acompanhar operações entre os aparelhos da conta.' }, share_default: bool, allow_training_providers: { type: 'boolean', description: 'Permite provedores gratuitos que podem usar o conteúdo para melhorar os modelos deles.' } }),
   SyncRequest: obj({
     since: int({ minimum: 0 }), limit: int({ minimum: 1, maximum: 500 }),
     changes: list(obj({ collection: str(20, { enum: COLLECTIONS }), id: str(64, { minLength: 1, pattern: '^[\\w-]+$' }), base_rev: int({ minimum: 0 }), deleted: bool, data: { type: 'object', additionalProperties: true } }, ['collection', 'id', 'base_rev']), 100),
   }, ['since']),
   SyncItem: open(obj({ collection: str(20), id: str(64), rev: int(), deleted: bool, data: { type: 'object', additionalProperties: true }, updated_at: int() }, ['collection', 'id', 'rev', 'deleted'])),
   SyncResponse: open(obj({ rev: int(), more: bool, items: list(ref('SyncItem'), 500), conflicts: list(ref('SyncItem'), 100), rejected: list(open(obj({ id: str(64), reason: str(200) }, ['id', 'reason'])), 100) }, ['rev', 'more', 'items', 'conflicts', 'rejected'])),
+  UpdateResponse: open(obj({ update: ref('Release') })),
+  Release: open(obj({ id: str(64), platform: str(10), package: str(200), channel: str(10, { enum: ['stable', 'beta'] }), version_code: int(), version_name: str(40), size: int(), sha256: str(64), cert_sha256: str(64, { description: 'Certificado lido do APK. Vazio: instalador de computador sem assinatura.' }), min_sdk: int(), abis: list(str(20), 10), notes: str(4000), published_at: int(), path: str(200, { description: 'Baixe daqui com a mesma credencial. Aceita Range e If-Range.' }) }, ['id', 'package', 'version_code', 'version_name', 'size', 'sha256', 'path'])),
+  OperationRequest: obj({ id: str(64, { minLength: 16, pattern: '^[\\w-]+$', description: 'UUID criado pelo aparelho. Repetir não duplica.' }), title: str(200, { minLength: 1 }), command: obj({ name: str(40), args: { type: 'object', additionalProperties: true } }, ['name', 'args']), target: str(64) }, ['id', 'title', 'command']),
+  OperationChange: obj({ state: str(10, { enum: ['claim', 'queued', 'running', 'waiting', 'paused', 'done', 'failed', 'canceled'], description: 'claim: este aparelho vai executar. queued: a pessoa pediu para tentar de novo. canceled: de qualquer aparelho. Os demais são só do executor, com lease.' }), lease: str(64), code: str(60, { pattern: '^[a-z0-9_.-]*$' }), progress: int({ minimum: 0, maximum: 100 }), result: str(1000) }, ['state']),
+  Operation: open(obj({ id: str(64), title: str(200), command: ref('OperationCommand'), origin: str(64), target: str(64), executor: str(64), state: str(10, { enum: ['queued', 'running', 'waiting', 'paused', 'done', 'failed', 'canceled', 'expired'] }), code: str(60), progress: int(), result: str(1000), attempts: int(), rev: int(), created_at: int(), updated_at: int(), lease: str(64, { description: 'Só na resposta do claim, e só para quem vai executar.' }), lease_until: int() }, ['id', 'title', 'command', 'origin', 'state', 'attempts', 'rev'])),
+  OperationCommand: open(obj({ name: str(40), args: { type: 'object', additionalProperties: true } }, ['name', 'args'])),
+  OperationList: open(obj({ rev: int(), more: bool, items: list(ref('Operation'), 100) }, ['rev', 'more', 'items'])),
+  DiagnosticReport: obj({
+    consent: { type: 'boolean', description: 'A pessoa viu o conteúdo e mandou enviar.' }, app_version: str(40, { pattern: '^[\\w.+-]*$' }), version_code: int({ minimum: 0 }), model: str(60, { pattern: '^[\\w .()+-]*$' }), sdk: int({ minimum: 0 }),
+    checks: list(obj({ id: str(60, { pattern: '^[a-z0-9_.-]+$' }), state: str(8, { enum: ['ok', 'warn', 'fail', 'unknown'] }), code: str(60, { pattern: '^[a-z0-9_.-]*$' }), value: int() }, ['id', 'state']), 100),
+    events: list(obj({ code: str(60, { pattern: '^[a-z0-9_.-]+$' }), count: int({ minimum: 0 }), last_at: int({ minimum: 0 }) }, ['code', 'count']), 200),
+  }, ['consent', 'checks'], 'Só códigos e números. Texto livre não é aceito.'),
   Problem: open(obj({ type: str(100), title: str(300), status: int(), code: str(40), detail: str(1000), retry_after: int(), request_id: str(64) }, ['title', 'status', 'code'])),
   Any: { type: 'object', additionalProperties: true },
   AdminLogin: obj({ token: str(200, { minLength: 1 }), totp: str(6, { pattern: '^\\d{6}$' }) }, ['token', 'totp']),
@@ -55,6 +67,8 @@ export const schemas: Record<string, Schema> = {
   AdminKnowledge: obj({ action: str(12, { enum: ['approve', 'reject', 'quarantine', 'edit', 'archive'] }), body: str(8000), reason: str(500) }, ['action']),
   AdminReview: obj({ action: str(5, { enum: ['right', 'wrong', 'fix'] }), text: str(4000) }, ['action']),
   AdminIngest: obj({ items: list(obj({ title: str(500, { minLength: 1 }), body: str(8000, { minLength: 1 }), url: str(2000), source: str(60, { minLength: 1 }), license: str(100, { minLength: 1 }), author: str(300), topic: str(40), language: str(5), published_at: str(30) }, ['title', 'body', 'source', 'license']), 50) }, ['items']),
+  AdminRelease: obj({ platform: str(10, { enum: ['android', 'windows', 'linux', 'macos'] }), channel: str(10, { enum: ['stable', 'beta'] }), size: int({ minimum: 1, maximum: 100 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), notes: str(4000), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$', description: 'Só para computador. No Android, a versão sai do APK.' }) }, ['platform', 'channel', 'size', 'sha256']),
+  AdminReleaseAction: obj({ action: str(10, { enum: ['publish', 'withdraw', 'discard'] }) }, ['action']),
   AdminRestore: obj({ ndjson: str(1_400_000, { minLength: 1 }), sha256: str(64) }, ['ndjson']),
 };
 
@@ -78,6 +92,12 @@ export const OPERATIONS: Op[] = [
   ['post', '/v1/search', 'Pesquisa no conhecimento guardado', 'SearchRequest', 'SearchResponse', 'device'],
   ['post', '/v1/feedback', 'Avalia uma resposta', 'FeedbackRequest', 'Any', 'device'],
   ['post', '/v1/sync', 'Envia e recebe mudanças da memória pessoal', 'SyncRequest', 'SyncResponse', 'device'],
+  ['get', '/v1/updates', 'Versão mais nova que serve neste aparelho, ou null', null, 'UpdateResponse', 'device'],
+  ['get', '/v1/updates/{id}', 'O arquivo da versão; aceita Range para continuar', null, 'File', 'device'],
+  ['get', '/v1/operations', 'Operações da conta que mudaram desde a revisão informada', null, 'OperationList', 'device'],
+  ['post', '/v1/operations', 'Registra uma operação para este ou outro aparelho', 'OperationRequest', 'Operation', 'device'],
+  ['post', '/v1/operations/{id}', 'Pega, atualiza, conclui, cancela ou tenta de novo', 'OperationChange', 'Operation', 'device'],
+  ['post', '/v1/diagnostics', 'Envia o relatório técnico que a pessoa autorizou', 'DiagnosticReport', 'Any', 'device'],
   ['get', '/v1/models', 'Modelos disponíveis', null, 'Any', 'device'],
   ['get', '/v1/knowledge/status', 'Tamanho e estado do conhecimento coletivo', null, 'Any', 'device'],
   ['get', '/v1/account', 'Conta e consentimentos', null, 'Any', 'device'],
@@ -103,19 +123,29 @@ export const OPERATIONS: Op[] = [
   ['post', '/admin/v1/restore', 'Restaura páginas exportadas; repetir não duplica', 'AdminRestore', 'Any', 'admin'],
   ['get', '/admin/v1/diagnostics', 'Estado de cada integração', null, 'Any', 'admin'],
   ['post', '/admin/v1/diagnostics/{id}', 'Testa uma integração com uma chamada mínima (10 por dia)', null, 'Any', 'admin'],
+  ['get', '/admin/v1/releases', 'Versões do aplicativo', null, 'Any', 'admin'],
+  ['post', '/admin/v1/releases', 'Começa o envio de uma versão', 'AdminRelease', 'Any', 'admin'],
+  ['put', '/admin/v1/releases/{id}', 'Envia um pedaço do arquivo (?part=0…)', null, 'Any', 'admin'],
+  ['post', '/admin/v1/releases/{id}', 'Confere e publica, retira ou descarta', 'AdminReleaseAction', 'Any', 'admin'],
+  ['get', '/admin/v1/reports', 'Relatórios de diagnóstico enviados', null, 'Any', 'admin'],
   ['post', '/admin/v1/maintenance', 'Roda a manutenção agora', null, 'Any', 'admin'],
 ];
 
+const QUERY: Record<string, Array<[string, Schema]>> = {
+  '/v1/updates': [['platform', str(10, { enum: ['android', 'windows', 'linux', 'macos'] })], ['package', str(200)], ['channel', str(10, { enum: ['stable', 'beta'] })], ['version_code', int()], ['sdk', int()], ['abi', str(100, { description: 'Separados por vírgula, na ordem de preferência.' })]],
+  '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]],
+};
 const problem = { description: 'Erro padronizado', content: { 'application/problem+json': { schema: ref('Problem') } } };
 export const openapi = {
   openapi: '3.1.0', info: { title: 'ELONEXT NEXUS', version: '1.0.0', description: 'API da central de inteligência. Horários em segundos Unix. Clientes ignoram campos desconhecidos.' },
   paths: OPERATIONS.reduce<Record<string, Record<string, unknown>>>((p, [method, path, summary, body, response, auth]) => {
-    const params: unknown[] = [...path.matchAll(/\{(\w+)\}/g)].map((m) => ({ name: m[1], in: 'path', required: true, schema: { type: 'string' } }));
+    const query = QUERY[path] ?? [], params: unknown[] = [...path.matchAll(/\{(\w+)\}/g)].map((m) => ({ name: m[1], in: 'path', required: true, schema: { type: 'string' } }));
+    for (const [name, schema] of query) params.push({ name, in: 'query', required: false, schema });
     if (['/v1/ask', '/v1/sync', '/v1/feedback'].includes(path)) params.push({ name: 'Idempotency-Key', in: 'header', required: false, schema: str(64), description: 'Repetir com a mesma chave devolve a mesma resposta por 24 h.' });
     (p[path] ??= {})[method] = {
       summary, ...(params.length ? { parameters: params } : {}), security: auth === 'none' ? [] : auth === 'admin' ? [{ admin: [] }] : [{ device: [] }, { cookie: [] }],
       ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: ref(body) } } } } : {}),
-      responses: { 200: { description: 'OK', content: { [path.endsWith('/stream') ? 'text/event-stream' : 'application/json']: { schema: ref(response) } } }, default: problem },
+      responses: { 200: { description: 'OK', content: response === 'File' ? { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } : { [path.endsWith('/stream') ? 'text/event-stream' : 'application/json']: { schema: ref(response) } } }, default: problem },
     };
     return p;
   }, {}),
