@@ -1,0 +1,3 @@
+#!/bin/sh
+# Impede que uma credencial entre no histórico. Ligado por "npm install" (prepare).
+exec node scripts/secrets.ts --staged

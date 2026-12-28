@@ -18,6 +18,7 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npm run secrets
       - run: npm run typecheck
       - run: npm run build
       - run: npx vitest run

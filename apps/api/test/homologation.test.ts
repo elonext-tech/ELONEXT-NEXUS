@@ -5,13 +5,14 @@ let n: Nexus; afterEach(() => n?.stop());
 const SB = { SUPABASE_URL: 'https://projetoteste1.supabase.co/rest/v1/ ', SUPABASE_SERVICE_KEY: 'sb_secret_abc' };
 const ALL = { NEXUS_ENV: 'homologacao', GROQ_API_KEY: 'gsk_boa', OPENROUTER_API_KEY: 'or', GEMINI_API_KEY: 'gm', FIREBASE_PROJECT_ID: 'p', ...SB };
 const tick = async (): Promise<void> => { await (await n.mf.getWorker()).scheduled({ cron: '*/2 * * * *' } as any); };
-const run = async (): Promise<any> => { for (let i = 0; i < STEPS.length; i++) await tick(); return (await n.call('GET', '/v1/homologation')).json; };
+const view = async (): Promise<any> => { await n.sql("INSERT OR REPLACE INTO flags(key,value) VALUES('homologation.public','on')"); return (await n.call('GET', '/v1/homologation')).json; };
+const run = async (): Promise<any> => { for (let i = 0; i < STEPS.length; i++) await tick(); return (await view()); };
 let saved: any; const auth: Array<string | null> = [];
 const net = (u: URL, b: any, h: Headers): any => {
   if (u.hostname.endsWith('supabase.co')) { auth.push(h.get('authorization')); if (u.pathname !== '/rest/v1/nexus_backup') return { status: 404 }; if (b?.ndjson !== undefined) saved = b; return { json: saved ? [saved] : [] }; }
   if (u.hostname === 'www.googleapis.com') return { json: { keys: [] } };
   if (u.hostname === 'api.groq.com') { if (h.get('authorization') !== 'Bearer gsk_boa') return { status: 401 }; return u.pathname.endsWith('/models') ? { json: { data: [{ id: 'openai/gpt-oss-120b' }] } } : { json: { choices: [{ message: { content: 'O baço filtra o sangue [1].' } }], usage: { total_tokens: 321 } } }; }
-  if (u.hostname === 'openrouter.ai') return u.pathname.endsWith('/key') ? { json: { data: { is_free_tier: true } } } : chat('ok');
+  if (u.hostname === 'openrouter.ai') return u.pathname.endsWith('/key') ? { json: { data: { is_free_tier: true } } } : u.pathname.endsWith('/endpoints') ? { json: { data: { endpoints: [{}] } } } : chat('ok');
   if (u.hostname.startsWith('generativelanguage')) return { json: { data: [{ id: 'models/gemini-3.5-flash-lite' }] } };
   if (/wikipedia/.test(u.hostname)) return /ba.o/i.test(decodeURIComponent(u.search)) ? wiki('Baço', 'O baço é um órgão do corpo humano que filtra o sangue e serve para a defesa.') : wiki('Osmose', 'Osmose é a passagem de água por uma membrana semipermeável.');
   return empty;
@@ -33,7 +34,7 @@ test('chave nova do Supabase vai só em apikey; a antiga, que é JWT, também em
 });
 test('passo interrompido vira falha e não trava os outros; fora de ambiente real nada roda', async () => {
   n = await Nexus.start({ NEXUS_ENV: 'homologacao' }); n.net = net; await tick(); await n.sql("UPDATE homologation SET state='running', at=at-600"); await tick();
-  const r = (await n.call('GET', '/v1/homologation')).json; expect(r.steps[0]).toMatchObject({ state: 'failed', detail: { error: 'interrompido pelo limite do servidor' } }); expect(r.steps).toHaveLength(2); expect(r.done).toBe(false); await n.stop();
-  n = await Nexus.start(); await tick(); expect((await n.call('GET', '/v1/homologation')).json.steps).toEqual([]);
+  const r = (await view()); expect(r.steps[0]).toMatchObject({ state: 'failed', detail: { error: 'interrompido pelo limite do servidor' } }); expect(r.steps).toHaveLength(2); expect(r.done).toBe(false); await n.stop();
+  n = await Nexus.start(); await tick(); expect((await view()).steps).toEqual([]);
 });
-test('o resultado sai do ar depois de sete dias', async () => { n = await Nexus.start({ NEXUS_ENV: 'homologacao' }); await tick(); await n.sql('UPDATE homologation SET at=at-8*86400'); expect((await n.call('GET', '/v1/homologation')).json.steps).toEqual([]); });
+test('o resultado sai do ar depois de sete dias', async () => { n = await Nexus.start({ NEXUS_ENV: 'homologacao' }); await tick(); await n.sql('UPDATE homologation SET at=at-8*86400'); expect((await view()).steps).toEqual([]); });

@@ -43,7 +43,7 @@ describe('linguagem', () => {
 describe('privacidade', () => {
   test.each([
     ['meu cpf é 529.982.247-25', 'cpf'], ['cartão 4111 1111 1111 1111', 'card'], ['escreve para ana@exemplo.com', 'email'],
-    ['liga para (11) 98765-4321', 'phone'], ['minha senha é azul123', 'secret'], ['chave sk-abcdefghijklmnopqrstuvwxyz123456', 'secret'],
+    ['liga para (11) 98765-4321', 'phone'], ['minha senha é azul123', 'secret'], ['chave sk-' + 'abcdefghijklmnopqrstuvwxyz123456', 'secret'],
     ['estou em -23.55052, -46.633308', 'location'], ['empresa 11.222.333/0001-81', 'cnpj'],
   ])('%s → %s', (t, kind) => { expect(scan(t).kinds).toContain(kind); expect(redact(t)).toContain('[removido]'); });
   test('números comuns não são dados pessoais', () => {

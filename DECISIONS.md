@@ -21,3 +21,7 @@
 | 17 | Publicação pela montagem da própria Cloudflare (Workers Builds), só da `main`; sessão do Claude ou GitHub como alternativas | O GitHub Actions da organização está parado por cobrança, e o orçamento é zero | Depende de aceitar o PR na `main` |
 | 18 | Design por contrato, sem arte provisória | O design oficial está em outro projeto | Interface sóbria até ele chegar |
 | 19 | Homologação real feita pela própria central, por agendamento, com resultado público por sete dias | Só ela tem os segredos; assim ninguém precisa mostrá-los nem abrir o painel | Quem tiver o endereço vê quais serviços funcionam |
+| 20 | Resultado da homologação só no painel; muda a decisão 19 | Terminadas as provas, não há motivo para ficar aberto | Para mostrar a alguém, é preciso ligar `homologation.public` |
+| 21 | Freio de rajada na memória, e não o limitador da Cloudflare | Não há confirmação de que o limitador seja gratuito | O freio é aproximado; os tetos diários seguram o resto |
+| 22 | App Check mede antes de exigir | Exigir de início derrubaria aparelhos legítimos | A proteção só vale quando for ligada |
+| 23 | Aparelho sem uso por 365 dias perde o acesso, e conta inalcançável é apagada | Guardar dado sem finalidade contraria a LGPD | Quem não vinculou o Google perde a memória depois de um ano parado |

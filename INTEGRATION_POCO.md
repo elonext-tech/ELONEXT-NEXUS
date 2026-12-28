@@ -18,6 +18,17 @@ Pré-condição: autorização do proprietário e a central publicada em homolog
 
 Aceite no aparelho: com a opção desligada, nenhuma conexão com a central; em modo avião, tudo o que funcionava continua; ligada, uma pergunta de conhecimento traz fonte; cancelar interrompe na hora; "apagar conta" limpa o cache e a credencial.
 
+## App Check, quando a integração for autorizada
+
+A central já confere o App Check e, por enquanto, só mede. O aplicativo envia a prova no cabeçalho `X-Firebase-AppCheck`, no cadastro e nas perguntas.
+
+- Use o provedor Play Integrity. O aplicativo é distribuído fora da Google Play, então **não exija** `PLAY_RECOGNIZED` nem `LICENSED`: exija só a integridade do aparelho. Caso contrário, todo aparelho de homologação é recusado.
+- O limite gratuito é de 10.000 verificações por dia. Reaproveite a prova até ela vencer.
+- Sem Play Services ou sem a prova, o aplicativo continua no modo local.
+- A exigência só é ligada no painel (`appcheck.android`) depois que as medidas mostrarem os aparelhos reais passando.
+
+Para o agente do POCO, os três achados de segurança do Android estão em [SECURITY_REPORT.md](SECURITY_REPORT.md), P1 a P3.
+
 ## Como se comporta
 
 | Assunto | Comportamento |

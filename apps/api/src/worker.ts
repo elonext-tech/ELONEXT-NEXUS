@@ -1,14 +1,15 @@
 import { openapi } from '@nexus/contracts';
 import { clip } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
-import { ask, type Answer, type AskRequest } from './ask.ts';
-import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminLogin, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
+import { appCheck } from './appcheck.ts';
+import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
+import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Ctx, type Env } from './env.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
-import { audit, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
+import { audit, burst, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
 import { diagnose, diagnostics } from './diagnostics.ts';
 import { advance, homologation } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
@@ -17,10 +18,11 @@ import { deleteAccount, exportAccount, sync } from './sync.ts';
 
 interface Call { e: Env; r: Request; ctx: Ctx; url: URL; id: string }
 type Handler = (c: Call) => Promise<Response>;
-const VERSION = '0.1.0', KB = 1024;
+const VERSION = '0.1.0', KB = 1024, SESSION = 180 * 86_400;
 
 async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Promise<void> {
   if (f['ask.enabled'] === 'off') throw new ApiError('unavailable', 'Perguntas desligadas pelo administrador.');
+  await appCheck(c.e, f, c.r, who.platform);
   if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
   if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
 }
@@ -41,7 +43,7 @@ async function once(c: Call, who: Principal, raw: string, run: () => Promise<unk
 }
 
 async function askStream(c: Call): Promise<Response> {
-  const who = await principal(c.e, c.r), { body } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); await allowAsk(c, who, f);
+  const who = await principal(c.e, c.r), { body } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f);
   const stop = new AbortController(), enc = new TextEncoder(); let open = true;
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
@@ -57,23 +59,26 @@ async function askStream(c: Call): Promise<Response> {
 
 const device = (h: (c: Call, who: Principal) => Promise<Response>): Handler => async (c) => h(c, await principal(c.e, c.r));
 const owner = (h: Handler): Handler => async (c) => { await admin(c.e, c.r); return h(c); };
+/** Ação sensível do painel: além de entrar, o código de 6 dígitos precisa ser recente. */
+const sensitive = (h: Handler): Handler => async (c) => { await confirmed(c.e, c.r); return h(c); };
 const itemId = (c: Call): number => { const n = Number(c.id); if (!Number.isSafeInteger(n) || n < 1) throw new ApiError('not_found'); return n; };
 
+const isPublic = ([k]: [string, unknown]): boolean => !/^\/admin|^Admin/.test(k), PUBLIC_API = { ...openapi, paths: Object.fromEntries(Object.entries(openapi.paths).filter(isPublic)), components: { ...openapi.components, schemas: Object.fromEntries(Object.entries(openapi.components.schemas).filter(isPublic)) } };
 const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/health': { GET: async (c) => { let ok = false; try { ok = !!(await db.one(c.e, 'SELECT 1')); } catch { /* informado abaixo */ } return json({ status: ok ? 'ok' : 'degraded', database: ok ? 'ok' : 'indisponível', time: now() }); } },
   '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
   '/v1/capabilities': { GET: async (c) => json(capabilities(c.e, await flags(c.e))) },
-  '/v1/homologation': { GET: async (c) => json(await homologation(c.e)) },
-  '/v1/openapi.json': { GET: async () => json(openapi) },
+  '/v1/homologation': { GET: async (c) => { if ((await flags(c.e))['homologation.public'] !== 'on') await admin(c.e, c.r); return json(await homologation(c.e)); } },
+  '/v1/openapi.json': { GET: async () => json(PUBLIC_API) },
   '/v1/devices/register': { POST: async (c) => {
-    const { body } = await readBody<Register>(c.r, 'RegisterRequest', 4 * KB); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
+    const { body } = await readBody<Register>(c.r, 'RegisterRequest', 4 * KB); await appCheck(c.e, await flags(c.e), c.r, body.platform); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
     if (c.r.headers.get('origin') !== c.url.origin) throw new ApiError('forbidden', 'Origem não permitida.');
-    return json({ device_id: d.device_id, account_id: d.account_id }, { 'set-cookie': setCookie(COOKIE, d.token, 180 * 86_400) });
+    return json({ device_id: d.device_id, account_id: d.account_id }, { 'set-cookie': setCookie(COOKIE, d.token, SESSION) });
   } },
   '/v1/devices/link': { POST: device(async (c, who) => json(await linkCode(c.e, who))) },
   '/v1/devices': { GET: device(async (c, who) => json({ current: who.deviceId, items: await db.all(c.e, 'SELECT id,platform,app_version,name,created_at FROM devices WHERE account_id=?', who.accountId) })) },
   '/v1/devices/:id': { DELETE: device(async (c, who) => { if (!(await db.all(c.e, 'DELETE FROM devices WHERE id=? AND account_id=? RETURNING id', c.id, who.accountId)).length) throw new ApiError('not_found'); return json({ ok: true }); }) },
-  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); await allowAsk(c, who, f); return once(c, who, raw, async () => { const a = await ask(c.e, f, who, body); measure(c, a); return a; }); }) },
+  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f); return once(c, who, raw, async () => { const a = await ask(c.e, f, who, body); measure(c, a); return a; }); }) },
   '/v1/ask/stream': { POST: askStream },
   '/v1/search': { POST: device(async (c, who) => {
     const { body: b } = await readBody<{ query: string; limit?: number; topic?: string; cursor?: string }>(c.r, 'SearchRequest', 8 * KB), f = await flags(c.e); await allowAsk(c, who, f);
@@ -85,7 +90,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/models': { GET: device(async (c) => { const f = await flags(c.e); return json({ items: providersView(c.e, f).filter((p) => p.available) }); }) },
   '/v1/knowledge/status': { GET: device(async (c) => json(await knowledgeStatus(c.e))) },
   '/v1/account': {
-    GET: device(async (_, who) => json({ id: who.accountId, device_id: who.deviceId, settings: who.settings })),
+    GET: device(async (c, who) => { const t = c.r.headers.get('authorization') ? '' : cookie(c.r, COOKIE); return json({ id: who.accountId, device_id: who.deviceId, settings: who.settings }, t ? { 'set-cookie': setCookie(COOKIE, t, SESSION) } : {}); }),
     PATCH: device(async (c, who) => { const { body } = await readBody<Settings>(c.r, 'Settings', 4 * KB), settings = { ...who.settings, ...body }; await db.run(c.e, 'UPDATE accounts SET settings=? WHERE id=?', JSON.stringify(settings), who.accountId); return json({ id: who.accountId, settings }); }),
     DELETE: device(async (c, who) => { await deleteAccount(c.e, who); return json({ ok: true }, { 'set-cookie': setCookie(COOKIE, '', 0) }); }),
   },
@@ -94,13 +99,15 @@ const ROUTES: Record<string, Record<string, Handler>> = {
 
   '/admin/v1/login': { POST: async (c) => { const { body } = await readBody<{ token: string; totp: string }>(c.r, 'AdminLogin', 2 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminLogin(c.e, c.r, body), 3600) }); } },
   '/admin/v1/logout': { POST: async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions WHERE token_hash=?', await admin(c.e, c.r)); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); } },
+  '/admin/v1/confirm': { POST: async (c) => { const session = await admin(c.e, c.r), { body } = await readBody<{ totp: string }>(c.r, 'AdminConfirm', KB); await confirm(c.e, session, body.totp); return json({ ok: true }); } },
+  '/admin/v1/sessions': { DELETE: owner(async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions'); await audit(c.e, 'administrador', 'encerrar sessões', ''); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); }) },
   '/admin/v1/overview': { GET: owner(async (c) => json(await overview(c.e, await flags(c.e)))) },
-  '/admin/v1/knowledge': { GET: owner(async (c) => json(await listKnowledge(c.e, c.url.searchParams))), POST: owner(async (c) => { const { body } = await readBody<{ items: NewItem[] }>(c.r, 'AdminIngest', 500 * KB), r = await ingest(c.e, body.items, 'administrador'); await audit(c.e, 'administrador', 'incluir', '', `${r.added} itens`); return json({ added: r.added, rejected: r.rejected }); }) },
-  '/admin/v1/knowledge/:id': { GET: owner(async (c) => json(await knowledgeItem(c.e, itemId(c)))), POST: owner(async (c) => { const { body } = await readBody<any>(c.r, 'AdminKnowledge', 40 * KB); return json(await changeKnowledge(c.e, itemId(c), body)); }) },
-  '/admin/v1/flags': { POST: owner(async (c) => { const { body } = await readBody<{ key: string; value: string }>(c.r, 'AdminFlag', 2 * KB); await setFlag(c.e, body.key, body.value); await audit(c.e, 'administrador', 'ajuste', body.key, body.value); return json({ ok: true }); }) },
+  '/admin/v1/knowledge': { GET: owner(async (c) => json(await listKnowledge(c.e, c.url.searchParams))), POST: sensitive(async (c) => { const { body } = await readBody<{ items: NewItem[] }>(c.r, 'AdminIngest', 500 * KB), r = await ingest(c.e, body.items, 'administrador'); await audit(c.e, 'administrador', 'incluir', '', `${r.added} itens`); return json({ added: r.added, rejected: r.rejected }); }) },
+  '/admin/v1/knowledge/:id': { GET: owner(async (c) => json(await knowledgeItem(c.e, itemId(c)))), POST: sensitive(async (c) => { const { body } = await readBody<any>(c.r, 'AdminKnowledge', 40 * KB); return json(await changeKnowledge(c.e, itemId(c), body)); }) },
+  '/admin/v1/flags': { POST: sensitive(async (c) => { const { body } = await readBody<{ key: string; value: string }>(c.r, 'AdminFlag', 2 * KB); await setFlag(c.e, body.key, body.value); await audit(c.e, 'administrador', 'ajuste', body.key, body.value); return json({ ok: true }); }) },
   '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100') })) },
-  '/admin/v1/export': { GET: owner(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },
-  '/admin/v1/restore': { POST: owner(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
+  '/admin/v1/export': { GET: sensitive(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },
+  '/admin/v1/restore': { POST: sensitive(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
   '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e)))) },
   '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e), c.id))) },
   '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
@@ -122,8 +129,9 @@ export default {
     const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
     const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};
     if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-max-age': '86400' } : {}) } });
-    let res: Response;
+    let res: Response; const ip = r.headers.get('cf-connecting-ip');
     try {
+      if (ip && !burst('i' + ip, 300)) throw new ApiError('rate_limited', '', 60);
       const to = route(url.pathname); if (!to) { if (e.ASSETS && r.method === 'GET' && !/^\/(?:admin\/)?v1\//.test(url.pathname)) return e.ASSETS.fetch(r); throw new ApiError('not_found'); }
       const method = r.method === 'POST' && r.headers.get('x-http-method-override') === 'PATCH' ? 'PATCH' : r.method;   // HttpURLConnection não envia PATCH
       const h = Object.hasOwn(to.methods, method) ? to.methods[method] : undefined; if (!h) throw new ApiError('method_not_allowed');

@@ -6,7 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY'] };
+export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'FIREBASE_PROJECT_NUMBER', 'FIREBASE_WEB_API_KEY', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY'] };
 type Env = Record<string, string | undefined>;
 export const chosen = (env: Env): Record<string, string> => Object.fromEntries([...SECRETS.need, ...SECRETS.extra].filter((k) => env[k]?.trim()).map((k) => [k, env[k]!.trim()]));
 /** Tudo que impede publicar, de uma vez, com o nome e nunca com o valor. */

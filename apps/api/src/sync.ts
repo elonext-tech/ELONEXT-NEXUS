@@ -11,7 +11,7 @@ const MAX_ITEMS = 5000, MAX_ITEM = 16_000;
 export async function sync(e: Env, who: Principal, b: { since: number; limit?: number; changes?: Change[] }) {
   const rejected: Array<{ id: string; reason: string }> = [], seen = new Set<string>(), ok: Array<Record<string, unknown>> = [];
   for (const c of b.changes ?? []) {
-    const data = c.deleted ? null : JSON.stringify(c.data ?? {}), secret = data ? scan(data).kinds.some((k) => k === 'secret' || k === 'card') : false, k = c.collection + '/' + c.id;
+    const data = c.deleted ? null : JSON.stringify(c.data ?? {}), secret = data && data.length <= MAX_ITEM ? scan(data).kinds.some((k) => k === 'secret' || k === 'card') : false, k = c.collection + '/' + c.id;
     const reason = seen.has(k) ? 'repetido no mesmo envio' : c.collection === 'conversation' && !who.settings.sync_conversations && !c.deleted ? 'conversas exigem autorização' : secret ? 'senha ou cartão não é sincronizado' : data && data.length > MAX_ITEM ? 'item grande demais' : '';
     if (reason) rejected.push({ id: c.id, reason }); else { seen.add(k); ok.push({ c: c.collection, i: c.id, b: c.base_rev, d: data, x: c.deleted ? 1 : 0 }); }
   }
