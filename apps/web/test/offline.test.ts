@@ -43,3 +43,6 @@ test('respostas guardadas têm teto e validade', async () => {
 test('conversa sem autorização nunca sai do aparelho; busca pessoal é local', async () => {
   const s = new Server(), a = await Store.open(memoryKv(), s); await a.put('conversation', { turns: [] }, 'c', true); await a.put('note', { text: 'O médico atende na terça' }); await a.sync(); expect([...s.rows.keys()].some((k) => k.startsWith('conversation'))).toBe(false); expect(a.list('conversation')).toHaveLength(1); expect(a.find('o que anotei sobre médicos?')).toHaveLength(1);
 });
+test('sem cofre no computador, o acesso vale só até fechar', async () => {
+  const { vaultToken } = await import('../src/platform.ts'), broken = async () => { throw 'sem cofre'; }, a = vaultToken(broken as never); expect(await a.load()).toBeNull(); await a.save('nxd_x'); expect(await a.load()).toBe('nxd_x'); expect(await vaultToken(broken as never).load()).toBeNull();
+});

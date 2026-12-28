@@ -22,6 +22,7 @@ export class Admin {
     if (!r.ok) throw new Error(`${path}: ${r.status} ${((await r.json().catch(() => ({}))) as any).title ?? ''}`); return r;
   }
   async login(token: string, secret: string): Promise<this> { this.cookie = (await this.call('POST', '/admin/v1/login', { token, totp: totp(secret) })).headers.get('set-cookie')!.split(';')[0]!; return this; }
+  async json(method: string, path: string, body?: unknown): Promise<any> { return (await this.call(method, '/admin/v1/' + path, body)).json(); }
   async export(): Promise<string> {
     let all = '', after = '0';
     for (;;) { const r = await this.call('GET', '/admin/v1/export?after=' + after), page = await r.text(); if (sha(page) !== r.headers.get('x-sha256')) throw new Error('Página corrompida no caminho.'); all += page; const next = r.headers.get('x-next'); if (!next) return all; after = next; }

@@ -12,3 +12,7 @@ apps/desktop/src-tauri/gen/
 coverage/
 sdk/java/.gradle/
 sdk/java/build/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+apps/api/.secrets.json
+apps/api/wrangler.deploy.json

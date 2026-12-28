@@ -6,7 +6,7 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { browserKv } from './kv.ts';
 import { Offline } from './offline.ts';
-import { platform, type Platform } from './platform.ts';
+import { platform, type Files, type Found, type Platform } from './platform.ts';
 import { Store, agenda, type Item, type Outcome } from './store.ts';
 import { Brand, Field, Icon, Robot, Source, formData, when } from './ui.tsx';
 import { canListen, canSpeak, listen, silence, speak } from './voice.ts';
@@ -40,6 +40,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
     const t = String(c.args.text ?? '');
     if (c.name === 'create_note') { await app.store.put('note', { text: t }); return 'Anotado.'; }
     if (c.name === 'create_task') { await app.store.put('task', { text: t, done: false }); return 'Tarefa criada.'; }
+    if (c.name === 'search_files' && app.host.files) { sessionStorage.setItem('files', String(c.args.query ?? '')); location.hash = 'pesquisa'; return 'Veja em Pesquisa.'; }
     if (c.name === 'create_event') { sessionStorage.setItem('event', t); location.hash = 'memoria'; return 'Escolha a data e a hora em Memória.'; }
     try { return await app.host.run(c) ?? 'Este comando não existe aqui. No Android, use o aplicativo ELONEXT.'; } catch (x) { return typeof x === 'string' ? x : say(x); }
   }
@@ -84,7 +85,14 @@ function Search({ app }: { app: App }) {
   const [items, setItems] = useState<Hit[] | null>(null), [next, setNext] = useState<string>(), [q, setQ] = useState(''), [problem, setProblem] = useState('');
   const run = async (query: string, cursor?: string) => { setProblem(''); try { const r = await app.client.search(query, cursor); setQ(query); setItems((o) => cursor ? [...o ?? [], ...r.items] : r.items); setNext(r.next_cursor); } catch (x) { setProblem(say(x)); } };
   return <main><div class="column"><form class="row" onSubmit={(e) => void run(formData(e).q ?? '')}><input class="grow" name="q" type="search" required aria-label="Pesquisar no conhecimento" placeholder="Pesquisar no conhecimento" /><button class="primary">Pesquisar</button></form>{problem && <p class="danger" role="alert">{problem}</p>}{items && !items.length && <p class="soft">Nada guardado sobre isso ainda.</p>}
-    {items?.map((h) => <article class="card" key={h.id}><h3><Source url={h.url}>{h.title}</Source></h3><p>{h.excerpt}</p><p class="soft">{h.source}. {h.license}</p></article>)}{next && <button onClick={() => run(q, next)}>Mostrar mais</button>}</div></main>;
+    {items?.map((h) => <article class="card" key={h.id}><h3><Source url={h.url}>{h.title}</Source></h3><p>{h.excerpt}</p><p class="soft">{h.source}. {h.license}</p></article>)}{next && <button onClick={() => run(q, next)}>Mostrar mais</button>}{app.host.files && <LocalFiles files={app.host.files} />}</div></main>;
+}
+
+function LocalFiles({ files }: { files: Files }) {
+  const [folders, setFolders] = useState<string[]>([]), [found, setFound] = useState<Found[] | null>(null), [note, setNote] = useState(''), [first] = useState(() => { const q = sessionStorage.getItem('files') ?? ''; sessionStorage.removeItem('files'); return q; });
+  const fail = (x: unknown) => setNote(typeof x === 'string' ? x : say(x)), look = (q: string) => files.search(q).then((r) => { setFound(r); setNote(''); }, fail); useEffect(() => { files.folders().then(setFolders, fail); if (first) void look(first); }, []);
+  return <><h2>Arquivos deste computador</h2><p class="soft">Só procuro nas pastas que você escolher. Nada sai do computador.</p>{folders.map((p) => <div class="card row" key={p}><span class="grow">{p}</span><button class="plain danger" onClick={() => files.forget(p).then(setFolders, fail)}>Retirar</button></div>)}<div class="row"><button onClick={() => files.pick().then(setFolders, fail)}>Escolher pasta</button></div>
+    {folders.length > 0 && <form class="row" onSubmit={(e) => void look(formData(e).q ?? '')}><input class="grow" name="q" type="search" required defaultValue={first} aria-label="Procurar arquivo" placeholder="Procurar arquivo" /><button>Procurar</button></form>}{note && <p class="danger" role="alert">{note}</p>}{found && !found.length && <p class="soft">Nenhum arquivo encontrado.</p>}{found?.map((f) => <div class="card row" key={f.path}><span class="grow">{f.name}</span><button class="plain" onClick={() => files.open(f.path).catch(fail)}>Abrir</button></div>)}</>;
 }
 
 function Memory({ app }: { app: App }) {
@@ -93,7 +101,7 @@ function Memory({ app }: { app: App }) {
     : <div class="row">{i.collection === 'task' && <input type="checkbox" aria-label={'Concluir ' + i.data.text} checked={!!i.data.done} onChange={() => s.put('task', { ...i.data, done: !i.data.done }, i.id, i.local)} />}<span class={'grow' + (i.data.done ? ' done' : '')}>{extra && <span class="soft">{extra} </span>}{i.data.text}{i.local && <span class="soft"> (só neste aparelho)</span>}</span><button class="plain" onClick={() => setEdit(i.id)}>Editar</button><button class="plain danger" onClick={() => s.remove(i.collection, i.id)}>Apagar</button></div>}</div>;
   const add = (c: 'note' | 'task') => (e: Event) => { const f = e.currentTarget as HTMLFormElement, t = formData(e).text?.trim(); if (t) void s.put(c, c === 'task' ? { text: t, done: false } : { text: t }); f.reset(); };
   const event = (e: Event) => { const f = e.currentTarget as HTMLFormElement, d = formData(e), at = new Date(d.at ?? '').getTime(); if (d.text?.trim() && at) void s.put('event', { text: d.text.trim(), at }); f.reset(); }, soon = agenda(s, Date.now() - 3_600_000);
-  return <main><div class="column"><h2>Agenda</h2><form class="row" onSubmit={event}><input class="grow" name="text" required aria-label="Evento" placeholder="Evento" defaultValue={text} /><input name="at" type="datetime-local" required aria-label="Data e hora" /><button>Adicionar</button></form>{soon.map((i) => row(i, when(i.data.at)))}
+  return <main><div class="column"><h2>Agenda</h2><form class="row" onSubmit={event}><input class="grow wide" name="text" required aria-label="Evento" placeholder="Evento" defaultValue={text} /><input name="at" type="datetime-local" required aria-label="Data e hora" /><button>Adicionar</button></form>{soon.map((i) => row(i, when(i.data.at)))}
     <h2>Tarefas</h2><form class="row" onSubmit={add('task')}><input class="grow" name="text" required aria-label="Tarefa" placeholder="Tarefa" /><button>Adicionar</button></form>{s.list('task').map((i) => row(i))}
     <h2>Notas</h2><form class="row" onSubmit={add('note')}><input class="grow" name="text" required aria-label="Nota" placeholder="Nota" /><button>Adicionar</button></form>{s.list('note').map((i) => row(i))}</div></main>;
 }

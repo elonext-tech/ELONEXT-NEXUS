@@ -1,0 +1,43 @@
+/**
+ * Coloca a central no ar, em homologação privada. Repetir é seguro: encontra o que já existe e não recria.
+ * Usa só o ambiente: CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID, mais os segredos listados em SECRETS. Nenhum valor é impresso.
+ */
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY'] };
+type Env = Record<string, string | undefined>;
+/** Tudo que impede publicar, de uma vez, com o nome e nunca com o valor. */
+export function problems(env: Env): string[] {
+  const out = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', ...SECRETS.need].filter((k) => !env[k]?.trim()).map((k) => 'Falta ' + k);
+  if (env.CLOUDFLARE_ACCOUNT_ID && !/^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID.trim())) out.push('CLOUDFLARE_ACCOUNT_ID deve ter 32 letras e números');
+  for (const [k, n] of [['INVITE_CODE', 12], ['ADMIN_TOKEN', 32]] as const) if (env[k] && env[k]!.trim().length < n) out.push(`${k} precisa de ${n} caracteres ou mais`);
+  if (env.ADMIN_TOTP_SECRET && !/^[A-Z2-7]{16,}$/.test(env.ADMIN_TOTP_SECRET.trim())) out.push('ADMIN_TOTP_SECRET deve usar só A-Z e 2-7, com 16 ou mais');
+  for (const [a, b] of [['SUPABASE_URL', 'SUPABASE_SERVICE_KEY'], ['TURSO_URL', 'TURSO_TOKEN']] as const) if (!!env[a]?.trim() !== !!env[b]?.trim()) out.push(`${a} e ${b} vão juntos`);
+  return out;
+}
+/** Configuração com os recursos reais; os comentários e o resto do arquivo do projeto continuam valendo. */
+export function configure(jsonc: string, ids: { d1: string; kv: string }): Record<string, any> {
+  const c = JSON.parse(jsonc.replace(/^\s*\/\/.*$/gm, '')); c.d1_databases[0].database_id = ids.d1; c.kv_namespaces[0].id = ids.kv; return c;
+}
+async function main(): Promise<void> {
+  const env = process.env, bad = problems(env); if (bad.length) throw new Error(bad.join('\n'));
+  const root = join(import.meta.dirname, '..'), api = join(root, 'apps/api'), file = join(api, 'wrangler.deploy.json'), secrets = join(api, '.secrets.json'), account = env.CLOUDFLARE_ACCOUNT_ID!.trim();
+  const cf = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/${path}`, { method, headers: { authorization: 'Bearer ' + env.CLOUDFLARE_API_TOKEN!.trim(), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30_000) }), j = await r.json().catch(() => ({})) as { success?: boolean; result: T; errors?: Array<{ code: number; message: string }> };
+    if (!r.ok || !j.success) throw new Error(`Cloudflare recusou ${path.split('?')[0]}: ${r.status} ${(j.errors ?? []).map((e) => e.code + ' ' + e.message).join('; ')}`); return j.result;
+  };
+  const wrangler = (args: string[], keep = false): string => { const { CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, PATH, HOME } = env, r = spawnSync(join(root, 'node_modules/.bin/wrangler'), [...args, '-c', 'wrangler.deploy.json'], { cwd: api, encoding: 'utf8', stdio: ['ignore', keep ? 'pipe' : 'inherit', 'inherit'], env: { CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, PATH, HOME, CI: '1', WRANGLER_SEND_METRICS: 'false' } as any }); if (r.status) throw new Error('wrangler ' + args[0] + ' falhou'); return r.stdout ?? ''; };
+  const name = 'elonext-nexus', dbs = await cf<Array<{ name: string; uuid: string }>>('GET', 'd1/database?name=' + name), d1 = dbs.find((d) => d.name === name)?.uuid ?? (await cf<{ uuid: string }>('POST', 'd1/database', { name })).uuid;
+  const kvs = await cf<Array<{ title: string; id: string }>>('GET', 'storage/kv/namespaces?per_page=100'), kv = kvs.find((k) => k.title === name + '-hot')?.id ?? (await cf<{ id: string }>('POST', 'storage/kv/namespaces', { title: name + '-hot' })).id;
+  try {
+    writeFileSync(file, JSON.stringify(configure(readFileSync(join(api, 'wrangler.jsonc'), 'utf8'), { d1, kv })));
+    writeFileSync(secrets, JSON.stringify(Object.fromEntries([...SECRETS.need, ...SECRETS.extra].filter((k) => env[k]?.trim()).map((k) => [k, env[k]!.trim()]))), { mode: 0o600 });
+    wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']); const out = wrangler(['deploy', '--secrets-file', '.secrets.json'], true); console.log(out);
+    const url = out.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]; if (!url) throw new Error('Publicado, mas sem endereço workers.dev. Ative o subdomínio no painel Workers & Pages.');
+    let live = false; for (let i = 0; i < 12 && !live; i++) { live = await fetch(url + '/v1/health', { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false); if (!live) await new Promise((r) => setTimeout(r, 5000)); }
+    if (!live) throw new Error('A central foi publicada, mas não respondeu em um minuto: ' + url);
+    console.log('No ar: ' + url); if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `url=${url}\n`); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `## ELONEXT NEXUS no ar\n\n- Aplicativo: ${url}\n- Painel e diagnóstico: ${url}/admin\n\nHomologação privada: só entra quem tem o convite.\n`);
+  } finally { rmSync(file, { force: true }); rmSync(secrets, { force: true }); }
+}
+if (process.argv[1] === import.meta.filename) main().catch((x) => { console.error(x instanceof Error ? x.message : x); process.exitCode = 1; });
