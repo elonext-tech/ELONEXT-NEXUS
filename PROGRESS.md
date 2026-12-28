@@ -24,7 +24,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 | Item | Depende de |
 |---|---|
-| Provas com credenciais reais | Aceite do PR da homologação automática. Depois, cerca de 45 minutos e leitura de `/v1/homologation` |
+| Provas com credenciais reais | Aceite do PR da homologação automática. Depois, cerca de 50 minutos e leitura de `/v1/homologation` |
 | Imagem pelo Gemini | O proprietário confirmar no AI Studio que o projeto está no Free tier e ligar no painel |
 | Login real pelo Firebase | Uma conta de teste entrar com o Google; a central já recusa login falso |
 | Verificação automática e instaladores pelo GitHub | O GitHub não inicia execuções: pagamento pendente ou limite de gasto na conta da organização |
