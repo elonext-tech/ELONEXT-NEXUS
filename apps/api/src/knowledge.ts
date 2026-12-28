@@ -1,4 +1,4 @@
-import { clip, detectLanguage, fits, fold, normalize, scan, singular, stripInjection, suspicious, tokens } from '@nexus/core';
+import { clip, detectLanguage, fits, fold, isAbout, namesake, normalize, scan, singular, stripInjection, suspicious, tokens } from '@nexus/core';
 import { db, now, type Env, type Param } from './env.ts';
 import { incident, limitOf, take } from './limits.ts';
 import { sha256 } from './crypto.ts';
@@ -81,8 +81,9 @@ export async function search(e: Env, f: Record<string, string>, q: string, k: nu
   const missing = near.filter((id) => !rows.has(id));
   if (missing.length) for (const r of await db.all<Item>(e, `SELECT k.* FROM json_each(?) JOIN knowledge k ON k.id=json_each.value WHERE k.status='active'`, JSON.stringify(missing))) rows.set(r.id, r);
   const score = rrf([text.map((r) => r.id), near]), all = tokens(q), topic = all.filter((w) => !HOW.test(w)), want = topic.length ? topic : all, t = now(), semantic = new Set(near.slice(0, 3));
-  return [...rows.values()].map((r) => ({ ...r, score: score.get(r.id) ?? 0, coverage: coverage(want, r.title + ' ' + r.body), stale: r.expires_at !== null && r.expires_at < t }))
-    .filter((r) => o.after === 'any' || (r.coverage >= 0.6 || semantic.has(r.id) && r.coverage >= 0.3) && fits(q, r.title)).sort((a, b) => b.score * (0.5 + b.coverage) - a.score * (0.5 + a.coverage)).slice(0, k);
+  const list = [...rows.values()].map((r) => ({ ...r, score: score.get(r.id) ?? 0, coverage: coverage(want, r.title + ' ' + r.body), stale: r.expires_at !== null && r.expires_at < t }))
+    .filter((r) => o.after === 'any' || (r.coverage >= 0.6 || semantic.has(r.id) && r.coverage >= 0.3) && fits(q, r.title)).sort((a, b) => b.score * (0.5 + b.coverage) - a.score * (0.5 + a.coverage));
+  return (list.some((r) => isAbout(q, r.title)) ? list.filter((r) => !namesake(q, r.title)) : list).slice(0, k);
 }
 /** Texto seguro para virar evidência: sem as frases que tentam dar ordens. */
 export const safeBody = (i: Item): string => stripInjection(i.body);

@@ -4,21 +4,25 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 319 de 319, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 373 de 373, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+
+A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6` e `28ab24d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
 
 ## 2. Reais neste computador (Linux x86)
 
 | O quê | Resultado |
 |---|---|
-| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 18 de 18 etapas: entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
-| Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 9 de 9 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
+| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 19 de 19 etapas: entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
+| Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 11 de 11 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
 | Scripts reais do Google em `/entrar`, no Chromium, com chaves falsas | reCAPTCHA e login carregam sem bloqueio da política de segurança; o Google recusa as chaves falsas |
-| SDK Java | 16 de 16 |
-| Adaptador contra a `main` do POCO (`17d04824`) | 12 de 12 |
+| SDK Java | 18 de 18 |
+| Adaptador contra a `main` do POCO (`8c828b8`) | 12 de 12 |
+| Código do aplicativo 0.16.0 (mesma revisão, sem mudança) falando com esta central em execução local; rede externa **simulada** | 30 de 30, nenhum pulado: cadastro, pergunta, resposta contestada, dois aparelhos, sincronização, revogação |
+| O mesmo, com o SDK novo no lugar do antigo, numa cópia temporária | 32 de 32, nenhum pulado |
 | Esquema do Supabase em PostgreSQL 16 local | A chave de serviço lê e grava; anônimo e autenticado são recusados |
-| Publicação, `wrangler deploy --dry-run` | Monta: 66 KB comprimidos |
+| Publicação, `wrangler deploy --dry-run` | Monta: 73 KB comprimidos |
 | `npm audit` | 0 vulnerabilidades conhecidas |
 | ZAP, Semgrep, ESLint, Gitleaks, OSV-Scanner e emulador do Firebase | [SECURITY_REPORT.md](SECURITY_REPORT.md), seção Ferramentas |
 | Varredura de chaves no repositório | Só valores fictícios dos testes |
@@ -39,6 +43,8 @@
 | Página em Chromium, 393 e 1280 px | Abre, sem corte, modo sem rede registrado |
 | `/v1/health`, 25 pedidos | p50 72 ms, p95 127 ms |
 | `/v1/version`, 25 pedidos | p50 48 ms, p95 81 ms |
+
+Repetido em 28/12/2026, 22:30 UTC, na revisão `6e1225f`: 30 de 30 verificações. O login antigo por segredo agora é recusado para todos; só a conta Google entra no painel.
 
 ## 4. Reais, com credenciais, executados pela própria central
 
@@ -104,32 +110,39 @@ A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token.
 | Tempo | 11 perguntas: p50 559 ms, p95 1.990 ms; reaproveitadas, p50 158 ms |
 | Login do painel com Google | 1 login real aceito, 0 recusas reais. A recusa de outra conta foi provada só com Google simulado |
 | OpenRouter | **Falhou**: a conta não permite modelos gratuitos. Parado até um teste aprovado |
-| App Check | Pendente naquele momento; ver a verificação das 21:50 abaixo |
+| App Check | Pendente naquele momento; provado depois, na seção seguinte |
 | Gemini e Firebase, primeiras tentativas | Pendentes no registro, porque rodaram antes de o Gemini ser ligado e do login no painel |
 
-### App Check: o que chega à central (28/12/2026, 21:50 UTC, publicado em `1495176`)
+### App Check, Google, Gemini e raciocínio (28/12/2026, 22:00 a 22:26 UTC, publicado em `6e1225f`)
+
+Oito passos novos: 3 técnicos, todos aprovados, e 5 de conteúdo, 4 certos e 1 errado. 8 perguntas, 6.150 tokens. Os números do roteiro anterior não foram somados a estes.
 
 | Verificação | Resultado |
 |---|---|
-| `RECAPTCHA_SITE_KEY` | Provado: está no Worker, como segredo, com o formato certo |
-| `FIREBASE_PROJECT_ID`, `FIREBASE_PROJECT_NUMBER`, `FIREBASE_WEB_API_KEY` | Provado: estão no Worker e são lidos |
-| `FIREBASE_APP_ID` | **Ausente**: não está no Worker nem na montagem, com nenhum nome. Também não há outra variável desconhecida nem valor com o formato de App ID |
-| App ID publicado pelo Firebase | Não disponível: `/__/firebase/init.json` responde 404 |
-| App Check real | **Não executado**: sem o App ID, o Firebase não tem como emitir a prova. 10 cadastros ou entradas medidos, todos sem prova |
-| Login do painel com Google | 2 logins reais aceitos |
+| App ID da Web | Provado: vem da variável `FIREBASE_APP_ID` e é do mesmo projeto das outras |
+| App Check verdadeiro | Provado 2 vezes: um Chromium real em `/entrar` obteve o reCAPTCHA Enterprise, o Firebase emitiu a prova, válida por uma hora, e a central a aceitou |
+| Sem prova, prova falsa e prova malformada | Provado: recusadas, com a exigência ligada só dentro do teste. O Firebase também recusou um pedido falso |
+| Provedor Google e domínio da central | Provado: ligado e autorizado |
+| Login do painel com Google | 2 logins reais aceitos, 0 recusados |
+| Login de uma pessoa em `/entrar` | **Não executado**: nenhum até agora |
+| Gemini gratuito | Provado de novo: "Vermelho.", certo; 1.100 tokens de entrada, 3 de saída, 5.119 ms |
+| Ferro e algodão, sequência, "FF", previsão do tempo | Certas: 4 respostas locais, 0 token |
+| "Como funciona a energia solar?" e "O que é memória RAM?" | Certas, com fonte. A segunda terminava com uma pergunta sem sentido, corrigida |
+| Tecnologia inventada ("Zorblax 9000") | Certa: disse que não encontrou, 0 token |
+| "Como funciona o cérebro humano?" | **Errada**: o programa aprovou, mas a resposta falava de um instituto de pesquisa. Corrigida; repete depois da publicação |
+
+Às 22:30 UTC, a contagem da Web mostra 2 provas aceitas, 14 entradas sem prova e 3 inválidas. As inválidas e parte das sem prova são testes. A exigência continua desligada.
 
 ## 5. Não executados
 
 | O quê | Falta |
 |---|---|
-| Verificação no GitHub (`ci.yml`) | A máquina não iniciou: pagamento pendente ou limite de gasto na conta da organização |
-| Provedor Google, domínio e App Check contra o Firebase real | A central não vê `FIREBASE_APP_ID` e `RECAPTCHA_SITE_KEY` |
-| Imagem pelo Gemini | Confirmação humana do Free tier |
-| Login real com Google e prova real do App Check | As duas variáveis acima e uma pessoa entrar em `/entrar`; a contagem aparece em `/v1/homologation`, campo `web` |
+| Login real de uma pessoa em `/entrar` | O proprietário entrar uma vez. A contagem aparece em `/v1/homologation`, campo `web.logins` |
+| Prova verdadeira de outro aplicativo contra a central publicada | Um segundo projeto do Firebase. A recusa foi provada só com assinatura simulada |
+| App Check e login do Google no Android | Registro do aplicativo Android no Firebase, SDK novo no aplicativo e um aparelho |
 | Turso | Adiado pelo proprietário |
-| Perguntas que falharam, memória, revisão, recuperação com dados fictícios e medições, com serviços reais | Aceite do PR 8; rodam sozinhas em cerca de 70 minutos |
 | Pesquisa nas fontes reais a partir desta sessão | A Wikipédia recusou com 429, por excesso de pedidos do endereço compartilhado. A prova fica com a central |
-| Android em emulador e aparelho | Integração no projeto POCO |
+| Android em emulador e aparelho | Aparelhos de marcas diferentes. O código do aplicativo 0.16.0 já usa a central |
 | Windows e macOS abertos de verdade | Rodar `desktop.yml` e instalar nos sistemas |
 | Voz no navegador, leitor de tela | Teste humano |
 | Limite de 10 ms de CPU do plano gratuito nas perguntas | A homologação automática acusa passo interrompido |
@@ -162,6 +175,13 @@ A primeira execução foi descartada: media limites de uso e um endereço errado
 - Resposta sem fonte mantinha uma citação "[1]" que não existia.
 - A quinta aba do painel estourava a largura do celular.
 - Textos com milhares de espaços gastavam até 300 ms na leitura do título; agora ficam abaixo de 20 ms.
+- "Como funciona X?" achava o artigo certo, descartava-o e respondia sem fonte.
+- Tecnologia inventada na pergunta era descrita pelo modelo como se existisse.
+- Repetir "errada" na mesma resposta somava outra denúncia.
+- Com a exigência do App Check ligada, um aplicativo Android qualquer do projeto passaria.
+- O painel mostrava 0 ms e 0 tokens onde nada tinha sido medido.
+- A página de um instituto com "cérebro" no nome virava fonte no lugar da página do cérebro, e a conferência automática aceitava.
+- O modelo pequeno deixava "[1] e [2]" numa linha solta ou devolvia a pergunta no fim da resposta.
 
 ## 8. Qualidade por área
 
@@ -177,7 +197,7 @@ Não atribuo nota 9 sem prova. A coluna conta critérios com evidência; a área
 | Desempenho | 1 de 3: medição local | Borda e aparelho |
 | Economia | 3 de 4: lista, tetos, corte por custo | Confirmar no uso real |
 | Estabilidade | 3 de 4: disjuntor, reserva, recuperação ensaiada | Tempo em operação |
-| Android | 2 de 5: SDK, adaptador | Integração, emulador, aparelho |
+| Android | 3 de 5: SDK, adaptador, integração no código do aplicativo | Emulador, aparelho |
 | Web | 4 de 5: funções, sem rede, responsivo, segurança | Teste humano e em outros navegadores |
 | Desktop | 2 de 4: regras, Linux | Windows, macOS |
 | Design | 1 de 2: contrato pronto | Design oficial |

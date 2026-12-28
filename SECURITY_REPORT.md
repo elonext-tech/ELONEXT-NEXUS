@@ -2,7 +2,7 @@
 
 28/12/2026. Escopo: este repositório e o POCO (branch do PR 3, `c290102d`, só leitura). Não houve teste de invasão externo, e nada foi testado em aparelho físico. Este relatório não declara segurança total.
 
-As proteções deste relatório estão publicadas desde o PR 3. O PR 8 acrescenta a seção seguinte e só vale depois do aceite.
+As proteções deste relatório estão publicadas desde o PR 3. As do PR 8 também.
 
 ## Resumo
 
@@ -65,7 +65,7 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 | Nº | Critério | Situação | Prova | Evidência e pendência |
 |---|---|---|---|---|
 | 1 | Firebase com validação no servidor | Parcial | S | `jwt.ts`, `firebase`, `entrar.mjs`. A Web entra e vincula com Google. Falta um login real |
-| 2 | App Check | Parcial | S | `appcheck.ts`, `firebase`, `entrar.mjs`. A Web envia a prova ao entrar e ao vincular. Falta uma prova real, e o Android enviar a dele |
+| 2 | App Check | Parcial | S | `appcheck.ts`, `firebase`, `entrar.mjs`. A Web envia a prova ao entrar e ao vincular. A prova real da Web foi aceita em 28/12/2026. Falta o Android enviar a dele |
 | 3 | Play Integrity | Pendente | D | Configuração escrita em [INTEGRATION_POCO.md](INTEGRATION_POCO.md); depende de autorizar a integração |
 | 4 | reCAPTCHA Enterprise na Web | Pendente | D | Só em projeto Spark, sem faturamento. Com faturamento, cobra acima de 10.000 por mês |
 | 5 | Proteção no computador | Atendido | S | O Firebase não oferece prova para computador. Valem credencial por aparelho no cofre do sistema e limites. Nenhuma credencial de administrador no aplicativo |
@@ -250,8 +250,8 @@ As ferramentas rodaram fora do repositório, sem virar dependência. O servidor 
 
 ## Pendências que dependem do proprietário
 
-1. Aceitar o PR 8.
-2. Firebase: às 18:35 UTC de 28/12/2026 a central não via `FIREBASE_APP_ID` nem `RECAPTCHA_SITE_KEY`. Grave as duas no Worker `elonext-nexus`, em Configurações, Variáveis e segredos; depois, uma pessoa entra com Google em `/entrar`.
+1. Entrar uma vez com Google em `/entrar`. O App Check da Web já funciona; falta o login de uma pessoa.
+2. Decidir quando exigir o App Check e quando abrir o cadastro público. Os dois continuam desligados.
 3. Conferir colaboradores do GitHub e o alcance do token da Cloudflare.
 4. Decidir sobre Cloudflare Access e cifra de ponta a ponta.
 5. Concordar ou não com o prazo de 365 dias. Depois dele, uma conta sem login do Google e sem aparelho ativo é apagada.

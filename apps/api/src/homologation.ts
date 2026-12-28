@@ -2,15 +2,16 @@
  * Homologação real, executada pela própria central com os segredos que só ela tem. Um passo por disparo do agendador, cada passo uma vez por
  * roteiro (RUN). Não há como disparar de fora, nada aqui abre o painel, e o resultado publicado não tem segredo, conta nem texto de pessoa.
  */
-import { detectIntent, normalize } from '@nexus/core';
+import { detectIntent, detectLanguage, normalize } from '@nexus/core';
 import { appCheck } from './appcheck.ts';
-import { ask, tokensOf, type Answer } from './ask.ts';
+import { ask, questionKey, tokensOf, type Answer } from './ask.ts';
 import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
 import { db, now, type Env } from './env.ts';
 import { firebaseIgnored, firebaseNames, webConfig, withAppId, appIdProblem } from './firebase.ts';
 import { egress } from './http.ts';
 import { feedback } from './feedback.ts';
+import { forget } from './knowledge.ts';
 import { flags, setFlag, used } from './limits.ts';
 import { backup, drill, readBackup, restore } from './maintenance.ts';
 import { generate, usable } from './providers.ts';
@@ -30,6 +31,9 @@ const measured = (a: Answer) => ({ route: a.route, ms: a.latency_ms, external: a
 const say = async (c: Ctx, who: 'a' | 'b', question: string, f = c.f): Promise<Answer> => { const a = await ask(c.e, f, person(c, who), { question }); c.used.asks++; c.used.tokens += tokensOf(a); return a; };
 /** Passos que conferem o conteúdo da resposta. Os outros provam que o serviço funciona, não que uma resposta está certa. */
 export const JUDGED = /^(?:entende|memoria|agentes)\./;
+/** Passou na conferência automática e foi reprovada na leitura: no placar, conta como errada. */
+const REPROVED: Record<string, string> = { 'entende.cerebro': 'Usou a página de um instituto de pesquisa no lugar da página do cérebro.' };
+export const reviewed = <T extends { step: string; state: string; detail: string }>(r: T): T => (REPROVED[r.step] && r.state === 'ok' ? { ...r, state: 'failed', detail: JSON.stringify({ ...JSON.parse(r.detail), error: REPROVED[r.step] }) } : r);
 const refused = async (p: Promise<unknown>): Promise<boolean> => p.then(() => false, () => true);
 const request = (e: { origin: string }): Request => new Request(e.origin + '/', { method: 'POST', headers: { origin: e.origin } }), SELF = { origin: 'https://homologacao.invalid' };
 const breakers = (e: Env) => db.all<{ provider: string; last_error: string }>(e, 'SELECT provider,last_error FROM breakers');
@@ -40,8 +44,12 @@ const service = (id: string, again = ''): [string, (c: Ctx) => Promise<Out>] => 
 }];
 /** Erros reais dos testes manuais, repetidos com a busca e os modelos de verdade. O texto aparece no resultado porque a pergunta é fixa e pública. */
 const understands = (id: string, question: string, right: (a: Answer, t: string) => boolean): [string, (c: Ctx) => Promise<Out>] => ['entende.' + id, async (c) => {
+  // Repetição (".2"): a resposta anterior sai do cache, ou seria ela de novo.
+  if (/\.\d$/.test(id)) await forget(c.e, (await db.all<{ key: string }>(c.e, 'DELETE FROM answers WHERE key=? RETURNING key', await questionKey(question, detectLanguage(question)))).map((x) => x.key));
   const a = await say(c, 'a', question); return out(right(a, normalize(a.text)), { question, text: a.text.slice(0, 600), kind: a.kind, notice: a.notice ?? null, verified: a.verified, confidence: a.confidence, cited: a.citations.map((k) => k.title), model: a.model ?? null, ...measured(a) });
 }];
+/** Sem linha só de citações nem pergunta devolvida no fim. */
+const finished = (a: Answer): boolean => !/\n\s{0,3}\[\d|\?$/.test(a.text.trim());
 const honest = (a: Answer): boolean => a.verified ? a.citations.length > 0 : a.confidence <= 0.5;
 const note = (c: Ctx, who: 'a' | 'b', id: string, rev: number, text: string | null) => sync(c.e, person(c, who), { since: 0, changes: [text === null ? { collection: 'note', id, base_rev: rev, deleted: true } : { collection: 'note', id, base_rev: rev, data: { text } }] });
 const revOf = async (c: Ctx, id: string): Promise<number> => (await db.one<{ rev: number }>(c.e, 'SELECT rev FROM sync_items WHERE account_id=? AND id=?', person(c, 'a').accountId, id))?.rev ?? 0;
@@ -117,8 +125,8 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     const w = await say(c, 'a', 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?'), q = await say(c, 'a', 'Qual o próximo número da sequência 2, 4, 8, 16?'), x = await say(c, 'a', 'O que é FF?'), p = await say(c, 'a', 'Qual a previsão do tempo para amanhã?');
     return out(/pesam o mesmo/.test(w.text) && q.text.startsWith('32') && x.notice === 'clarify' && p.kind === 'unavailable' && [w, q, x, p].every((a) => !measured(a).external), { weight: w.text, sequence: q.text, ff: x.text, forecast: p.text, external: 0 });
   }],
-  understands('cerebro', 'Como funciona o cérebro humano?', (a, t) => a.kind === 'answer' && /neuroni|nervos/.test(t) && honest(a)),
-  understands('ram', 'O que é memória RAM?', (a, t) => a.kind === 'answer' && /memoria/.test(t) && /volatil|temporari|acesso|processador/.test(t) && honest(a)),
+  understands('cerebro.2', 'Como funciona o cérebro humano?', (a, t) => a.kind === 'answer' && /neuroni|nervos/.test(t) && !/institut/.test(t + normalize(a.citations.map((k) => k.title).join(' '))) && finished(a) && honest(a)),
+  understands('ram.2', 'O que é memória RAM?', (a, t) => a.kind === 'answer' && /memoria/.test(t) && /volatil|temporari|acesso|processador/.test(t) && finished(a) && honest(a)),
   understands('energia_solar', 'Como funciona a energia solar?', (a, t) => a.kind === 'answer' && /\bsol\b|solar/.test(t) && /eletric|calor|fotovolt/.test(t) && honest(a)),
   understands('tecnologia_ficticia', 'Como funciona o processador quântico Zorblax 9000?', (a) => a.kind === 'unavailable' && !a.verified),
   ['memoria.guarda_e_isola', async (c) => {
@@ -191,5 +199,5 @@ export async function homologation(e: Env) {
   const rows = await db.all<{ step: string; at: number; state: string; ms: number; detail: string }>(e, 'SELECT step,at,state,ms,detail FROM homologation WHERE run=? AND at>? ORDER BY rowid', RUN, now() - 7 * 86_400);
   const seen = Object.fromEntries((await db.all<{ name: string; n: number }>(e, "SELECT name,SUM(value) n FROM metrics WHERE name='firebase.login' OR name LIKE 'appcheck.web.%' GROUP BY name")).map((r) => [r.name, r.n])), check = (k: string) => seen['appcheck.web.' + k] ?? 0;
   const door = Object.fromEntries((await db.all<{ action: string; n: number }>(e, "SELECT action,COUNT(*) n FROM audit WHERE target='google' GROUP BY action")).map((r) => [r.action, r.n]));
-  return { panel: { google_logins: door.login ?? 0, refused: door['login recusado'] ?? 0 }, web: { logins: seen['firebase.login'] ?? 0, appcheck: { ok: check('ok'), missing: check('missing'), invalid: check('invalid') } }, run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
+  return { panel: { google_logins: door.login ?? 0, refused: door['login recusado'] ?? 0 }, web: { logins: seen['firebase.login'] ?? 0, appcheck: { ok: check('ok'), missing: check('missing'), invalid: check('invalid') } }, run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map(reviewed).map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
 }

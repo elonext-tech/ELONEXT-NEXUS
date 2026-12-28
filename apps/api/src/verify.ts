@@ -13,9 +13,16 @@ export function verify(answer: string, evidence: string[], question: string, nee
   return { ok: true, cited };
 }
 
+/** Acabamento: citações soltas depois da última frase ficam junto dela, e a pergunta devolvida no fim sai. */
+export function polish(answer: string): string {
+  let t = answer.trimEnd(); const echo = t.match(/(?:\n|(?<=[.!\]]) )[^.!?\n\]]{3,160}\?$/); if (echo && echo.index! >= 40) t = t.slice(0, echo.index).trimEnd();
+  const loose = t.match(/(?:\[\d{1,2}\][\s,;.e]{0,4}){1,10}$/); if (!loose) return t;
+  const before = t.slice(0, loose.index), body = before.trimEnd().replace(/(?:fontes?|refer[eê]ncias?):?$/i, '').trimEnd();
+  return body && (/[.!?]$/.test(body) || before.trimEnd() !== before && before.slice(body.length).includes('\n')) ? `${body} ${loose[0].match(/\[\d{1,2}\]/g)!.join(' ')}` : t;
+}
 /** O modelo pequeno às vezes escreve certo e esquece a citação: ela aponta o trecho que mais cobre o texto. A conferência continua a mesma. */
-export function attribute(answer: string, evidence: string[]): string {
-  if (/\[\d{1,2}\]/.test(answer) || !evidence.length) return answer;
+export function attribute(raw: string, evidence: string[]): string {
+  const answer = polish(raw); if (/\[\d{1,2}\]/.test(answer) || !evidence.length) return answer;
   const said = tokens(answer), score = evidence.map((e) => { const have = new Set(tokens(e)); return said.filter((w) => have.has(w)).length; });
   return `${answer.trimEnd()} [${score.indexOf(Math.max(...score)) + 1}]`;
 }

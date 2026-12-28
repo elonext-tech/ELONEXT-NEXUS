@@ -1,4 +1,4 @@
-import { calculate, clip, comparison, detectIntent, detectLanguage, fits, fold, formatNumber, normalize, plain, recall, redact, scan, sentences, shareable, signature, smallTalk, subjectOf, tokens, ttlSeconds, volatility, yours, type Command, type Intent, type Volatility } from '@nexus/core';
+import { calculate, clip, comparison, detectIntent, detectLanguage, fits, fold, formatNumber, isAbout, normalize, plain, recall, redact, scan, sentences, shareable, signature, smallTalk, subjectOf, tokens, ttlSeconds, volatility, yours, type Command, type Intent, type Volatility } from '@nexus/core';
 import { db, now, type Env } from './env.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { ApiError } from './http.ts';
@@ -70,7 +70,7 @@ export function pick<T extends Item>(question: string, items: T[]): { one?: T; m
   return named.length === 1 ? { one: named[0]! } : senses.length > 1 ? { many: senses.slice(0, 5) } : { one: senses[0]! };
 }
 /** O assunto do trecho é o da pergunta. Sem isto, o trecho pode até ajudar o modelo, mas não é mostrado como resposta. */
-const onTopic = (question: string, i: Item): boolean => { const q = new Set(tokens(question)), t = tokens(subjectOf(i.title)); return t.length > 0 && t.every((w) => q.has(w)) && fits(question, i.title); };
+const onTopic = (question: string, i: Item): boolean => isAbout(question, i.title) && fits(question, i.title);
 /** Pronúncia, origem da palavra e marcas de nota são do verbete, não da resposta. */
 const tidy = (t: string): string => t.replace(/\s+/g, ' ').replace(/\[(?:\d+|nota \d+|carece de fontes[^\]]*)\]/gi, '').replace(/ ?\((?:[^()]*(?:pron[uú]ncia|\bAFI\b|IPA|transl|romaniz|[ˈˌː]|\bd[oe] (?:grego|latim|ingl[eê]s|franc[eê]s|alem[aã]o|italiano|[aá]rabe|tupi|espanhol|japon[eê]s)|\bem (?:grego|latim|ingl[eê]s|franc[eê]s|alem[aã]o|italiano|[aá]rabe|japon[eê]s|chin[eê]s|russo|hebraico|espanhol))[^()]*|[\s,;]*)\)/gi, '').replace(/ {2,}/g, ' ').replace(/ ([,.;:])/g, '$1').trim();
 export const lead = (body: string): string => { const s = sentences(tidy(body)); let out = s[0] ?? body; if (out.length < 160 && s[1]) out += ' ' + s[1]; return clip(out, 700); };
@@ -186,7 +186,7 @@ async function retell(e: Env, a: Finishing, s?: Stream): Promise<{ text: string;
 
 interface Writing { req: AskRequest; question: string; isPrivate: boolean; evidence: Hit[]; stale?: Hit[]; v: Volatility; id: string; steps: string[]; intent: Intent; lang: string; key: string | null; failed?: boolean; researched?: boolean; /** Tudo o que a pesquisa trouxe, mesmo o que não serviu. */ seen?: string; stored?: boolean; pair?: boolean; /** Segunda tentativa: os trechos não respondiam, e o modelo escreve sem eles. */ open?: boolean }
 const NAMES: Record<string, string> = { pt: 'português do Brasil', en: 'inglês', es: 'espanhol' };
-const VOICE = (lang: string): string => `Você é o ELONEXT, um assistente. Responda em ${NAMES[lang]}, de forma natural e direta: primeiro a resposta, depois o porquê, em poucas frases. A pessoa escreve informalmente; entenda gírias, abreviações e erros de digitação. “Eu”, “meu” e “minha” na mensagem são da pessoa, nunca seus. Não se apresente nem ofereça ajuda se não perguntarem.`;
+const VOICE = (lang: string): string => `Você é o ELONEXT, um assistente. Responda em ${NAMES[lang]}, de forma natural e direta: primeiro a resposta, depois a explicação, em poucas frases. A pessoa escreve informalmente; entenda gírias, abreviações e erros de digitação. “Eu”, “meu” e “minha” na mensagem são da pessoa, nunca seus. Não se apresente nem ofereça ajuda se não perguntarem.`;
 async function write(e: Env, f: Record<string, string>, who: Principal, w: Writing, done: Done, s?: Stream): Promise<Answer> {
   const knowledge = w.intent.type === 'knowledge', fallback = async (why: NoModel | 'not_found' | 'realtime', strange: string[] = []): Promise<Answer> => {
     if (w.pair && w.evidence.length === 2) {

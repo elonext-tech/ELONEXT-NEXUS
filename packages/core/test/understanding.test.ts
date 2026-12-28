@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { comparison, detectIntent, fact, fits, normalize, plain, recall, signature, smallTalk, subjectOf, volatility, yours } from '../src/index.ts';
+import { comparison, detectIntent, fact, fits, isAbout, namesake, normalize, plain, recall, signature, smallTalk, subjectOf, volatility, yours } from '../src/index.ts';
 
 const intent = (q: string) => detectIntent(q), command = (q: string) => intent(q).command;
 describe('português informal', () => {
@@ -14,6 +14,12 @@ describe('desambiguação de título', () => {
   test('nome próprio só vale quando aparece como nome', () => {
     expect(fits('Por que o céu é azul?', 'Céu Azul')).toBe(false); expect(fits('onde fica Céu Azul?', 'Céu Azul')).toBe(true); expect(fits('por que a água é doce?', 'Água Doce (Santa Catarina)')).toBe(false);
     expect(fits('qual a teoria geral da relatividade', 'Relatividade geral')).toBe(true); expect(fits('quem foi o presidente do brasil', 'Presidente do Brasil')).toBe(true); expect(fits('por que o céu é azul', 'Dispersão de Rayleigh')).toBe(true);
+  });
+  test('instituição com o nome do assunto não o explica; quem pergunta por ela, ou por quem cuida dele, continua achando', () => {
+    const ALLEN = 'Instituto Allen para Ciência do Cérebro';
+    for (const [q, title] of [['Como funciona o cérebro humano?', ALLEN], ['qual a função do cérebro?', ALLEN], ['o que é futebol?', 'Museu do Futebol']] as const) expect(namesake(q, title), title).toBe(true);
+    for (const [q, title] of [['o que faz o Instituto Allen?', ALLEN], ['quem pesquisa o cérebro?', ALLEN], ['qual órgão cuida da saúde?', 'Ministério da Saúde'], ['como funciona a gravidade?', 'Centro de gravidade'], ['por que o Brasil foi colônia?', 'Descobrimento do Brasil'], ['o que é o IBGE?', 'Instituto Brasileiro de Geografia e Estatística']] as const) expect(namesake(q, title), title).toBe(false);
+    expect(isAbout('Como funciona o cérebro humano?', 'Cérebro')).toBe(true); expect(isAbout('o que é o mackenzie?', 'Universidade Presbiteriana Mackenzie')).toBe(false);
   });
   test('comparação separa os dois assuntos', () => {
     expect(comparison('Qual a diferença entre Wi-Fi e Bluetooth?')).toEqual(['wi fi', 'bluetooth']); expect(comparison('qual é a diferença entre o vírus e a bactéria')).toEqual(['virus', 'bacteria']);

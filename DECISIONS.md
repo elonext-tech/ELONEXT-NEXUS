@@ -35,3 +35,9 @@
 | 31 | Resposta certa só conta com conteúdo conferido; API que respondeu é outro número | O painel somava os dois como "certos" | Tokens por provedor valem a partir desta versão; antes só havia o total das provas |
 | 32 | OpenRouter reprovado no teste fica parado 30 dias ou até um teste aprovado no painel | Pedido do proprietário: não chamar enquanto houver erro | O ajuste "Ligado" não muda; o painel mostra o motivo da parada |
 | 33 | Cadastro com Google não usa convite: só a conta principal, até o painel abrir ao público | Pedido do proprietário | Com o público aberto, valem 50 contas novas por dia e o limite por endereço; sem App Check, robôs podem gastar essa cota |
+| 34 | App Check aceita só o aplicativo esperado. Exigir sem ele configurado recusa todos | Outro aplicativo do mesmo projeto também recebe prova válida do Firebase | `FIREBASE_ANDROID_APP_IDS` precisa ser gravada antes de ligar a exigência do Android |
+| 35 | "Não foi útil" só registra: não abre revisão nem tira a resposta do cache | Não ajudar é diferente de estar errado | O aplicativo 0.16.0 ainda envia "errada", depois de confirmar com a pessoa |
+| 36 | Sequências e comparação de massa saem de regra local | São exatas, imediatas e sem custo | Cobre só os formatos testados; o resto segue para fonte ou modelo |
+| 37 | Nome próprio que nenhuma fonte conhece não vai para o modelo | O modelo descrevia como real uma tecnologia que não existe | Um nome real, mas muito novo, também recebe "não encontrei" |
+| 38 | O painel mostra "Não registrado" quando ninguém mediu | Zero parecia resultado | "Perguntas sem avaliação" não aparece: apagar a conta apaga as avaliações dela, e a diferença seria estimativa |
+| 39 | Instituição com o nome do assunto sai das fontes quando a página do próprio assunto foi encontrada | "Instituto Allen para Ciência do Cérebro" respondia por "cérebro" | Sem a página do assunto, a instituição continua valendo; quem pergunta por ela a encontra |
