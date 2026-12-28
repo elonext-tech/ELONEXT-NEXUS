@@ -7,13 +7,19 @@ const ALL = { NEXUS_ENV: 'homologacao', GROQ_API_KEY: 'gsk_boa', OPENROUTER_API_
 const tick = async (): Promise<void> => { await (await n.mf.getWorker()).scheduled({ cron: '*/2 * * * *' } as any); };
 const view = async (): Promise<any> => { await n.sql("INSERT OR REPLACE INTO flags(key,value) VALUES('homologation.public','on')"); return (await n.call('GET', '/v1/homologation')).json; };
 const run = async (): Promise<any> => { for (let i = 0; i < STEPS.length; i++) await tick(); return (await view()); };
-let saved: any; const auth: Array<string | null> = [];
+const WIKI: Record<string, string[][]> = {
+  ceu: [['Céu Azul', 'Céu Azul é um município brasileiro do estado do Paraná.'], ['Dispersão de Rayleigh', 'Dispersão de Rayleigh é o espalhamento da luz por partículas pequenas, e por isso o céu é azul.']],
+  wifi: [['WiMAX', 'WiMAX é uma interface sem fio para redes metropolitanas.'], ['Wi-Fi', 'Wi-Fi é uma rede sem fio local.']], bluetooth: [['Bluetooth', 'Bluetooth é uma tecnologia sem fio de curto alcance.']],
+  'inteligencia artificial': [['Inteligência artificial', 'Inteligência artificial é a capacidade de máquinas imitarem a inteligência humana.']],
+  mercurio: [['Mercúrio (planeta)', 'Mercúrio é o menor planeta do Sistema Solar.'], ['Mercúrio (elemento químico)', 'Mercúrio é um elemento químico, um metal líquido.']] };
+let saved: any, trial: any; const auth: Array<string | null> = [];
 const net = (u: URL, b: any, h: Headers): any => {
-  if (u.hostname.endsWith('supabase.co')) { auth.push(h.get('authorization')); if (u.pathname !== '/rest/v1/nexus_backup') return { status: 404 }; if (b?.ndjson !== undefined) saved = b; return { json: saved ? [saved] : [] }; }
+  if (u.hostname.endsWith('supabase.co')) { auth.push(h.get('authorization')); if (u.pathname !== '/rest/v1/nexus_backup') return { status: 404 }; if (b?.first_after > 1e15) { trial = b; return { json: [b] }; } if (/eq\.9\d{15}/.test(u.search)) return { json: trial ? [trial] : [] }; if (b?.ndjson !== undefined) saved = b; return { json: saved ? [saved] : [] }; }
   if (u.hostname === 'www.googleapis.com') return { json: { keys: [] } };
-  if (u.hostname === 'api.groq.com') { if (h.get('authorization') !== 'Bearer gsk_boa') return { status: 401 }; return u.pathname.endsWith('/models') ? { json: { data: [{ id: 'openai/gpt-oss-120b' }] } } : { json: { choices: [{ message: { content: 'O baço filtra o sangue [1].' } }], usage: { total_tokens: 321 } } }; }
+  if (u.hostname === 'api.groq.com') { if (h.get('authorization') !== 'Bearer gsk_boa') return { status: 401 }; return u.pathname.endsWith('/models') ? { json: { data: [{ id: 'openai/gpt-oss-120b' }] } } : { json: { choices: [{ message: { content: /baço/i.test(JSON.stringify(b)) ? 'O baço filtra o sangue [1].' : /diferença/i.test(JSON.stringify(b)) ? 'Wi-Fi é uma rede sem fio local [1]. Bluetooth é uma tecnologia sem fio de curto alcance [2].' : 'O céu é azul por causa do espalhamento da luz por partículas pequenas [1].' } }], usage: { total_tokens: 321 } } }; }
   if (u.hostname === 'openrouter.ai') return u.pathname.endsWith('/key') ? { json: { data: { is_free_tier: true } } } : u.pathname.endsWith('/endpoints') ? { json: { data: { endpoints: [{}] } } } : chat('ok');
   if (u.hostname.startsWith('generativelanguage')) return { json: { data: [{ id: 'models/gemini-3.5-flash-lite' }] } };
+  if (/wikipedia/.test(u.hostname)) { const q = decodeURIComponent(u.search).replaceAll('+', ' ').toLowerCase(), hit = Object.entries(WIKI).filter(([k]) => q.includes(k)).flatMap(([, v]) => v); if (hit.length) return { json: { query: { pages: hit.map(([title, extract], i) => ({ title, extract, index: i + 1, pageid: i + 1, fullurl: 'https://pt.wikipedia.org/wiki/' + encodeURIComponent(title!) })) } } }; }
   if (/wikipedia/.test(u.hostname)) return /ba.o/i.test(decodeURIComponent(u.search)) ? wiki('Baço', 'O baço é um órgão do corpo humano que filtra o sangue e serve para a defesa.') : wiki('Osmose', 'Osmose é a passagem de água por uma membrana semipermeável.');
   return empty;
 };
@@ -22,6 +28,7 @@ test('o roteiro roda uma vez, passo a passo, e só mostra resultado', async () =
   expect(r.done).toBe(true); expect(r.steps.filter((s: any) => s.state === 'failed')).toEqual([]);
   expect(by['coletivo.primeira'].detail).toMatchObject({ route: 'research' }); expect(by['coletivo.repetida'].detail).toMatchObject({ route: 'cache', external: 0, tokens: 0 }); expect(by['coletivo.reformulada'].detail.external).toBe(0); expect(by['coletivo.sem_ia'].detail.external).toBe(0);
   expect(by['coletivo.persistencia'].detail).toMatchObject({ source: 'Wikipédia' }); expect(by['provedores.troca'].detail.provider).not.toBe('groq'); expect(by['servico.gemini'].state).toBe('pending'); expect(by['servico.supabase'].state).toBe('ok');
+  expect(by['copia.ensaio_ficticio'].detail).toMatchObject({ items: 3, restored: 3, production_changed: false }); expect(by.desempenho.detail).toMatchObject({ right: by.desempenho.detail.judged }); expect(by.desempenho.detail.questions).toBeGreaterThan(8); expect(await n.sql("SELECT * FROM reviews WHERE status='open'")).toEqual([]);
   const text = JSON.stringify(r); for (const s of [SECRETS.INVITE_CODE, SECRETS.ADMIN_TOKEN, SECRETS.ADMIN_TOTP_SECRET, 'gsk_boa', 'sb_secret', 'ac_', 'nxd_']) expect(text).not.toContain(s);
   for (const t of ['accounts', 'devices', 'sync_items']) expect(await n.sql(`SELECT * FROM ${t}`), t).toEqual([]); expect(await n.sql('SELECT * FROM breakers')).toEqual([]);
   expect(n.bodies.filter((b) => /gemini/.test(b?.model ?? ''))).toEqual([]);   // sem cota confirmada, nenhuma geração

@@ -91,7 +91,7 @@ export const sentences = (s: string): string[] => s.replace(/\s+/g, ' ').trim().
 
 const LINK = new Set('de da do das dos o a os as of the'.split(' ')), bare = (s: string): string[] => normalize(s).split(' ').filter((w) => w && !LINK.has(w));
 /** O assunto sem o complemento entre parênteses: "Mercúrio (planeta)". */
-export const subjectOf = (title: string): string => title.replace(/\s*\(.*?\)/g, '').trim();
+export const subjectOf = (title: string): string => title.replace(/ ?\([^()]{0,200}\)/g, '').trim();
 /** "Céu Azul" é uma cidade; "o céu é azul" não fala dela. Nome próprio composto só serve quando aparece inteiro na pergunta. */
 export function fits(question: string, title: string): boolean {
   const base = subjectOf(title), named = base.split(/\s+/).filter((w) => !LINK.has(fold(w))); if (named.length < 2 || !named.every((w) => /^[\p{Lu}\d]/u.test(w))) return true;
@@ -106,4 +106,4 @@ export function comparison(question: string): [string, string] | null {
   return m && tokens(m[1]!).length && tokens(m[2]!).length && !/^\d+$/.test(m[1]!) ? [m[1]!, m[2]!] : null;
 }
 /** Tira as marcas de Markdown para quem mostra ou fala texto simples. */
-export const plain = (s: string): string => s.replace(/^```.*$/gm, '').replace(/^\s{0,3}#{1,6}\s+/gm, '').replace(/^(\s*)[-*+]\s+/gm, '$1• ').replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1').replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2').replace(/(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])/g, '$1').replace(/`([^`\n]+)`/g, '$1').trim();
+export const plain = (s: string): string => s.replace(/^```.*$/gm, '').replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '').replace(/^([ \t]*)[-*+][ \t]+/gm, '$1• ').replace(/\[([^[\]\n]{1,300})\]\([^)\s]{0,500}\)/g, '$1').replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g, '$2').replace(/(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])/g, '$1').replace(/`([^`\n]+)`/g, '$1').trim();

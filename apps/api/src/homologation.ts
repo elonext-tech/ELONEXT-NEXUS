@@ -2,21 +2,23 @@
  * Homologação real, executada pela própria central com os segredos que só ela tem. Um passo por disparo do agendador, cada passo uma vez por
  * roteiro (RUN). Não há como disparar de fora, nada aqui abre o painel, e o resultado publicado não tem segredo, conta nem texto de pessoa.
  */
-import { normalize } from '@nexus/core';
+import { detectIntent, normalize } from '@nexus/core';
 import { ask, type Answer } from './ask.ts';
 import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
 import { db, now, type Env } from './env.ts';
 import { firebaseNames, webConfig } from './firebase.ts';
 import { egress } from './http.ts';
+import { feedback } from './feedback.ts';
 import { flags, setFlag, used } from './limits.ts';
-import { backup, readBackup, restore } from './maintenance.ts';
+import { backup, drill, readBackup, restore } from './maintenance.ts';
 import { generate, usable } from './providers.ts';
 import { PROVIDERS } from './registry.ts';
+import { resolveReview } from './review.ts';
 import { deleteAccount, sync } from './sync.ts';
 
 /** Mude para repetir o roteiro inteiro na próxima publicação. */
-export const RUN = '2026-12-28.1';
+export const RUN = '2026-12-28.2';
 type State = 'ok' | 'failed' | 'pending';
 interface Out { state: State; detail: Record<string, unknown>; keep?: Record<string, unknown> }
 interface Ctx { e: Env; f: Record<string, string>; kept: Record<string, any> }
@@ -33,6 +35,13 @@ const service = (id: string, again = ''): [string, (c: Ctx) => Promise<Out>] => 
   const s = await diagnose(c.e, c.f, id), detail = { result: s.state, ms: s.tested?.ms ?? null, quota: s.quota, ...(s.missing.length ? { missing: s.missing } : {}), ...(s.error ? { error: s.error.detail } : {}) };
   return { state: s.state === 'tested' ? 'ok' : s.state === 'error' ? 'failed' : 'pending', detail };
 }];
+/** Erros reais dos testes manuais, repetidos com a busca e os modelos de verdade. O texto aparece no resultado porque a pergunta é fixa e pública. */
+const understands = (id: string, question: string, right: (a: Answer, t: string) => boolean): [string, (c: Ctx) => Promise<Out>] => ['entende.' + id, async (c) => {
+  const a = await say(c, 'a', question); return out(right(a, normalize(a.text)), { question, text: a.text.slice(0, 600), kind: a.kind, notice: a.notice ?? null, verified: a.verified, confidence: a.confidence, cited: a.citations.map((k) => k.title), model: a.model ?? null, ...measured(a) });
+}];
+const honest = (a: Answer): boolean => a.verified ? a.citations.length > 0 : a.confidence <= 0.5;
+const note = (c: Ctx, who: 'a' | 'b', id: string, rev: number, text: string | null) => sync(c.e, person(c, who), { since: 0, changes: [text === null ? { collection: 'note', id, base_rev: rev, deleted: true } : { collection: 'note', id, base_rev: rev, data: { text } }] });
+const revOf = async (c: Ctx, id: string): Promise<number> => (await db.one<{ rev: number }>(c.e, 'SELECT rev FROM sync_items WHERE account_id=? AND id=?', person(c, 'a').accountId, id))?.rev ?? 0;
 const DIRECT = 'O que é osmose?', DIRECT_AGAIN = 'Me explica o que significa osmose', WRITTEN = 'Para que serve o baço no corpo humano?';
 export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
   ...['d1', 'kv', 'workers_ai', 'groq', 'gemini', 'supabase'].map((id) => service(id)),
@@ -82,6 +91,26 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     const leaked = (await db.one<{ n: number }>(c.e, 'SELECT (SELECT COUNT(*) FROM answers WHERE instr(response,?1))+(SELECT COUNT(*) FROM knowledge WHERE instr(body,?1)) n', mark))!.n;
     return out(mine.text.includes(mark) && !other.text.includes(mark) && !leaked, { owner_finds: mine.text.includes(mark), other_account_finds: other.text.includes(mark), copies_in_collective: leaked });
   }],
+  understands('ceu_azul', 'Por que o céu é azul?', (a, t) => a.kind === 'answer' && /espalh|dispers|rayleigh/.test(t) && !/municipio/.test(t) && honest(a)),
+  understands('comparacao', 'Qual a diferença entre Wi-Fi e Bluetooth?', (a, t) => a.kind === 'answer' && /wi ?fi/.test(t) && /bluetooth/.test(t) && !/wimax/.test(t) && honest(a)),
+  understands('giria_e_sigla', 'Q q é ia?', (a, t) => a.kind === 'answer' && /inteligencia artificial|maquina|computa/.test(t) && honest(a)),
+  understands('pedido_incompleto', 'Cria um conta', (a) => a.notice === 'clarify' && a.text.includes('?')),
+  understands('palavra_com_varios_sentidos', 'O que é mercúrio?', (a, t) => /planeta/.test(t) && /elemento|metal/.test(t)),
+  ['memoria.guarda_e_isola', async (c) => {
+    const i = detectIntent('Guarde que meu nome de teste é Atlas'), text = String(i.command?.args.text ?? ''), q = 'qual é o meu nome de teste?'; await note(c, 'a', 'h2', 0, text); const mine = await say(c, 'a', q), other = await say(c, 'b', q);
+    return out(i.command?.name === 'create_note' && mine.text === 'Seu nome de teste é Atlas.' && !/atlas/i.test(other.text) && !measured(mine).external, { command: i.command?.name ?? null, owner: mine.text, other_account: other.text, external: measured(mine).external });
+  }],
+  ['memoria.corrige_e_apaga', async (c) => {
+    const q = 'qual é o meu nome de teste?'; await note(c, 'a', 'h2', await revOf(c, 'h2'), 'meu nome de teste é Zênite'); const edited = await say(c, 'a', q); await note(c, 'a', 'h2', await revOf(c, 'h2'), null); const gone = await say(c, 'a', q);
+    const left = (await db.one<{ n: number }>(c.e, "SELECT (SELECT COUNT(*) FROM sync_items WHERE account_id=?1 AND (instr(data,'Atlas') OR instr(data,'Zênite')))+(SELECT COUNT(*) FROM answers WHERE instr(response,'nome de teste')) n", person(c, 'a').accountId))!.n;
+    return out(edited.text === 'Seu nome de teste é Zênite.' && !/atlas|zenite/.test(normalize(gone.text)) && !left, { edited: edited.text, after_delete: gone.text, copies_left: left });
+  }],
+  // O caminho de quem aponta erro, numa resposta que está certa: no fim a revisão devolve tudo ao normal.
+  ['revisao.contestada', async (c) => {
+    const a = await say(c, 'a', DIRECT), r = await feedback(c.e, person(c, 'a'), { answer_id: a.id, verdict: 'wrong', question: DIRECT }), key = (await db.one<{ key: string }>(c.e, "SELECT key FROM reviews WHERE status='open' AND question=? ORDER BY created_at DESC", DIRECT))?.key, seen = await say(c, 'b', DIRECT);
+    if (key) await resolveReview(c.e, key, { action: 'right' }); const back = await say(c, 'b', DIRECT);
+    return out(!!key && seen.notice === 'under_review' && !seen.verified && back.verified && !back.notice, { effect: r.effect, others_see: seen.notice ?? null, after_review: { verified: back.verified, route: back.route } });
+  }],
   ['provedores.troca', async (c) => {
     if (!usable(c.e, c.f, PROVIDERS.find((p) => p.id === 'groq')!)) return { state: 'pending', detail: { missing: ['GROQ_API_KEY'] } };
     // Só esta chamada usa uma chave inválida: o Groq recusa de verdade e o roteador precisa seguir para outro provedor gratuito.
@@ -99,6 +128,16 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     let b = await readBackup(e); if (!b?.items) { await backup(e); b = await readBackup(e); }
     if (!b?.items) return out(false, { items: 0, error: 'a cópia está vazia' });
     const r = await restore(e, b.ndjson, b.sha256, 'homologação'); return out(r.restored + r.skipped === b.items, { items: b.items, checksum: true, restored: r.restored, already_present: r.skipped });
+  }],
+  // Itens inventados, em tabela à parte: guardar no Supabase, perder, recuperar e recusar cópia adulterada.
+  ['copia.ensaio_ficticio', async ({ e }) => {
+    if (!e.SUPABASE_URL || !e.SUPABASE_SERVICE_KEY) return { state: 'pending', detail: { missing: ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY'] } };
+    const r = await drill(e); return out(r.items > 0 && r.lost === r.items && r.restored === r.items && r.identical && r.checksum && r.damaged_copy_refused && !r.production_changed, { ...r });
+  }],
+  ['desempenho', async ({ e }) => {
+    const all = (await db.all<{ step: string; state: string; detail: string }>(e, 'SELECT step,state,detail FROM homologation WHERE run=?', RUN)).map((r) => ({ ...r, d: JSON.parse(r.detail ?? '{}') })), asked = all.filter((r) => typeof r.d.route === 'string' && typeof r.d.ms === 'number'), judged = all.filter((r) => /^(?:entende|memoria|coletivo)\./.test(r.step));
+    const pick = (x: typeof asked, q: number): number | null => { const v = x.map((r) => r.d.ms as number).sort((m, k) => m - k); return v.length ? v[Math.min(v.length - 1, Math.ceil(q * v.length) - 1)]! : null; }, inside = asked.filter((r) => !r.d.external), outside = asked.filter((r) => r.d.external);
+    return out(asked.length > 0, { questions: asked.length, right: judged.filter((r) => r.state === 'ok').length, judged: judged.length, without_external: inside.length, p50_ms: pick(asked, 0.5), p95_ms: pick(asked, 0.95), p50_reused_ms: pick(inside, 0.5), p50_searched_ms: pick(outside, 0.5), tokens: asked.reduce((t, r) => t + (r.d.tokens ?? 0), 0) });
   }],
   ['limpeza', async (c) => {
     const ids = [person(c, 'a'), person(c, 'b')]; for (const p of ids) await deleteAccount(c.e, p);

@@ -5,6 +5,7 @@ const ASKING = /^(?:meu|minha|meus|minhas|seu|sua|quem|quando|onde|como|anotei|d
 const about = (s: string): string => tokens(s).filter((w) => !ASKING.test(w)).join(' ');
 /** "meu nome de teste é Atlas" → assunto "nome teste". Um segundo pedido sobre o mesmo assunto corrige o primeiro. */
 export function fact(text: string): Fact | null {
+  if (text.length > 500) return null;   // texto longo é nota, não fato
   const t = text.trim().replace(/[.!]+$/, ''), name = t.match(/^(?:eu )?me chamo (.{1,80})$/i); if (name) return { about: 'nome', value: name[1]! };
   const m = t.match(/^(?:(?:o|a|os|as) )?(?:meu|minha|meus|minhas) (.{2,60}?) (?:é|eh|são|fica|está) (.{1,300})$/i) ?? t.match(/^(?:meu|minha) (\S+(?: de \S+)?) e (?!(?:o|a|os|as|meu|minha|um|uma) )(\S+)$/i);
   const a = m && about(m[1]!); return a ? { about: a, value: m[2]! } : null;

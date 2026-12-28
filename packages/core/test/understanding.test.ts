@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { comparison, detectIntent, fact, fits, normalize, plain, recall, signature, smallTalk, yours } from '../src/index.ts';
+import { comparison, detectIntent, fact, fits, normalize, plain, recall, signature, smallTalk, subjectOf, yours } from '../src/index.ts';
 
 const intent = (q: string) => detectIntent(q), command = (q: string) => intent(q).command;
 describe('português informal', () => {
@@ -49,3 +49,6 @@ describe('memória pessoal', () => {
   test('direito geral dito com "meus" é pergunta geral', () => expect(intent('quais são os meus direitos como consumidor?').type).toBe('knowledge'));
 });
 test('texto simples para quem não desenha Markdown', () => expect(plain('## Título\n\n**Azul** e *leve*, veja `x`:\n- um\n- dois\n\n[site](https://a.org) [1]')).toBe('Título\n\nAzul e leve, veja x:\n• um\n• dois\n\nsite [1]'));
+test('texto repetitivo não gasta a cota de processamento da central (10 ms por pedido)', () => {
+  const slow = [['subjectOf', subjectOf], ['plain', plain], ['fact', fact]] as const; for (const [name, f] of slow) for (const s of [' ', '\n', '.', '(', '**', '[']) { const t = 'x' + s.repeat(20_000) + 'z'; f(t); const a = performance.now(); f(t); expect(performance.now() - a, name + JSON.stringify(s)).toBeLessThan(50); }
+});

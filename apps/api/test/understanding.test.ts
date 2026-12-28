@@ -24,7 +24,7 @@ describe('a fonte precisa responder ao que foi perguntado', () => {
   });
   test('só achou o homônimo: o modelo responde sem fonte e isso é dito, com confiança baixa', async () => {
     await n.sql("DELETE FROM knowledge WHERE title<>'Céu Azul'"); await n.sql('DELETE FROM answers');
-    n.net = (u) => u.hostname === 'pt.wikipedia.org' ? pages(CIDADE) : u.hostname === 'api.groq.com' ? chat('A atmosfera espalha mais a luz azul.') : empty;
+    n.net = (u) => u.hostname === 'pt.wikipedia.org' ? pages(CIDADE) : u.hostname === 'api.groq.com' ? chat('A atmosfera espalha mais a luz azul [1].') : empty;
     const a = (await n.ask(t, 'por que o ceu e azul')).json;
     expect(a).toMatchObject({ text: 'A atmosfera espalha mais a luz azul.', verified: false, notice: 'unsourced', citations: [], learned: false }); expect(a.confidence).toBeLessThanOrEqual(0.4);
     expect(await n.sql('SELECT * FROM answers')).toEqual([]);

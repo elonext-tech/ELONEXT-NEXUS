@@ -72,7 +72,7 @@ export function pick<T extends Item>(question: string, items: T[]): { one?: T; m
 /** O assunto do trecho é o da pergunta. Sem isto, o trecho pode até ajudar o modelo, mas não é mostrado como resposta. */
 const onTopic = (question: string, i: Item): boolean => { const q = new Set(tokens(question)), t = tokens(subjectOf(i.title)); return t.length > 0 && t.every((w) => q.has(w)) && fits(question, i.title); };
 /** Pronúncia, origem da palavra e marcas de nota são do verbete, não da resposta. */
-const tidy = (t: string): string => t.replace(/\[(?:\d+|nota \d+|carece de fontes[^\]]*)\]/gi, '').replace(/ ?\((?:[^()]*(?:pron[uú]ncia|\bAFI\b|IPA|transl|romaniz|[ˈˌː]|\bd[oe] (?:grego|latim|ingl[eê]s|franc[eê]s|alem[aã]o|italiano|[aá]rabe|tupi|espanhol|japon[eê]s)|\bem (?:grego|latim|ingl[eê]s|franc[eê]s|alem[aã]o|italiano|[aá]rabe|japon[eê]s|chin[eê]s|russo|hebraico|espanhol))[^()]*|[\s,;]*)\)/gi, '').replace(/\s+([,.;:])/g, '$1').replace(/\s+/g, ' ').trim();
+const tidy = (t: string): string => t.replace(/\s+/g, ' ').replace(/\[(?:\d+|nota \d+|carece de fontes[^\]]*)\]/gi, '').replace(/ ?\((?:[^()]*(?:pron[uú]ncia|\bAFI\b|IPA|transl|romaniz|[ˈˌː]|\bd[oe] (?:grego|latim|ingl[eê]s|franc[eê]s|alem[aã]o|italiano|[aá]rabe|tupi|espanhol|japon[eê]s)|\bem (?:grego|latim|ingl[eê]s|franc[eê]s|alem[aã]o|italiano|[aá]rabe|japon[eê]s|chin[eê]s|russo|hebraico|espanhol))[^()]*|[\s,;]*)\)/gi, '').replace(/ {2,}/g, ' ').replace(/ ([,.;:])/g, '$1').trim();
 export const lead = (body: string): string => { const s = sentences(tidy(body)); let out = s[0] ?? body; if (out.length < 160 && s[1]) out += ' ' + s[1]; return clip(out, 700); };
 export const questionKey = (question: string, lang: string): Promise<string> => cacheKey(signature(question), lang);
 const cacheKey = (sig: string, lang: string): Promise<string> => sha256(`v2|${lang}|${sig}`);
@@ -215,7 +215,9 @@ async function write(e: Env, f: Record<string, string>, who: Principal, w: Writi
     ...(s ? { signal: s.signal, onReset: s.reset, ...(grounded ? {} : { onDelta: s.delta }) } : {}) });
   if (typeof g === 'string') { w.steps.push('modelo:' + g); return fallback(knowledge && g === 'no_provider' && w.researched && !w.failed ? 'not_found' : g); }
   w.steps.push('modelo:' + g.provider, ...(g.tokens ? ['tokens:' + g.tokens] : []));
-  if (!grounded) { const open: Answer = done({ id: w.id, kind: 'answer', text: g.text, route: 'model', confidence: knowledge ? 0.4 : 0.7, verified: false, direct: false, citations: [], learned: false, model: g.model, steps: w.steps, ...(knowledge ? { notice: 'unsourced' } : {}) }); if (!s) return open; return open; }
+  // Sem trechos enviados, um "[1]" aponta para uma fonte que não existe.
+  if (!grounded) { const text = knowledge ? g.text.replace(/ \[\d{1,2}\](?=[\s.,;:!?]|$)/g, '') : g.text; if (text !== g.text) { s?.reset(); s?.delta(text); }
+    return done({ id: w.id, kind: 'answer', text, route: 'model', confidence: knowledge ? 0.4 : 0.7, verified: false, direct: false, citations: [], learned: false, model: g.model, steps: w.steps, ...(knowledge ? { notice: 'unsourced' } : {}) }); }
   // Trechos que não respondem não podem travar uma pergunta comum: outra tentativa, sem eles e marcada como sem fonte.
   if (/NAO_ENCONTRADO/.test(g.text)) { w.steps.push('verificacao:sem resposta nas fontes'); return knowledge && !w.pair ? write(e, f, who, { ...w, open: true }, done, s) : fallback('not_found'); }
   const texts = ev.map((x) => `${x.title} ${safeBody(x)}`), text = attribute(g.text, texts), check = verify(text, texts, w.question); w.steps.push('verificacao:' + (check.ok ? 'ok' : check.reason));
