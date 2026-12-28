@@ -1,6 +1,15 @@
 # Integração com o POCO
 
-Nada foi alterado no repositório POCO. Este documento é a instrução para o agente que cuida do Android. Conferido contra o PR 3 do POCO, commit `c290102d`; o ponto de encaixe (`Core.java:122`) não mudou desde `ac21df7`, com `integration/poco/check.sh` (12 verificações).
+Nada foi alterado no repositório POCO. Este documento é a instrução para o agente que cuida do Android. Conferido em 28/12/2026 contra a `main` do POCO, commit `17d04824`, com `integration/poco/check.sh` (12 verificações).
+
+| O que entregar ao agente | Valor |
+|---|---|
+| Commit do NEXUS a copiar | `aba493d` (SDK Java e adaptador) |
+| Contrato | v1, `packages/contracts/openapi.json`. Os campos novos do `feedback` são opcionais: aplicativo antigo continua funcionando |
+| Endereço da central | `https://elonext-nexus.junhodorval649.workers.dev` |
+| Segredo no aplicativo | Nenhum. Só o convite, digitado pela pessoa, e a credencial do aparelho no Keystore |
+| Testes de contrato | `sdk/java`: `./gradlew test` (16). Adaptador: `integration/poco/check.sh <clone> <revisão>` (12) |
+| Pendente | Autorização do proprietário; emulador, aparelho e App Check com Play Integrity |
 
 ## Instrução para o agente do POCO
 
@@ -14,7 +23,8 @@ Pré-condição: autorização do proprietário e a central publicada em homolog
    A central atual continua primeiro. Se uma falha, a outra responde; se as duas falham, vale o caminho local de hoje.
 4. Em Configurações, uma opção desligada de início, "Central ELONEXT NEXUS", com campo para convite ou código. O cadastro chama `nexus.register(versão, nome do aparelho, convite, código)` fora da thread principal.
 5. Endereço da central em configuração de compilação. Nenhuma chave de provedor vai no aplicativo: o aparelho só guarda a própria credencial, no Android Keystore.
-6. Rode os testes do POCO e, neste repositório, `integration/poco/check.sh <clone> <revisão>`.
+6. No botão de resposta errada, chame `nexus.feedback(id, "wrong", pergunta, resposta)`: abre a revisão na central e tira a cópia do aparelho. A resposta com `notice` igual a `unsourced`, `stale` ou `under_review` precisa mostrar a dúvida; `clarify` e `ambiguous` são perguntas de volta.
+7. Rode os testes do POCO e, neste repositório, `integration/poco/check.sh <clone> <revisão>`.
 
 Aceite no aparelho: com a opção desligada, nenhuma conexão com a central; em modo avião, tudo o que funcionava continua; ligada, uma pergunta de conhecimento traz fonte; cancelar interrompe na hora; "apagar conta" limpa o cache e a credencial.
 
@@ -45,8 +55,8 @@ Para o agente do POCO, os três achados de segurança do Android estão em [SECU
 
 | Item | Estado |
 |---|---|
-| Java 8, sem dependência | Testado no computador, 15 testes |
-| Fontes do PR 3 do POCO | Compila e passa em 12 verificações no computador |
+| Java 8, sem dependência | Testado no computador, 16 testes |
+| Fontes da `main` do POCO (`17d04824`) | Compila e passa em 12 verificações no computador |
 | `NexusTokenStore` com a API 35 | Compila; não foi executado |
 | Android 8.1 (API 27) ao 15 (API 35) | Usa só APIs presentes desde a 23; não testado em emulador nem aparelho |
 | POCO X8 Pro com HyperOS | Não testado |

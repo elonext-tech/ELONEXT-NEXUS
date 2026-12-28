@@ -4,21 +4,21 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 243 de 243, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 319 de 319, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 ## 2. Reais neste computador (Linux x86)
 
 | O quê | Resultado |
 |---|---|
-| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 15 de 15 etapas: entrada, conversa, fontes, dois aparelhos, sem rede, painel, confirmação, exclusão |
+| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 18 de 18 etapas: entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
 | Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 9 de 9 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
 | Scripts reais do Google em `/entrar`, no Chromium, com chaves falsas | reCAPTCHA e login carregam sem bloqueio da política de segurança; o Google recusa as chaves falsas |
-| SDK Java | 15 de 15 |
-| Adaptador contra o PR 3 do POCO (`c290102d`) | 12 de 12 |
+| SDK Java | 16 de 16 |
+| Adaptador contra a `main` do POCO (`17d04824`) | 12 de 12 |
 | Esquema do Supabase em PostgreSQL 16 local | A chave de serviço lê e grava; anônimo e autenticado são recusados |
-| Publicação, `wrangler deploy --dry-run` | Monta: 52 KB comprimidos |
+| Publicação, `wrangler deploy --dry-run` | Monta: 66 KB comprimidos |
 | `npm audit` | 0 vulnerabilidades conhecidas |
 | ZAP, Semgrep, ESLint, Gitleaks, OSV-Scanner e emulador do Firebase | [SECURITY_REPORT.md](SECURITY_REPORT.md), seção Ferramentas |
 | Varredura de chaves no repositório | Só valores fictícios dos testes |
@@ -63,6 +63,16 @@
 | Gemini | Pendente: a chave conecta; gerar espera a confirmação do plano gratuito |
 | Firebase, dois passos | Pendente: `FIREBASE_PROJECT_ID` não está no cofre da central |
 
+### Repetição depois do PR 3 (28/12/2026, 18:35 UTC, `d8fe53c`)
+
+| Passo | Resultado |
+|---|---|
+| Login falso do Firebase | Provado: recusado |
+| Recuperação da cópia | Provado: 9 itens na cópia, soma confere, nenhum precisou voltar porque todos já existiam |
+| OpenRouter | **Falhou**, com a causa provada: a conta não permite modelos gratuitos que usam o conteúdo |
+| Firebase | Conecta; falta a prova de login |
+| Login e App Check na Web | Pendente: `FIREBASE_APP_ID` e `RECAPTCHA_SITE_KEY` não chegam à central |
+
 ### Conhecimento coletivo entre duas contas
 
 | Pergunta | Conta | Caminho | Tempo | Chamadas externas | Tokens |
@@ -81,11 +91,12 @@ A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token.
 | O quê | Falta |
 |---|---|
 | Verificação no GitHub (`ci.yml`) | A máquina não iniciou: pagamento pendente ou limite de gasto na conta da organização |
-| OpenRouter, Firebase (login falso, provedor Google, domínio e App Check) e recuperação com itens, contra os serviços reais | Aceite do PR; rodam sozinhos em cerca de 10 minutos |
+| Provedor Google, domínio e App Check contra o Firebase real | A central não vê `FIREBASE_APP_ID` e `RECAPTCHA_SITE_KEY` |
 | Imagem pelo Gemini | Confirmação humana do Free tier |
-| Login real com Google e prova real do App Check | Aceite do PR e uma pessoa entrar em `/entrar`; a contagem aparece em `/v1/homologation`, campo `web` |
+| Login real com Google e prova real do App Check | As duas variáveis acima e uma pessoa entrar em `/entrar`; a contagem aparece em `/v1/homologation`, campo `web` |
 | Turso | Adiado pelo proprietário |
-| Pesquisa nas fontes reais | A rede desta sessão bloqueia a Wikimedia |
+| Perguntas que falharam, memória, revisão, recuperação com dados fictícios e medições, com serviços reais | Aceite do PR 7; rodam sozinhas em cerca de 70 minutos |
+| Pesquisa nas fontes reais a partir desta sessão | A Wikipédia recusou com 429, por excesso de pedidos do endereço compartilhado. A prova fica com a central |
 | Android em emulador e aparelho | Integração no projeto POCO |
 | Windows e macOS abertos de verdade | Rodar `desktop.yml` e instalar nos sistemas |
 | Voz no navegador, leitor de tela | Teste humano |
@@ -97,11 +108,11 @@ A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token.
 
 | Medida | p50 | p95 |
 |---|---|---|
-| Resposta pronta reaproveitada (alvo 300 ms) | 9,6 ms | 12,1 ms |
-| Conhecimento guardado, primeira vez (alvo 2 s) | 16,9 ms | 20,7 ms |
-| Busca | 13,9 ms | 19,4 ms |
-| Sincronizar 20 itens | 8,3 ms | 11,8 ms |
-| 200 perguntas ao mesmo tempo | 1.924 ms | 2.074 ms |
+| Resposta pronta reaproveitada (alvo 300 ms) | 8,6 ms | 11,0 ms |
+| Conhecimento guardado, primeira vez (alvo 2 s) | 18,0 ms | 21,2 ms |
+| Busca | 13,7 ms | 15,9 ms |
+| Sincronizar 20 itens | 8,7 ms | 10,9 ms |
+| 200 perguntas ao mesmo tempo | 2.108 ms | 2.252 ms |
 
 A primeira execução foi descartada: media limites de uso e um endereço errado. O programa agora reprova quando isso acontece.
 
@@ -114,6 +125,11 @@ A primeira execução foi descartada: media limites de uso e um endereço errado
 - "Me explica o que significa osmose" pesquisava de novo em vez de reaproveitar "O que é osmose?".
 - O teste do Gemini gerava conteúdo antes da confirmação da cota gratuita.
 - O ícone do computador impedia a compilação.
+- Dos testes manuais do proprietário, todos com teste que falhava antes: homônimo como resposta, WiMAX no lugar da comparação, "q q é ia", "cria um conta", nome da pessoa confundido com o do assistente, Markdown cru e certeza sem fonte.
+- Uma conta sozinha podia marcar qualquer pergunta como contestada para todos, e trocar a pergunta que o administrador via.
+- Resposta sem fonte mantinha uma citação "[1]" que não existia.
+- A quinta aba do painel estourava a largura do celular.
+- Textos com milhares de espaços gastavam até 300 ms na leitura do título; agora ficam abaixo de 20 ms.
 
 ## 8. Qualidade por área
 
