@@ -1,0 +1,1 @@
+{ "identifier": "main", "description": "A janela só alcança os comandos deste aplicativo. Nenhum plugin é exposto à página.", "windows": ["main"], "permissions": ["allow-platform-info", "allow-load-token", "allow-save-token", "allow-run-command", "allow-folders", "allow-pick-folder", "allow-forget-folder", "allow-search-files", "allow-open-file"] }

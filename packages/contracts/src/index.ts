@@ -1,0 +1,143 @@
+/**
+ * Contrato v1. É a única definição: gera o openapi.json publicado e valida as entradas da API em execução.
+ * Regra de evolução: só acrescentar campos opcionais. Renomear ou retirar exige /v2.
+ */
+export interface Schema {
+  type?: 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean'; description?: string; properties?: Record<string, Schema>; required?: string[]; additionalProperties?: boolean | Schema;
+  items?: Schema; enum?: readonly (string | number)[]; minLength?: number; maxLength?: number; pattern?: string; minimum?: number; maximum?: number; maxItems?: number; $ref?: string; format?: string;
+}
+const str = (maxLength: number, o: Schema = {}): Schema => ({ type: 'string', maxLength, ...o });
+const int = (o: Schema = {}): Schema => ({ type: 'integer', ...o });
+const bool: Schema = { type: 'boolean' };
+const list = (items: Schema, maxItems: number): Schema => ({ type: 'array', items, maxItems });
+const ref = (n: string): Schema => ({ $ref: `#/components/schemas/${n}` });
+const obj = (properties: Record<string, Schema>, required: string[] = [], description?: string): Schema => ({ type: 'object', properties, required, additionalProperties: false, ...(description ? { description } : {}) });
+const open = (s: Schema): Schema => ({ ...s, additionalProperties: true });   // respostas: o cliente ignora campo novo
+
+export const COLLECTIONS = ['preference', 'note', 'task', 'event', 'conversation'] as const;
+export const schemas: Record<string, Schema> = {
+  AskRequest: obj({
+    question: str(4000, { minLength: 1 }), language: str(5, { enum: ['pt', 'en', 'es'] }), client_id: str(64, { pattern: '^[\\w-]*$' }),
+    history: list(obj({ role: str(9, { enum: ['user', 'assistant'] }), text: str(4000) }, ['role', 'text']), 12),
+    attachments: list(obj({ type: str(5, { enum: ['text', 'image'] }), name: str(200), mime: str(60), data: str(1_400_000, { description: 'Texto puro, ou base64 da imagem (até ~1 MB). Nunca é guardado.' }) }, ['type', 'data']), 4),
+    mode: str(12, { enum: ['auto', 'stored_only'], description: 'stored_only: só conhecimento já guardado, sem pesquisa externa nem modelo.' }),
+    share: { type: 'boolean', description: 'Autoriza reaproveitar esta pergunta, sem dado pessoal, no conhecimento coletivo. Padrão: falso.' },
+  }, ['question']),
+  Citation: open(obj({ n: int(), title: str(500), excerpt: str(4000), url: str(2000), source: str(200), license: str(100), author: str(300), date: str(30) }, ['n', 'title', 'excerpt', 'url', 'source', 'license'])),
+  Command: open(obj({ name: str(40), args: { type: 'object', additionalProperties: true }, confirm: bool }, ['name', 'args', 'confirm'])),
+  AskResponse: open(obj({
+    id: str(64), kind: str(20, { enum: ['answer', 'command', 'unavailable'] }), text: str(20_000), language: str(5),
+    route: str(20, { enum: ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'] }), confidence: { type: 'number', minimum: 0, maximum: 1 },
+    verified: { type: 'boolean', description: 'Verdadeiro só quando a resposta foi conferida contra as fontes citadas.' }, direct: { type: 'boolean', description: 'O primeiro trecho responde sozinho.' },
+    citations: list(ref('Citation'), 10), command: ref('Command'), model: str(120), learned: bool, notice: str(500), latency_ms: int(), steps: list(str(60), 20),
+  }, ['id', 'kind', 'text', 'language', 'route', 'confidence', 'verified', 'direct', 'citations', 'learned', 'latency_ms'])),
+  SearchRequest: obj({ query: str(500, { minLength: 1 }), limit: int({ minimum: 1, maximum: 20 }), topic: str(40), cursor: str(20, { pattern: '^\\d*$' }) }, ['query']),
+  SearchResponse: open(obj({ items: list(open(obj({ id: int(), title: str(500), excerpt: str(4000), url: str(2000), source: str(200), license: str(100), topic: str(40), confidence: { type: 'number' }, verified_at: int() }, ['id', 'title', 'excerpt'])), 20), next_cursor: str(20) }, ['items'])),
+  FeedbackRequest: obj({ answer_id: str(64, { minLength: 1 }), verdict: str(10, { enum: ['good', 'wrong', 'outdated', 'unsafe'] }), comment: str(1000) }, ['answer_id', 'verdict']),
+  RegisterRequest: obj({ platform: str(10, { enum: ['android', 'web', 'windows', 'linux', 'macos'] }), app_version: str(40), name: str(80), invite: str(100), link_code: str(20), cookie: { type: 'boolean', description: 'Navegador: a credencial vai em cookie HttpOnly e não aparece na resposta.' } }, ['platform']),
+  RegisterResponse: open(obj({ device_id: str(64), account_id: str(64), token: str(100) }, ['device_id', 'account_id'])),
+  LinkResponse: open(obj({ code: str(20), expires_at: int() }, ['code', 'expires_at'])),
+  FirebaseRequest: obj({ id_token: str(4000, { minLength: 20 }) }, ['id_token']),
+  Settings: obj({ sync_conversations: bool, share_default: bool, allow_training_providers: { type: 'boolean', description: 'Permite provedores gratuitos que podem usar o conteúdo para melhorar os modelos deles.' } }),
+  SyncRequest: obj({
+    since: int({ minimum: 0 }), limit: int({ minimum: 1, maximum: 500 }),
+    changes: list(obj({ collection: str(20, { enum: COLLECTIONS }), id: str(64, { minLength: 1, pattern: '^[\\w-]+$' }), base_rev: int({ minimum: 0 }), deleted: bool, data: { type: 'object', additionalProperties: true } }, ['collection', 'id', 'base_rev']), 100),
+  }, ['since']),
+  SyncItem: open(obj({ collection: str(20), id: str(64), rev: int(), deleted: bool, data: { type: 'object', additionalProperties: true }, updated_at: int() }, ['collection', 'id', 'rev', 'deleted'])),
+  SyncResponse: open(obj({ rev: int(), more: bool, items: list(ref('SyncItem'), 500), conflicts: list(ref('SyncItem'), 100), rejected: list(open(obj({ id: str(64), reason: str(200) }, ['id', 'reason'])), 100) }, ['rev', 'more', 'items', 'conflicts', 'rejected'])),
+  Problem: open(obj({ type: str(100), title: str(300), status: int(), code: str(40), detail: str(1000), retry_after: int(), request_id: str(64) }, ['title', 'status', 'code'])),
+  Any: { type: 'object', additionalProperties: true },
+  AdminLogin: obj({ token: str(200, { minLength: 1 }), totp: str(6, { pattern: '^\\d{6}$' }) }, ['token', 'totp']),
+  AdminFlag: obj({ key: str(60, { pattern: '^[a-z][a-z0-9_.-]*$' }), value: str(500) }, ['key', 'value']),
+  AdminKnowledge: obj({ action: str(12, { enum: ['approve', 'reject', 'quarantine', 'edit', 'archive'] }), body: str(8000), reason: str(500) }, ['action']),
+  AdminIngest: obj({ items: list(obj({ title: str(500, { minLength: 1 }), body: str(8000, { minLength: 1 }), url: str(2000), source: str(60, { minLength: 1 }), license: str(100, { minLength: 1 }), author: str(300), topic: str(40), language: str(5), published_at: str(30) }, ['title', 'body', 'source', 'license']), 50) }, ['items']),
+  AdminRestore: obj({ ndjson: str(1_400_000, { minLength: 1 }), sha256: str(64) }, ['ndjson']),
+};
+
+export const ERRORS: Record<string, number> = {
+  invalid_request: 400, unauthorized: 401, forbidden: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
+  rate_limited: 429, quota_exhausted: 429, internal: 500, unavailable: 503,
+};
+type Op = [method: string, path: string, summary: string, body: string | null, response: string, auth: 'none' | 'device' | 'admin'];
+export const OPERATIONS: Op[] = [
+  ['get', '/v1/health', 'Estado do serviço e do banco', null, 'Any', 'none'],
+  ['get', '/v1/version', 'Versão do serviço e do contrato', null, 'Any', 'none'],
+  ['get', '/v1/capabilities', 'O que está implementado e ligado agora', null, 'Any', 'none'],
+  ['post', '/v1/devices/register', 'Cadastra um aparelho (convite) ou junta a uma conta (código)', 'RegisterRequest', 'RegisterResponse', 'none'],
+  ['post', '/v1/devices/link', 'Cria código de 10 minutos para juntar outro aparelho', null, 'LinkResponse', 'device'],
+  ['get', '/v1/devices', 'Aparelhos da conta', null, 'Any', 'device'],
+  ['delete', '/v1/devices/{id}', 'Retira um aparelho', null, 'Any', 'device'],
+  ['post', '/v1/ask', 'Pergunta com resposta completa', 'AskRequest', 'AskResponse', 'device'],
+  ['post', '/v1/ask/stream', 'Pergunta com resposta em eventos SSE: status, delta, replace, done, error', 'AskRequest', 'AskResponse', 'device'],
+  ['post', '/v1/search', 'Pesquisa no conhecimento guardado', 'SearchRequest', 'SearchResponse', 'device'],
+  ['post', '/v1/feedback', 'Avalia uma resposta', 'FeedbackRequest', 'Any', 'device'],
+  ['post', '/v1/sync', 'Envia e recebe mudanças da memória pessoal', 'SyncRequest', 'SyncResponse', 'device'],
+  ['get', '/v1/models', 'Modelos disponíveis', null, 'Any', 'device'],
+  ['get', '/v1/knowledge/status', 'Tamanho e estado do conhecimento coletivo', null, 'Any', 'device'],
+  ['get', '/v1/account', 'Conta e consentimentos', null, 'Any', 'device'],
+  ['patch', '/v1/account', 'Muda consentimentos', 'Settings', 'Any', 'device'],
+  ['get', '/v1/account/export', 'Exporta todos os dados pessoais', null, 'Any', 'device'],
+  ['delete', '/v1/account', 'Apaga a conta e todos os dados pessoais', null, 'Any', 'device'],
+  ['post', '/v1/account/firebase', 'Vincula a conta a um login do Firebase', 'FirebaseRequest', 'Any', 'device'],
+  ['post', '/admin/v1/login', 'Entra no painel (segredo + código TOTP)', 'AdminLogin', 'Any', 'none'],
+  ['post', '/admin/v1/logout', 'Encerra a sessão do painel', null, 'Any', 'admin'],
+  ['get', '/admin/v1/overview', 'Indicadores, cotas, provedores, agentes, incidentes', null, 'Any', 'admin'],
+  ['get', '/admin/v1/knowledge', 'Lista o conhecimento por estado', null, 'Any', 'admin'],
+  ['post', '/admin/v1/knowledge', 'Inclui conhecimento com fonte e licença', 'AdminIngest', 'Any', 'admin'],
+  ['get', '/admin/v1/knowledge/{id}', 'Item e histórico', null, 'Any', 'admin'],
+  ['post', '/admin/v1/knowledge/{id}', 'Aprova, rejeita, corrige, isola ou arquiva', 'AdminKnowledge', 'Any', 'admin'],
+  ['post', '/admin/v1/flags', 'Liga e desliga provedores, limites e funções', 'AdminFlag', 'Any', 'admin'],
+  ['get', '/admin/v1/audit', 'Registro de alterações', null, 'Any', 'admin'],
+  ['get', '/admin/v1/export', 'Exporta o conhecimento em NDJSON, por páginas', null, 'Any', 'admin'],
+  ['post', '/admin/v1/restore', 'Restaura páginas exportadas; repetir não duplica', 'AdminRestore', 'Any', 'admin'],
+  ['get', '/admin/v1/diagnostics', 'Estado de cada integração', null, 'Any', 'admin'],
+  ['post', '/admin/v1/diagnostics/{id}', 'Testa uma integração com uma chamada mínima (10 por dia)', null, 'Any', 'admin'],
+  ['post', '/admin/v1/maintenance', 'Roda a manutenção agora', null, 'Any', 'admin'],
+];
+
+const problem = { description: 'Erro padronizado', content: { 'application/problem+json': { schema: ref('Problem') } } };
+export const openapi = {
+  openapi: '3.1.0', info: { title: 'ELONEXT NEXUS', version: '1.0.0', description: 'API da central de inteligência. Horários em segundos Unix. Clientes ignoram campos desconhecidos.' },
+  paths: OPERATIONS.reduce<Record<string, Record<string, unknown>>>((p, [method, path, summary, body, response, auth]) => {
+    const params: unknown[] = [...path.matchAll(/\{(\w+)\}/g)].map((m) => ({ name: m[1], in: 'path', required: true, schema: { type: 'string' } }));
+    if (['/v1/ask', '/v1/sync', '/v1/feedback'].includes(path)) params.push({ name: 'Idempotency-Key', in: 'header', required: false, schema: str(64), description: 'Repetir com a mesma chave devolve a mesma resposta por 24 h.' });
+    (p[path] ??= {})[method] = {
+      summary, ...(params.length ? { parameters: params } : {}), security: auth === 'none' ? [] : auth === 'admin' ? [{ admin: [] }] : [{ device: [] }, { cookie: [] }],
+      ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: ref(body) } } } } : {}),
+      responses: { 200: { description: 'OK', content: { [path.endsWith('/stream') ? 'text/event-stream' : 'application/json']: { schema: ref(response) } } }, default: problem },
+    };
+    return p;
+  }, {}),
+  components: { schemas, securitySchemes: { device: { type: 'http', scheme: 'bearer' }, cookie: { type: 'apiKey', in: 'cookie', name: '__Host-nexus' }, admin: { type: 'apiKey', in: 'cookie', name: '__Host-nexus-admin' } } },
+};
+
+/** Validador do subconjunto de JSON Schema usado acima. Devolve os problemas, com o caminho do campo. */
+export function validate(name: string, value: unknown): string[] {
+  const out: string[] = [];
+  const visit = (s: Schema, v: unknown, at: string): void => {
+    if (out.length > 5) return;
+    if (s.$ref) return visit(schemas[s.$ref.slice(s.$ref.lastIndexOf('/') + 1)]!, v, at);
+    const type = Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v;
+    if (s.type && !(s.type === type || s.type === 'integer' && Number.isSafeInteger(v) || s.type === 'number' && Number.isFinite(v))) { out.push(`${at || 'corpo'}: esperado ${s.type}`); return; }
+    if (s.enum && !s.enum.includes(v as string)) out.push(`${at}: valor não permitido`);
+    if (typeof v === 'string') {
+      if (s.minLength !== undefined && v.trim().length < s.minLength) out.push(`${at}: vazio`);
+      if (s.maxLength !== undefined && v.length > s.maxLength) out.push(`${at}: maior que ${s.maxLength} caracteres`);
+      if (s.pattern && !new RegExp(s.pattern).test(v)) out.push(`${at}: formato inválido`);
+    } else if (typeof v === 'number') {
+      if (s.minimum !== undefined && v < s.minimum || s.maximum !== undefined && v > s.maximum) out.push(`${at}: fora do intervalo`);
+    } else if (Array.isArray(v)) {
+      if (s.maxItems !== undefined && v.length > s.maxItems) { out.push(`${at}: mais de ${s.maxItems} itens`); return; }
+      if (s.items) v.forEach((x, i) => visit(s.items!, x, `${at}[${i}]`));
+    } else if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>, p = at ? at + '.' : '';
+      for (const r of s.required ?? []) if (o[r] === undefined) out.push(`${p}${r}: obrigatório`);
+      for (const [k, x] of Object.entries(o)) {
+        const c = s.properties && Object.hasOwn(s.properties, k) ? s.properties[k] : undefined;
+        if (c) { if (x !== undefined) visit(c, x, p + k); } else if (s.additionalProperties === false) out.push(`${p}${k.slice(0, 40)}: campo desconhecido`);
+      }
+    }
+  };
+  visit(schemas[name]!, value, '');
+  return out;
+}

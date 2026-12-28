@@ -1,0 +1,11 @@
+{
+  // Só para o computador de quem desenvolve: sem IA nem agendamento, e todo diagnóstico sai como simulado.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "elonext-nexus-local",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "elonext-nexus", "database_id": "local", "migrations_dir": "migrations" }],
+  "kv_namespaces": [{ "binding": "HOT", "id": "local" }],
+  "assets": { "directory": "../web/dist", "binding": "ASSETS", "run_worker_first": ["/v1/*", "/admin/v1/*"], "not_found_handling": "none" },
+  "vars": { "DATABASE": "d1", "NEXUS_ENV": "local" }
+}

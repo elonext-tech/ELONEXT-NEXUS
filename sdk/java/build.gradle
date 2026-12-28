@@ -1,0 +1,12 @@
+// SDK da central para Android e JVM. Só JDK: nenhuma dependência entra no aplicativo.
+plugins { id 'java-library' }
+group = 'tech.elonext'
+version = '0.1.0'
+repositories { mavenCentral() }
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+tasks.named('compileJava') { options.release = 8; options.encoding = 'UTF-8'; options.compilerArgs += ['-Xlint:all,-options', '-Werror'] }
+tasks.named('compileTestJava') { options.release = 11; options.encoding = 'UTF-8' }
+tasks.named('test') { useJUnitPlatform(); testLogging { events 'failed', 'skipped' }; systemProperty 'fixtures', file('../../packages/contracts/fixtures').path }

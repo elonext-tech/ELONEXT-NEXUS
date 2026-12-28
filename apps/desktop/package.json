@@ -1,0 +1,1 @@
+{"name":"@nexus/desktop","version":"0.1.0","private":true,"scripts":{"build":"node build.ts","test":"cargo test --manifest-path src-tauri/Cargo.toml --lib"},"devDependencies":{"@tauri-apps/cli":"^2"}}

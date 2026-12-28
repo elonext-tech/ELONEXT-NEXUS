@@ -1,0 +1,1 @@
+{"name":"@nexus/api","version":"0.1.0","private":true,"type":"module","scripts":{"build":"esbuild src/worker.ts --bundle --format=esm --target=es2022 --minify --outfile=dist/worker.js","dev":"wrangler d1 migrations apply DB --local -c wrangler.local.jsonc && wrangler dev -c wrangler.local.jsonc","deploy":"node ../../scripts/deploy.ts"}}
