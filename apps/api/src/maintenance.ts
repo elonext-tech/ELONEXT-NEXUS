@@ -37,13 +37,19 @@ export async function maintain(e: Env): Promise<Record<string, number | string>>
   const out: Record<string, number | string> = Object.fromEntries(names.map((n, i) => [n, r[i]!.results.length]));
   out.copia = await backup(e); return out;
 }
+/** Chave nova (sb_secret_) não é JWT e vai só em apikey; a antiga precisa ir também em Authorization. O endereço vale mesmo colado com barra ou /rest/v1. */
+export function supabase(e: Env, path: string, init: RequestInit = {}): Promise<Response> {
+  const key = e.SUPABASE_SERVICE_KEY!.trim(); return egress(new URL(e.SUPABASE_URL!.trim()).origin + '/rest/v1/nexus_backup' + path, { ...init, timeoutMs: 10_000, headers: { apikey: key, ...(key.startsWith('eyJ') ? { authorization: 'Bearer ' + key } : {}), ...init.headers as Record<string, string> } });
+}
+/** A cópia mais recente, como está guardada lá fora. */
+export async function readBackup(e: Env): Promise<{ items: number; sha256: string; ndjson: string } | null> { const r = await supabase(e, '?select=items,sha256,ndjson&order=saved_at.desc&limit=1'); if (!r.ok) { await r.body?.cancel(); throw new ApiError('unavailable', 'HTTP ' + r.status); } return ((await r.json()) as any[])[0] ?? null; }
 /** Cópia fora da Cloudflare, no Supabase, uma página por dia de semana corrida: cabe em qualquer cota gratuita e mantém o projeto ativo. */
 export async function backup(e: Env): Promise<string> {
   if (!e.SUPABASE_URL || !e.SUPABASE_SERVICE_KEY) return 'desligada';
   let after = Number((await db.one<{ detail: string }>(e, 'SELECT detail FROM backups WHERE ok=1 ORDER BY id DESC LIMIT 1'))?.detail ?? 0) || 0;
   const p = await exportPage(e, after); let ok = false;
   try {
-    const r = await egress(`${e.SUPABASE_URL}/rest/v1/nexus_backup?on_conflict=first_after`, { method: 'POST', timeoutMs: 10_000, headers: { apikey: e.SUPABASE_SERVICE_KEY, authorization: 'Bearer ' + e.SUPABASE_SERVICE_KEY, 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ first_after: after, saved_at: new Date().toISOString(), items: p.items, sha256: p.sha256, ndjson: p.ndjson }) });
+    const r = await supabase(e, '?on_conflict=first_after', { method: 'POST', headers: { 'content-type': 'application/json', prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ first_after: after, saved_at: new Date().toISOString(), items: p.items, sha256: p.sha256, ndjson: p.ndjson }) });
     ok = r.ok; await r.body?.cancel();
   } catch { /* registrado abaixo */ }
   after = p.next ?? 0;

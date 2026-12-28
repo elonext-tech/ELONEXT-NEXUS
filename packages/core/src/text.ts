@@ -25,7 +25,7 @@ const STOP = new Set(('a o as os um uma uns umas de da do das dos em no na nos n
 const SYNONYM: Record<string, string> = {
   habitante: 'populacao', inventaram: 'inventar', inventou: 'inventar', inventor: 'inventar', criou: 'criar', criador: 'criar', descobriu: 'descobrir', descobridor: 'descobrir',
   escreveu: 'escrever', autor: 'escrever', nasceu: 'nascer', nascimento: 'nascer', morreu: 'morrer', morte: 'morrer', faleceu: 'morrer',
-  significa: 'significado', definicao: 'significado', carro: 'automovel', cidadezinha: 'cidade', nacao: 'pais',
+  significa: 'significado', definicao: 'significado', defina: 'significado', conceito: 'significado', carro: 'automovel', cidadezinha: 'cidade', nacao: 'pais',
 };
 const ASK: Array<[RegExp, string]> = [
   [/\b(?:em )?(?:que|qual) (?:o )?(?:ano|dia|data|epoca)\b|\bquando\b|\bqual a data\b|\bwhen\b/, '#quando'],
@@ -43,7 +43,11 @@ export function singular(w: string): string {
   return w.slice(0, -1);
 }
 
+/** "O que significa X", "defina X" e "o que é X" são o mesmo pedido quando X é um termo só. Com mais termos o significado pode ser outra coisa. */
 export function tokens(text: string): string[] {
+  const w = content(text); return w.length === 2 && w.includes('significado') ? w.filter((x) => x !== 'significado') : w;
+}
+function content(text: string): string[] {
   return normalize(text).split(' ').filter((w) => w && !STOP.has(w)).map((w) => (/^\d/.test(w) ? w : singular(w))).map((w) => (Object.hasOwn(SYNONYM, w) ? SYNONYM[w]! : w));
 }
 

@@ -26,6 +26,7 @@
 - O filtro de dado pessoal usa padrões. Pega CPF, cartão, telefone, e-mail e parecidos; pode deixar passar um nome próprio numa frase incomum. Por isso contribuir vem desligado.
 - Não há cifra de ponta a ponta: quem administra a conta Cloudflare consegue ler a memória sincronizada. Conversas só sincronizam se a pessoa ligar.
 - O endereço `workers.dev` é acessível na internet. A tela de entrada aparece para quem tiver o endereço, mas nada funciona sem convite.
+- `/v1/homologation` é público por sete dias depois de cada roteiro. Mostra estado, tempo e cota dos serviços; nunca segredo, conta ou texto de pessoa. Não aceita comando: só o agendador da Cloudflare avança o roteiro.
 - Ao pedir imagens, o aparelho busca a miniatura direto na Wikimedia, que vê o endereço de rede da pessoa, mas não a página de origem.
 - Reconhecimento de voz do navegador pode enviar o áudio ao fabricante. A tela avisa.
 - Instaladores do computador saem sem assinatura; Windows e macOS vão alertar.

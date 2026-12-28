@@ -1,6 +1,6 @@
 # Integração com o POCO
 
-Nada foi alterado no repositório POCO. Este documento é a instrução para o agente que cuida do Android. Conferido contra o PR 3 do POCO, commit `ac21df7`, com `integration/poco/check.sh` (12 verificações).
+Nada foi alterado no repositório POCO. Este documento é a instrução para o agente que cuida do Android. Conferido contra o PR 3 do POCO, commit `c290102d`; o ponto de encaixe (`Core.java:122`) não mudou desde `ac21df7`, com `integration/poco/check.sh` (12 verificações).
 
 ## Instrução para o agente do POCO
 

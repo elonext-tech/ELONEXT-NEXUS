@@ -20,3 +20,4 @@
 | 16 | Cofre do sistema para o acesso; sem ele, só até fechar | Nada de credencial em arquivo aberto | Entrar de novo em alguns Linux |
 | 17 | Publicação pela montagem da própria Cloudflare (Workers Builds), só da `main`; sessão do Claude ou GitHub como alternativas | O GitHub Actions da organização está parado por cobrança, e o orçamento é zero | Depende de aceitar o PR na `main` |
 | 18 | Design por contrato, sem arte provisória | O design oficial está em outro projeto | Interface sóbria até ele chegar |
+| 19 | Homologação real feita pela própria central, por agendamento, com resultado público por sete dias | Só ela tem os segredos; assim ninguém precisa mostrá-los nem abrir o painel | Quem tiver o endereço vê quais serviços funcionam |
