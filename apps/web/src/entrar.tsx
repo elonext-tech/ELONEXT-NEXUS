@@ -42,11 +42,11 @@ function Entrar({ client, g, account }: { client: NexusClient; g: Google; accoun
   useEffect(() => { void g?.proof().then(() => setReady(true)); }, []);   // a prova vem antes do toque: esperar por ela depois faria o navegador bloquear a janela
   const run = async (f: () => Promise<void>) => { setBusy(true); setProblem(''); try { await f(); } catch (x) { setProblem(say(x)); } setBusy(false); }, home = () => location.assign('/');
   const invite = (e: Event) => { e.preventDefault(); const v = code.trim(); void run(async () => { await client.register({ platform: 'web', ...(/^[A-Za-z2-9]{5}-[A-Za-z2-9]{5}$/.test(v) ? { link_code: v } : { invite: v }) }); home(); }); };
-  const withGoogle = () => run(async () => { const id_token = await g!.login(), v = code.trim(); if (account) { await client.linkGoogle(id_token); setLinked(true); } else { await client.register({ platform: 'web', id_token, ...(v ? { invite: v } : {}) }); home(); } });
+  const withGoogle = () => run(async () => { const id_token = await g!.login(); if (account) { await client.linkGoogle(id_token); setLinked(true); } else { await client.register({ platform: 'web', id_token }); home(); } });
   const note = problem && <p class="danger" role="alert">{problem}</p>;
   if (account) return <main><div class="column"><Brand title="Conta Google" /><p role="status">{linked ? 'Conta vinculada. Em outro aparelho, entre com a mesma conta Google.' : 'Vincule para recuperar seus dados ao trocar de aparelho.'}</p>{!linked && g && <button type="button" class="google-login" disabled={busy || !ready} onClick={withGoogle}>Vincular conta Google</button>}{note}<a href="/#ajustes">Voltar</a></div></main>;
   return <main><form class="column" onSubmit={invite}><Brand title="ELONEXT" /><p>Entre na sua conta para continuar.</p>
-    {g && <><div class="google-entry"><button type="button" class="google-login" disabled={busy || !ready} onClick={withGoogle}>Entrar com Google</button><p class="soft">Já vinculou sua conta? Entre diretamente com Google. No primeiro cadastro, preencha o convite abaixo antes de continuar.</p></div><p class="entry-divider">ou use um convite ou código</p></>}{note}
+    {g && <><div class="google-entry"><button type="button" class="google-login" disabled={busy || !ready} onClick={withGoogle}>Entrar com Google</button><p class="soft">Sem senha e sem convite.</p></div><p class="entry-divider">ou use um convite ou código</p></>}{note}
     <Field label="Convite ou código"><input name="code" required autocomplete="off" autocapitalize="none" value={code} onInput={(e) => setCode(e.currentTarget.value)} /></Field><button class="primary" disabled={busy}>Entrar</button></form></main>;
 }
 

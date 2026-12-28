@@ -32,14 +32,19 @@ export interface Register { platform: string; app_version?: string; name?: strin
 export async function register(e: Env, r: Request, b: Register): Promise<{ device_id: string; account_id: string; token: string }> {
   if (!(await take(e, 'register:' + await address(r), 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
   await appCheck(e, await flags(e), r, b.platform);   // depois do limite por endereço, porque grava medida
-  let account = '', uid: string | null = null;
-  if (b.id_token && !b.link_code) { uid = await firebaseUid(e, b.id_token, new URL(r.url).origin); account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
+  let account = '', uid: string | null = null, user: FirebaseUser | null = null;
+  if (b.id_token && !b.link_code) { user = await firebaseUser(e, b.id_token, new URL(r.url).origin); uid = user.sub; account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
   if (b.link_code) {
     const c = await db.one<{ account_id: string }>(e, 'DELETE FROM link_codes WHERE code_hash=? AND expires_at>? RETURNING account_id', await sha256(b.link_code.toUpperCase().replace(/[^A-Z0-9]/g, '')), now());
     if (!c) throw new ApiError('forbidden', 'Código inválido ou vencido.'); account = c.account_id;
   } else if (!account) {
-    if ((await flags(e)).registration !== 'invite' || !e.INVITE_CODE) throw new ApiError('forbidden', 'Cadastro fechado.');
-    if (!b.invite || !(await sameSecret(b.invite, e.INVITE_CODE))) throw new ApiError('forbidden', uid && !b.invite ? 'Este login ainda não tem conta. Preencha o convite e entre com Google de novo.' : 'Convite inválido.');
+    // Com Google não há convite nem senha: a conta principal sempre entra, e as outras só quando o painel abre o cadastro público.
+    const free = !!user && verified(user) && ((await flags(e, true))['registration.google'] === 'open' || await isOwner(e, user));
+    if (!free) {
+      if (user && !b.invite) throw new ApiError('forbidden', 'O cadastro com Google ainda não está aberto. Se você tem um convite, entre com ele e depois vincule o Google nos Ajustes.');
+      if ((await flags(e)).registration !== 'invite' || !e.INVITE_CODE) throw new ApiError('forbidden', 'Cadastro fechado.');
+      if (!b.invite || !(await sameSecret(b.invite, e.INVITE_CODE))) throw new ApiError('forbidden', 'Convite inválido.');
+    }
     if (!(await take(e, 'accounts', limitOf(await flags(e), 'accounts_per_day')))) throw new ApiError('quota_exhausted', 'O limite de contas novas de hoje acabou.', 86_400 - (now() % 86_400));
   }
   const token = randomId('nxd_', 32), device = randomId('dv_'), t = now(), st = [];
@@ -60,7 +65,8 @@ const RECENT = 600;
  * token roubado e antigo não serve. Com FIREBASE_WEB_API_KEY (chave pública do projeto), pergunta também ao Firebase se a conta foi desativada ou a sessão revogada.
  */
 export const firebaseUid = async (e: Env, token: string, origin = ''): Promise<string> => (await firebaseUser(e, token, origin)).sub;
-async function firebaseUser(e: Env, token: string, origin: string): Promise<{ sub: string; email?: unknown; email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }> {
+interface FirebaseUser { sub: string; email?: unknown; email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }
+async function firebaseUser(e: Env, token: string, origin: string): Promise<FirebaseUser> {
   const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'Login do Firebase não configurado.');
   const c = await verifyJwt(token, 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', (c) => c.iss === 'https://securetoken.google.com/' + p && c.aud === p && c.exp > t && c.iat <= t + 60 && c.auth_time <= t + 60 && c.auth_time > t - RECENT && typeof c.sub === 'string' && !!c.sub);
   if (!c) throw no();
@@ -80,6 +86,8 @@ export async function linkFirebase(e: Env, who: Principal, uid: string): Promise
   if (!other) { await db.run(e, 'UPDATE accounts SET firebase_uid=? WHERE id=?', uid, who.accountId); return who.accountId; }
   await e.DB.batch([
     db.st(e, 'INSERT OR IGNORE INTO sync_items(account_id,collection,id,data,rev,deleted,updated_at) SELECT ?1,collection,id,data,(SELECT rev FROM accounts WHERE id=?1)+ROW_NUMBER() OVER (ORDER BY rev),deleted,updated_at FROM sync_items WHERE account_id=?2', other.id, who.accountId),
+    // Permissão que a conta do login nunca escolheu vem da outra; a que ela escolheu vale.
+    db.st(e, 'UPDATE accounts SET settings=json_patch((SELECT settings FROM accounts WHERE id=?2),settings) WHERE id=?1', other.id, who.accountId),
     db.st(e, 'UPDATE accounts SET rev=MAX(rev,(SELECT COALESCE(MAX(rev),0) FROM sync_items WHERE account_id=?1)) WHERE id=?1', other.id),
     db.st(e, 'UPDATE devices SET account_id=? WHERE account_id=?', other.id, who.accountId), db.st(e, 'DELETE FROM sync_items WHERE account_id=?', who.accountId), db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId),
   ]);
@@ -90,14 +98,18 @@ export async function linkFirebase(e: Env, who: Principal, uid: string): Promise
 const CONFIRMED = 300;
 /** Resumo do e-mail autorizado: o endereço não fica escrito no código. */
 const OWNER = 'b445a9a008fc12b8ad60054b6f9202fb92834a1168bb3f77ee16a0f73bd0b2c2';
+const verified = (u: FirebaseUser): boolean => typeof u.email === 'string' && u.email_verified === true && u.firebase?.sign_in_provider === 'google.com';
+/** A conta principal: e-mail autorizado, verificado, vindo do Google. O primeiro acesso fixa o UID. */
+async function isOwner(e: Env, u: FirebaseUser): Promise<boolean> {
+  const owner = e.ADMIN_EMAIL ? await sha256(e.ADMIN_EMAIL.trim().toLowerCase()) : OWNER; if (!verified(u) || await sha256(String(u.email).trim().toLowerCase()) !== owner) return false;
+  const key = 'admin.uid.' + owner.slice(0, 16); await db.run(e, 'INSERT OR IGNORE INTO flags(key,value) VALUES(?,?)', key, u.sub); return (await db.one<{ value: string }>(e, 'SELECT value FROM flags WHERE key=?', key))?.value === u.sub;
+}
 async function open(e: Env): Promise<string> { const token = randomId('nxa_', 32); await db.run(e, 'INSERT INTO admin_sessions(token_hash,expires_at,confirmed_until) VALUES(?,?,?)', await sha256(token), now() + 3600, now() + CONFIRMED); return token; }
 /** Token assinado pelo Firebase, vindo do Google, e-mail verificado e igual ao autorizado. O primeiro acesso fixa o UID: depois dele, o mesmo e-mail com outro UID não entra. */
 export async function adminGoogle(e: Env, r: Request, idToken: string): Promise<string> {
   sameOrigin(r); if (!e.FIREBASE_WEB_API_KEY) throw new ApiError('unavailable', 'Login do Google não configurado.');   // sem ela não dá para saber se a conta foi revogada
   if (!(await take(e, 'gadmin:' + await address(r), 20, 1, 900))) { await incident(e, 'painel', 'tentativas demais de um mesmo endereço'); throw new ApiError('rate_limited', '', 900); }
-  const u = await firebaseUser(e, idToken, new URL(r.url).origin), mail = await sha256(typeof u.email === 'string' ? u.email.trim().toLowerCase() : ''), owner = e.ADMIN_EMAIL ? await sha256(e.ADMIN_EMAIL.trim().toLowerCase()) : OWNER;
-  let ok = mail === owner && u.email_verified === true && u.firebase?.sign_in_provider === 'google.com';
-  if (ok) { const key = 'admin.uid.' + owner.slice(0, 16); await db.run(e, 'INSERT OR IGNORE INTO flags(key,value) VALUES(?,?)', key, u.sub); ok = (await db.one<{ value: string }>(e, 'SELECT value FROM flags WHERE key=?', key))?.value === u.sub; }
+  const ok = await isOwner(e, await firebaseUser(e, idToken, new URL(r.url).origin));
   if (!ok) { await audit(e, 'painel', 'login recusado', 'google'); throw new ApiError('forbidden', 'Esta conta Google não tem acesso ao painel.'); }
   const token = await open(e); await audit(e, 'administrador', 'login', 'google'); return token;
 }

@@ -2,9 +2,10 @@
 
 Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md).
 
-## Em revisão — acesso Google
+## Em revisão: cadastro com Google sem convite
 
-- PR isolado: login Google em destaque no acesso comum e ADM, usando a marca oficial; o convite continua disponível no cadastro. Nenhum fluxo, segredo ou regra de segurança alterado. Build e E2E ainda pendentes; não publicado.
+- Botão oficial do Google (PR 11) na entrada, no painel e na vinculação.
+- A conta principal cria cadastro sem convite. O cadastro público está pronto e desligado, em Resumo, Funções. Antes de ligar: App Check funcionando.
 
 ## Concluído
 
