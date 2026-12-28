@@ -86,6 +86,27 @@
 
 A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token. O item ficou guardado com fonte, licença e validade. São duas perguntas: provam o mecanismo, não a economia média de uso.
 
+### Roteiro 2026-12-28.2 (28/12/2026, até 20:40 UTC, publicado em `fdd938b`)
+
+40 passos: 35 aprovados, 1 falha e 4 pendentes. Dos 40, 8 conferem o conteúdo da resposta, todos certos; os outros 32 provam só que o serviço funciona. 7.079 tokens registrados.
+
+| Passo | Resultado |
+|---|---|
+| Gemini gratuito, cor de uma imagem | Provado: "Vermelho.", certo; 1.100 tokens de entrada, 3 de saída, 2.088 ms |
+| Groq, conta com resposta conhecida | Provado: 42, certo; 87 de entrada, 16 de saída |
+| Workers AI, a mesma conta | Provado: 42, certo; 52 de entrada, 2 de saída |
+| Ajustes do proprietário depois de publicar | Provado: 2 salvos antes da publicação, 2 iguais depois |
+| Troca de provedor | Provado: Groq com chave inválida, Gemini respondeu, OpenRouter não foi chamado |
+| Perguntas que falhavam, memória, agentes locais | Provado: 8 de 8 |
+| Resposta contestada e revisão | Provado |
+| Recuperação da cópia no Supabase | Provado: 54 itens, soma confere; ensaio fictício perdeu 3 e recuperou 3 |
+| Custo zero | Provado: 3 de 3 pagos bloqueados, 356 de 8.000 neurônios, nenhum custo |
+| Tempo | 11 perguntas: p50 559 ms, p95 1.990 ms; reaproveitadas, p50 158 ms |
+| Login do painel com Google | 1 login real aceito, 0 recusas reais. A recusa de outra conta foi provada só com Google simulado |
+| OpenRouter | **Falhou**: a conta não permite modelos gratuitos. Parado até um teste aprovado |
+| App Check | Pendente: `FIREBASE_APP_ID` e `RECAPTCHA_SITE_KEY` não chegam à central com nenhum nome |
+| Gemini e Firebase, primeiras tentativas | Pendentes no registro, porque rodaram antes de o Gemini ser ligado e do login no painel |
+
 ## 5. Não executados
 
 | O quê | Falta |
