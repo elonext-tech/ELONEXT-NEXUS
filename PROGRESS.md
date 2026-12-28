@@ -38,7 +38,7 @@ Nada. O roteiro real `2026-12-28.2` terminou às 20:40 UTC de 28/12/2026 (TEST_R
 | Item | Depende de |
 |---|---|
 | OpenRouter | Causa do 404 provada: a conta não permite modelos gratuitos que usam o conteúdo. O proprietário decide em openrouter.ai/settings/privacy ou deixa parado |
-| App Check e entrada Google em `/entrar` | `FIREBASE_APP_ID` e `RECAPTCHA_SITE_KEY` não chegam à central. O login do painel não depende deles e já funciona |
+| App Check | Só `FIREBASE_APP_ID` falta no Worker; `RECAPTCHA_SITE_KEY` já chega. Quando o App ID aparecer, com qualquer nome, a central o usa sozinha. Os logins com Google não dependem dele |
 | Verificação automática e instaladores pelo GitHub | O GitHub não inicia execuções: pagamento pendente ou limite de gasto na conta da organização |
 | Robô, Logotipo A, ícones C e animações | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android usando a central | Autorização para o agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md) |

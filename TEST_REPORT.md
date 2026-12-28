@@ -104,8 +104,19 @@ A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token.
 | Tempo | 11 perguntas: p50 559 ms, p95 1.990 ms; reaproveitadas, p50 158 ms |
 | Login do painel com Google | 1 login real aceito, 0 recusas reais. A recusa de outra conta foi provada só com Google simulado |
 | OpenRouter | **Falhou**: a conta não permite modelos gratuitos. Parado até um teste aprovado |
-| App Check | Pendente: `FIREBASE_APP_ID` e `RECAPTCHA_SITE_KEY` não chegam à central com nenhum nome |
+| App Check | Pendente naquele momento; ver a verificação das 21:50 abaixo |
 | Gemini e Firebase, primeiras tentativas | Pendentes no registro, porque rodaram antes de o Gemini ser ligado e do login no painel |
+
+### App Check: o que chega à central (28/12/2026, 21:50 UTC, publicado em `1495176`)
+
+| Verificação | Resultado |
+|---|---|
+| `RECAPTCHA_SITE_KEY` | Provado: está no Worker, como segredo, com o formato certo |
+| `FIREBASE_PROJECT_ID`, `FIREBASE_PROJECT_NUMBER`, `FIREBASE_WEB_API_KEY` | Provado: estão no Worker e são lidos |
+| `FIREBASE_APP_ID` | **Ausente**: não está no Worker nem na montagem, com nenhum nome. Também não há outra variável desconhecida nem valor com o formato de App ID |
+| App ID publicado pelo Firebase | Não disponível: `/__/firebase/init.json` responde 404 |
+| App Check real | **Não executado**: sem o App ID, o Firebase não tem como emitir a prova. 10 cadastros ou entradas medidos, todos sem prova |
+| Login do painel com Google | 2 logins reais aceitos |
 
 ## 5. Não executados
 
