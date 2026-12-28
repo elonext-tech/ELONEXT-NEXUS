@@ -105,6 +105,17 @@ describe('cadastro pelo Google sem convite', () => {
   });
 });
 
+describe('App ID buscado no próprio Firebase', () => {
+  const NO_APP = { FIREBASE_PROJECT_ID: 'p1', FIREBASE_PROJECT_NUMBER: '123', FIREBASE_WEB_API_KEY: API, RECAPTCHA_SITE_KEY: SITE }, serve = (j: object | null) => { const old = n.net; n.net = (u, b, h) => (u.pathname === '/__/firebase/init.json' ? (j ? { json: j } : { status: 404 }) : old(u, b, h)); };
+  test('sem a variável, lê o valor público do projeto, guarda e passa a conferir o App Check por ele', async () => {
+    await start(NO_APP); serve({ projectId: 'p1', appId: APP }); expect((await n.call('GET', '/v1/config')).json).toMatchObject({ firebase: { appId: APP }, recaptcha_site_key: SITE }); n.calls = []; await n.call('GET', '/v1/config'); expect(n.calls).toEqual([]);
+    await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.web','on')"); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof('1:123:web:def'))).status).toBe(403); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof())).status).toBe(200);
+  });
+  test('valor de outro projeto, ou ausente, não é usado; a variável gravada vale mais', async () => {
+    for (const j of [{ projectId: 'p2', appId: APP }, { projectId: 'p1', appId: '1:999:web:abc' }, { projectId: 'p1', appId: '' }, null]) { await start(NO_APP); serve(j); expect((await n.call('GET', '/v1/config')).json).toMatchObject({ firebase: { projectId: 'p1' }, recaptcha_site_key: null }); await n.stop(); }
+    await start(); n.calls = []; await n.call('GET', '/v1/config'); expect(n.calls).toEqual([]);
+  });
+});
 describe('painel com a conta Google', () => {
   const MAIL = 'dona@exemplo.com', google = { email: MAIL, email_verified: true, firebase: { sign_in_provider: 'google.com' } }, V = { FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: API, ADMIN_EMAIL: MAIL, ADMIN_RECOVERY: '' };
   const go = (id_token: string, origin = ORIGIN) => n.call('POST', '/admin/v1/google', { id_token }, { headers: { origin } });
