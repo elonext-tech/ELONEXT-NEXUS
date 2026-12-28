@@ -1,14 +1,16 @@
 import { calculate } from './math.ts';
 import { smallTalk } from './conversation.ts';
-import { fold, normalize } from './text.ts';
-export type IntentType = 'command' | 'math' | 'chat' | 'personal' | 'creative' | 'translate' | 'code' | 'knowledge';
+import { fact } from './memory.ts';
+import { fold, normalize, tokens } from './text.ts';
+export type IntentType = 'command' | 'math' | 'chat' | 'personal' | 'creative' | 'translate' | 'code' | 'clarify' | 'knowledge';
 /** Lista fechada: o servidor só devolve estes nomes e o cliente decide se pode executar. Nunca há comando livre. */
-export const COMMANDS = ['open_app', 'open_site', 'set_alarm', 'set_timer', 'media', 'flashlight', 'volume', 'show_time', 'create_note', 'create_task', 'create_event', 'search_files', 'send_message', 'call'] as const;
+export const COMMANDS = ['open_app', 'open_site', 'set_alarm', 'set_timer', 'media', 'flashlight', 'volume', 'show_time', 'create_note', 'create_task', 'create_event', 'search_files', 'send_message', 'call', 'forget'] as const;
 export type CommandName = (typeof COMMANDS)[number];
 export interface Command { name: CommandName; args: Record<string, string | number | boolean>; confirm: boolean }
-export interface Intent { type: IntentType; command?: Command; value?: number }
+export interface Intent { type: IntentType; command?: Command; value?: number; /** Pergunta a fazer quando o pedido está incompleto. */ ask?: string }
 
 const cmd = (name: CommandName, args: Command['args'] = {}, confirm = false): Intent => ({ type: 'command', command: { name, args, confirm } });
+const note = (text: string): Intent => { const f = fact(text); return cmd('create_note', { text, ...(f ? { about: f.about } : {}) }); };
 const QUESTION = /^(?:o que|que|qual|quais|quem|quando|onde|como|por que|quant)\b/;
 
 function command(raw: string): Intent | null {
@@ -27,7 +29,9 @@ function command(raw: string): Intent | null {
   if ((m = n.match(/^(liga|ligar|ligue|acende|acenda|desliga|desligar|desligue|apaga|apague) a lanterna$/))) return cmd('flashlight', { on: /^(?:lig|ac)/.test(m[1]!) });
   if ((m = n.match(/^(aumenta|aumente|abaixa|abaixe|diminui|diminua|coloca|coloque) o volume(?: (?:em|para|no) (\d{1,3}))?/))) return cmd('volume', m[2] ? { level: Math.min(100, Number(m[2])) } : { step: m[1]!.startsWith('au') ? 10 : -10 });
   const text = raw.trim().replace(/[.!]+$/, '');
-  if ((m = text.match(/^(?:anota|anote|anotar|cria uma nota|crie uma nota|nova nota)(?:\s*:|\s+que|\s+a[ií])?\s+(.{2,500})$/i))) return cmd('create_note', { text: m[1]! });
+  if ((m = text.match(/^(?:anota|anote|anotar|cria uma nota|crie uma nota|nova nota)(?:\s*:|\s+que|\s+a[ií])?\s+(.{2,500})$/i))) return note(m[1]!);
+  if ((m = text.match(/^(?:(?:por favor,? |quero que (?:você |vc |voce )?)?(?:guard[ae]|memoriz[ae]|anot[ae]|n[ãa]o (?:se )?esque[cç]a|lembr[ae](?:-se)?|(?:grav|salv)[ae]|registr[ae])(?: isso| a[ií]| na mem[óo]ria)?(?: de)?(?:\s*:\s*|\s+que\s+)|(?:guard[ae]|memoriz[ae])\s+)(.{2,500})$/i))) return note(m[1]!);
+  if ((m = text.match(/^(?:apag|exclu|delet|remov|esque[cç])\S*\s+(?:(?:a|as|minha|minhas|essa) )?(?:nota|anota[cç][ãa]o|lembran[cç]a|mem[óo]ria|o que (?:eu )?(?:guardei|anotei|disse|falei|salvei))\s+(?:de que |que |sobre |de |do |da )?(.{2,200})$/i) ?? text.match(/^(?:apag|exclu|delet|remov|tir)\S*\s+(.{2,200}?) da (?:sua |minha )?mem[óo]ria$/i) ?? text.match(/^esque[cç]\S*\s+(?:de\s+)?(?:que\s+|sobre\s+)?(?!(?:isso|isto|tudo|nada|disso)\b)(.{2,200})$/i))) return cmd('forget', { query: m[1]! }, true);
   if ((m = text.match(/^(?:me lembr[ae]r? (?:de|que)|lembrete[: ]+|cria uma tarefa[: ]+|crie uma tarefa[: ]+|nova tarefa[: ]+|adiciona (?:à|a) (?:minha )?lista[: ]+)\s*(.{2,500})$/i))) return cmd('create_task', { text: m[1]! });
   if ((m = text.match(/^(?:marca|marque|agenda|agende|cria um evento|crie um evento)[: ]+(.{3,300})$/i))) return cmd('create_event', { text: m[1]! });
   if ((m = text.match(/^(?:procura|procure|busca|busque|acha|ache) (?:o |os |um |meus? )?(?:arquivos?|documentos?|pdfs?|planilhas?)\s+(?:de |do |da |sobre |chamado )?(.{2,100})$/i))) return cmd('search_files', { query: m[1]! });
@@ -36,14 +40,34 @@ function command(raw: string): Intent | null {
   return null;
 }
 
-export function detectIntent(text: string): Intent {
+const MAKE = /^(?:me )?(?:(cri[ae]r?|ger[ae]r?|mont[ae]r?|cadastr[ae]r?)(?: (?:um|uma|uns|umas|o|a|meu|minha))?|(?:faz|faca|fazer) (?:um|uma|uns|umas|a|meu|minha))(?: (.+))?$/;
+const MISSING: Array<[RegExp, string]> = [
+  [/^(?:anot\w+|guard[ae]r?|memoriz\w+|lembr[ae]|me lembr[ae]|lembrete)$/, 'O que você quer que eu guarde?'], [/^(?:abr[aei]r?|inici[ae]r?)$/, 'O que você quer abrir?'], [/^(?:procur\w+|busc\w+|busque|pesquis\w+)$/, 'O que você quer que eu procure?'],
+  [/^(?:traduz\w*)$/, 'O que você quer traduzir, e para qual idioma?'], [/^(?:mand[ae]r?|envi[ae]r?)(?: uma)?(?: mensagem)?$/, 'Para quem é a mensagem, e o que ela deve dizer?'], [/^(?:escrev\w+|redij\w+)$/, 'O que você quer que eu escreva?'], [/^(?:calcul\w+)$/, 'Qual é a conta?'],
+];
+/** Pedido sem o que fazer: pergunta o que falta em vez de adivinhar. Com conversa em andamento, "faz um resumo" se refere a ela. */
+export function clarify(text: string, talking = false): string | null {
+  if (/\?\s*$/.test(text) || QUESTION.test(fold(text).trim())) return null;
+  const n = normalize(text), bare = MISSING.find(([re]) => re.test(n)); if (bare) return bare[1];
+  const m = n.match(MAKE); if (!m) return null; const what = (m[2] ?? '').trim();
+  if (!what) return 'O que você quer criar?'; if (tokens(what).length > 1) return null;
+  if (/^contas?$/.test(what)) return 'O que você quer criar: um cadastro em algum serviço, uma conta de matemática ou um conto? Diga também para que é.';
+  if (/^(?:nota|anotacao|lembrete)$/.test(what)) return 'O que você quer que eu guarde?'; if (what === 'tarefa') return 'Qual é a tarefa?'; if (/^(?:evento|compromisso)$/.test(what)) return 'Qual é o compromisso, e em que dia e hora?';
+  if (/^(?:poema|historia|conto|musica|letra|carta|piada|frase|codigo|script|programa|funcao)s?$/.test(what) || talking) return null;
+  return `Que tipo de ${text.trim().replace(/[.!]+$/, '').split(/\s+/).at(-1)!.toLowerCase()} você quer, e sobre o quê?`;
+}
+
+export function detectIntent(text: string, talking = false): Intent {
   const c = command(text); if (c) return c;
   const value = calculate(text); if (value !== null) return { type: 'math', value };
   if (smallTalk(text)) return { type: 'chat' };
+  const ask = clarify(text, talking); if (ask) return { type: 'clarify', ask };
   const n = normalize(text);
   if (/^(?:traduz|traduza|traduzir|como se diz|translate)\b/.test(n)) return { type: 'translate' };
   if (/\b(?:funcao|codigo|script|programa|classe|regex|consulta sql|algoritmo)\b/.test(n) && /\b(?:escrev|cri[ae]|fa[cz]|ger[ae]|corrig|implement)/.test(n)) return { type: 'code' };
   if (/^(?:escrev|cri[ae]|invent[ae]|fa[cz]a?|compon|ger[ae]|redij)\w*\b.*\b(?:poema|historia|conto|texto|musica|letra|carta|email|mensagem|redacao|legenda|roteiro|piada|frase)/.test(n)) return { type: 'creative' };
-  if (/^(?:o que|qual|quais|quem|quando|onde|quant\w+)\b.*\b(?:meu|minha|meus|minhas)\b/.test(n) || /\b(?:o que eu (?:disse|falei|anotei)|voce lembra de mim)\b/.test(n)) return { type: 'personal' };
+  const general = /\b(?:meus|minhas) (?:direitos|deveres|opcoes|chances|obrigacoes)\b/.test(n), asking = /^(?:o que|que|qual|quais|quem|quando|onde|como|quant\w+|(?:voce )?(?:se )?lembra)\b/.test(n);
+  if (asking && !general && /\b(?:meu|minha|meus|minhas)\b/.test(n) || /^(?:que|qual) .{2,60} eu (?:tenho|guardei|anotei)(?: mesmo)?$/.test(n) || /^(?:como (?:e que )?(?:eu )?me chamo|quem (?:sou eu|eu sou)|onde (?:e que )?eu moro)$/.test(n)
+    || /\b(?:o que (?:que )?eu (?:te )?(?:disse|falei|anotei|guardei|salvei)|(?:lembra|sabe) (?:de|sobre) mim)\b/.test(n)) return { type: 'personal' };
   return { type: 'knowledge' };
 }

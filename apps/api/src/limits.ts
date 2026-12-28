@@ -44,9 +44,10 @@ export function percentile(counts: Array<{ le: number; n: number }>, p: number):
   const s = [...counts].sort((a, b) => a.le - b.le), total = s.reduce((a, x) => a + x.n, 0); let seen = 0;
   for (const x of s) if ((seen += x.n) >= total * p && total > 0) return x.le; return 0;
 }
-export async function count(e: Env, names: string[]): Promise<void> {
-  if (!names.length) return;
-  await db.run(e, 'INSERT INTO metrics(day,name,value) SELECT ?1, value, COUNT(*) FROM json_each(?2) GROUP BY value ON CONFLICT(day,name) DO UPDATE SET value=value+excluded.value', today(), JSON.stringify(names));
+/** {@code sums}: quantidades que somam mais de um por vez, como tokens. */
+export async function count(e: Env, names: string[], sums: Record<string, number> = {}): Promise<void> {
+  const all = { ...sums }; for (const n of names) all[n] = (all[n] ?? 0) + 1; const rows = Object.entries(all).filter(([, n]) => n > 0); if (!rows.length) return;
+  await db.run(e, "INSERT INTO metrics(day,name,value) SELECT ?1,json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?2) WHERE true ON CONFLICT(day,name) DO UPDATE SET value=value+excluded.value", today(), JSON.stringify(rows));
 }
 export const incident = (e: Env, kind: string, detail: string): Promise<number> => db.run(e, 'INSERT INTO incidents(at,kind,detail) VALUES(?,?,?)', now(), kind, detail.slice(0, 500));
 export const audit = (e: Env, actor: string, action: string, target: string, detail = ''): Promise<number> => db.run(e, 'INSERT INTO audit(at,actor,action,target,detail) VALUES(?,?,?,?,?)', now(), actor, action, target, detail.slice(0, 1000));

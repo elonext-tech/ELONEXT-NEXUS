@@ -1,2 +1,2 @@
 export * from './text.ts'; export * from './privacy.ts'; export * from './injection.ts'; export * from './intent.ts';
-export * from './math.ts'; export * from './conversation.ts'; export * from './freshness.ts';
+export * from './math.ts'; export * from './memory.ts'; export * from './conversation.ts'; export * from './freshness.ts';

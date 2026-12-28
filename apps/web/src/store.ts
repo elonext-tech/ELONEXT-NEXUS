@@ -1,5 +1,5 @@
 import { NexusError, type Change, type SyncItem, type SyncResult } from '@nexus/sdk-js';
-import { tokens } from '@nexus/core';
+import { fact, recall } from '@nexus/core';
 import type { Kv } from './kv.ts';
 /** Memória pessoal: grava primeiro no aparelho e sincroniza depois. Em conflito, as duas versões ficam. */
 export type Collection = 'preference' | 'note' | 'task' | 'event' | 'conversation';
@@ -20,8 +20,10 @@ export class Store {
   get pending(): number { return [...this.items.values()].filter((i) => i.dirty && !i.local).length; }
   /** {@code local}: nunca sai do aparelho. */
   async put(collection: Collection, data: Record<string, any>, id: string = crypto.randomUUID(), local = false): Promise<string> { const old = this.items.get(key(collection, id)); await this.save([{ collection, id, data, rev: old?.rev ?? 0, deleted: false, dirty: (old?.dirty ?? 0) + 1, ...(local ? { local } : {}), updated: Date.now() }]); return id; }
-  /** Procura no que a pessoa guardou, sem rede. */
-  find(query: string): Item[] { const w = tokens(query); return w.length ? [...this.items.values()].filter((i) => !i.deleted && ['note', 'task', 'event'].includes(i.collection) && ((t) => w.some((x) => t.includes(x)))(tokens(String(i.data.text ?? '')))).sort((a, b) => b.updated - a.updated) : []; }
+  /** Guarda pela conversa. O mesmo assunto ("meu nome é…") corrige o que já existia em vez de criar outro. */
+  async keep(data: { text: string; about?: string }): Promise<'new' | 'changed'> { const old = data.about ? this.list('note').find((i) => (i.data.about ?? fact(String(i.data.text ?? ''))?.about) === data.about) : undefined; await this.put('note', { ...old?.data, ...data }, old?.id); return old ? 'changed' : 'new'; }
+  /** Procura no que a pessoa guardou, sem rede. O mais certo vem primeiro. */
+  find(query: string): Item[] { return recall(query, [...this.items.values()].filter((i) => !i.deleted && ['note', 'task', 'event', 'preference'].includes(i.collection) && i.data.text).sort((a, b) => b.updated - a.updated).map((i) => ({ id: key(i.collection, i.id), text: String(i.data.text), i }))).map((x) => x.i); }
   async remove(collection: Collection, id: string): Promise<void> { const old = this.items.get(key(collection, id)); if (old) await this.save([{ ...old, data: {}, deleted: true, dirty: old.dirty + 1, updated: Date.now() }]); }
   async clear(): Promise<void> { this.items.clear(); this.since = 0; await this.kv.clear(); for (const f of this.listeners) f(); }
 

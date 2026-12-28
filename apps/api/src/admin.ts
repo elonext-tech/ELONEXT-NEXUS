@@ -33,6 +33,7 @@ export async function overview(e: Env, f: Record<string, string>) {
   return {
     knowledge, sources, active_devices: devices.reduce((a, x) => a + x.active, 0), devices, asks_today: all, reuse_rate: all ? (route('cache') + route('semantic_cache') + route('knowledge')) / all : 0, external_rate: all ? (route('research') + route('model')) / all : 0,
     latency: { p50: percentile(lat, 0.5), p95: percentile(lat, 0.95), p99: percentile(lat, 0.99), samples: lat.reduce((a, x) => a + x.n, 0) }, history, errors,
+    quality: { verified: m['answer.verified'] ?? 0, unsourced: m['answer.unsourced'] ?? 0, good: m['feedback.good'] ?? 0, bad: m['feedback.bad'] ?? 0, reviews_open: (await db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM reviews WHERE status='open'"))!.n }, tokens_today: m.tokens ?? 0,
     quotas: await Promise.all(quotas.map(async ([label, b, limit]) => ({ label, used: await used(e, b), limit }))),
     providers: await Promise.all(providersView(e, f).map(async (p) => ({ ...p, used: await used(e, 'provider:' + p.id), ok: m[`provider.${p.id}.ok`] ?? 0, fail: m[`provider.${p.id}.fail`] ?? 0, p95_ms: percentile(metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).map((x) => ({ le: Number(x.name.split('.').at(-1)), n: x.value })), 0.95), breaker: breakers.find((b) => b.provider === p.id && b.open_until > now()) ?? null }))),
     models: metrics.filter((x) => x.name.startsWith('model.')).map((x) => ({ model: x.name.slice(6), calls: x.value })), agents: AGENTS, top_questions: top, incidents, backups, flags: f,

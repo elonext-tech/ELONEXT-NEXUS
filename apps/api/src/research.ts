@@ -51,7 +51,7 @@ async function wikidata(e: Env, r: Relation, lang: string, v: Volatility, signal
   return [{ title: `${subject}: ${r.predicate}`, body: `${r.lead} de ${subject} é ${object}.`, source: 'Wikidata', license: 'CC0 1.0', url: `https://www.wikidata.org/wiki/${id}#${r.property}`, language: lang, ttl: ttlSeconds(v), edge: { subject: fold(r.subject), predicate: r.predicate, object } }];
 }
 async function wikipedia(e: Env, terms: string, lang: string, v: Volatility, signal?: AbortSignal): Promise<NewItem[]> {
-  const j = await get(e, `https://${lang}.wikipedia.org/w/api.php?` + query({ action: 'query', generator: 'search', gsrsearch: terms, gsrlimit: '3', prop: 'extracts|info|pageprops', exintro: '1', explaintext: '1', exlimit: '3', inprop: 'url', ppprop: 'disambiguation', redirects: '1' }), signal);
+  const j = await get(e, `https://${lang}.wikipedia.org/w/api.php?` + query({ action: 'query', generator: 'search', gsrsearch: terms, gsrlimit: '6', prop: 'extracts|info|pageprops', exintro: '1', explaintext: '1', exlimit: '6', inprop: 'url', ppprop: 'disambiguation', redirects: '1' }), signal);
   return ((j.query?.pages ?? []) as any[]).filter((p) => p.extract && !(p.pageprops && 'disambiguation' in p.pageprops) && new URL(p.fullurl).hostname === `${lang}.wikipedia.org`).sort((a, b) => a.index - b.index)
     .map((p) => ({ title: p.title, body: p.extract, source: 'Wikipédia', license: 'CC BY-SA 4.0', url: p.fullurl, author: 'Colaboradores da Wikipédia', language: lang, published_at: String(p.touched ?? '').slice(0, 10), ttl: ttlSeconds(v) }));
 }
@@ -78,6 +78,8 @@ export const pictures = async (e: Env, subject: string, signal?: AbortSignal): P
 const FILLER = /^(?:qual|quais|que|o|a|os|as|e|foi|sao|quem|quando|onde|como|quanto|quantos|por|significa|explica|fale|sobre|me|um|uma|de|do|da)$/;
 export const terms = (q: string): string => { const w = normalize(q).split(' '); while (w.length > 1 && FILLER.test(w[0]!)) w.shift(); return w.join(' ').slice(0, 120); };
 
+/** Um assunto de uma comparação: só a enciclopédia, com o nome puro. */
+export async function lookUp(e: Env, subject: string, lang: string, signal?: AbortSignal): Promise<Item[]> { return (await ingest(e, await wikipedia(e, subject, lang, 'stable', signal), 'pesquisa')).items.filter((i) => i.status === 'active'); }
 /** Research Agent: para na primeira fonte que responde. Falha de uma fonte não impede a outra. */
 export async function research(e: Env, question: string, lang: string, signal?: AbortSignal): Promise<{ items: Item[]; failed: boolean; steps: string[] }> {
   const v = volatility(question), steps: string[] = []; let failed = false; const found: Item[] = [];

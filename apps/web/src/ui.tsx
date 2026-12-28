@@ -1,3 +1,4 @@
+import { blocks, spans } from './markdown.ts';
 import { identity, type RobotState } from '@nexus/design';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
@@ -22,3 +23,7 @@ export const when = (ms: number): string => new Date(ms).toLocaleString('pt-BR',
 export const Picture = ({ url, title }: { url: string; title: string }) => { const f = url.match(/^https:\/\/commons\.wikimedia\.org\/wiki\/File:([^?#]+)$/)?.[1]; return f ? <a href={url} target="_blank" rel="noopener noreferrer"><img class="picture" src={`https://commons.wikimedia.org/wiki/Special:FilePath/${f}?width=320`} alt={title} loading="lazy" decoding="async" referrerpolicy="no-referrer" /></a> : null; };
 /** Só http e https viram link, mesmo que a fonte traga outra coisa. */
 export const Source = ({ url, children }: { url?: string | undefined; children: ComponentChildren }) => url && /^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>;
+const Spans = ({ text }: { text: string }) => <>{spans(text).map((s) => s.t === 'a' ? <Source url={s.url}>{s.text}</Source> : s.t ? <s.t>{s.text}</s.t> : s.text)}</>;
+/** Resposta com títulos, listas, tabelas e código, montada em elementos: nenhum HTML vindo de fora é interpretado. */
+export const Markdown = ({ text }: { text: string }) => <div class="reply">{blocks(text).map((b) => b.t === 'code' ? <pre class="scroll"><code>{b.text}</code></pre> : b.t === 'ul' ? <ul>{b.items.map((i) => <li><Spans text={i} /></li>)}</ul> : b.t === 'ol' ? <ol start={b.start}>{b.items.map((i) => <li><Spans text={i} /></li>)}</ol>
+  : b.t === 'table' ? <div class="scroll"><table><thead><tr>{b.head.map((c) => <th><Spans text={c} /></th>)}</tr></thead><tbody>{b.rows.map((r) => <tr>{r.map((c) => <td><Spans text={c} /></td>)}</tr>)}</tbody></table></div> : b.t === 'h' ? <h3><Spans text={b.text} /></h3> : <p><Spans text={b.text} /></p>)}</div>;
