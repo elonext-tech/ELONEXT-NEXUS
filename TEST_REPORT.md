@@ -1,10 +1,10 @@
 # Relatório de testes
 
-28/12/2026, revisão deste commit. Cada linha diz onde rodou. Nada foi testado com credencial real, em emulador Android nem em aparelho físico.
+28/12/2026, revisão deste commit. Cada linha diz onde rodou. Os serviços com credencial real ainda não foram comprovados. Nada foi testado em emulador Android nem em aparelho físico.
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 190 de 190, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 199 de 199, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 ## 2. Reais neste computador (Linux x86)
 
@@ -14,26 +14,45 @@
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
 | SDK Java | 15 de 15 |
-| Adaptador contra o PR 3 do POCO (`ac21df7`) | 12 de 12 |
+| Adaptador contra o PR 3 do POCO (`c290102d`) | 12 de 12 |
 | Esquema do Supabase em PostgreSQL 16 local | A chave de serviço lê e grava; anônimo e autenticado são recusados |
-| Publicação, `wrangler deploy --dry-run` | Monta: 48 KB comprimidos |
+| Publicação, `wrangler deploy --dry-run` | Monta: 52 KB comprimidos |
 | `npm audit` | 0 vulnerabilidades conhecidas |
 | Varredura de chaves no repositório | Só valores fictícios dos testes |
 | Código do Windows, `cargo check` para `x86_64-pc-windows-gnu` | Sem erros. Só verificação de tipos: não gerou nem abriu instalador |
 
-## 3. Não executados
+## 3. Reais, contra a central publicada, sem credencial
+
+28/12/2026, revisão `7de2f43`, a partir de um servidor em nuvem. Não representa a rede de um celular no Brasil.
+
+| O quê | Resultado |
+|---|---|
+| Disponibilidade e leitura do D1 (`/v1/health`) | No ar, banco `ok` |
+| Acesso sem credencial ou com credencial falsa: API, painel, diagnóstico, exportação | 14 de 14 recusados |
+| Login errado, login de outra origem, convite errado | Recusados; painel e convite estão configurados |
+| Entradas inválidas, rota e método errados | 400, 404 e 405 |
+| CORS | Desktop aceito na API e negado no painel; site estranho negado |
+| Arquivos internos (`.env`, segredos, configuração) | 404 |
+| Página em Chromium, 393 e 1280 px | Abre, sem corte, modo sem rede registrado |
+| `/v1/health`, 25 pedidos | p50 72 ms, p95 127 ms |
+| `/v1/version`, 25 pedidos | p50 48 ms, p95 81 ms |
+
+## 4. Não executados
 
 | O quê | Falta |
 |---|---|
 | Verificação no GitHub (`ci.yml`) | A máquina não iniciou: pagamento pendente ou limite de gasto na conta da organização |
-| Cloudflare, Groq, OpenRouter, Gemini, Supabase, Firebase e Turso reais | Credenciais do proprietário. Depois, `publicar.yml` roda `scripts/live.ts` |
+| Escrita no D1, KV, Workers AI, Groq, OpenRouter, Supabase, conhecimento coletivo entre duas contas, troca de provedor | Aceite do PR com a homologação automática |
+| Imagem pelo Gemini | Confirmação humana do Free tier |
+| Login real no Firebase | Uma pessoa entrar com a conta de teste |
+| Turso | Adiado pelo proprietário |
 | Pesquisa nas fontes reais | A rede desta sessão bloqueia a Wikimedia |
 | Android em emulador e aparelho | Integração no projeto POCO |
 | Windows e macOS abertos de verdade | Rodar `desktop.yml` e instalar nos sistemas |
 | Voz no navegador, leitor de tela | Teste humano |
-| Carga na borda e 10 ms de CPU do plano gratuito | Central publicada |
+| Limite de 10 ms de CPU do plano gratuito nas perguntas | A homologação automática acusa passo interrompido |
 
-## 4. Medições
+## 5. Medições
 
 `node benchmarks/run.ts`, resultado em `benchmarks/result.json`. Servidor e banco locais, sem rede, 5.000 itens sintéticos, 4 núcleos Xeon 2,60 GHz. Não vale como desempenho da Cloudflare nem de celular.
 
@@ -47,14 +66,17 @@
 
 A primeira execução foi descartada: media limites de uso e um endereço errado. O programa agora reprova quando isso acontece.
 
-## 5. Defeitos encontrados pelos testes e corrigidos
+## 6. Defeitos encontrados pelos testes e corrigidos
 
 - Modelos aceitos pelo formato do nome, e não por lista.
 - "O que é fotossíntese?" herdava o assunto da mensagem anterior.
 - O painel mostrava a lista do filtro antigo depois de incluir um item.
+- A chave nova do Supabase ia também em `Authorization`, contra a documentação dele.
+- "Me explica o que significa osmose" pesquisava de novo em vez de reaproveitar "O que é osmose?".
+- O teste do Gemini gerava conteúdo antes da confirmação da cota gratuita.
 - O ícone do computador impedia a compilação.
 
-## 6. Qualidade por área
+## 7. Qualidade por área
 
 Não atribuo nota 9 sem prova. A coluna conta critérios com evidência; a área só fecha com todos.
 
