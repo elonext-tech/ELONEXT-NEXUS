@@ -6,8 +6,9 @@ import { audit, take } from './limits.ts';
 /** Revisão: uma contestação nunca promove nem apaga conhecimento sozinha. A resposta sai do cache, passa a aparecer como contestada e espera uma pessoa. */
 export interface Dispute { open: boolean; /** Trechos que não servem para esta pergunta: descartados na revisão ou contestados por esta conta. */ mine: number[]; fixed: string | null }
 export async function disputed(e: Env, key: string, account: string): Promise<Dispute> {
-  const r = await db.one<{ status: string; excluded: string; fixed: string | null; mine: string }>(e, `SELECT status,excluded,fixed,(SELECT json_group_array(k.knowledge_id) FROM json_each(reviews.sources) j JOIN knowledge_reports k ON k.knowledge_id=j.value AND k.account_id=?2) mine FROM reviews WHERE key=?1`, key, account);
-  return r ? { open: r.status === 'open', mine: [...JSON.parse(r.excluded), ...(r.status === 'open' ? JSON.parse(r.mine) : [])], fixed: r.fixed } : { open: false, mine: [], fixed: null };
+  const r = await db.one<{ status: string; excluded: string; sources: string; fixed: string | null; mine: string }>(e, `SELECT status,excluded,fixed,sources,(SELECT json_group_array(k.knowledge_id) FROM json_each(reviews.sources) j JOIN knowledge_reports k ON k.knowledge_id=j.value AND k.account_id=?2) mine FROM reviews WHERE key=?1`, key, account);
+  // Sem fontes, a contestação veio só da palavra do aplicativo: entra na fila, mas não marca a resposta para as outras pessoas.
+  return r ? { open: r.status === 'open' && r.sources !== '[]' && r.fixed === null, mine: [...JSON.parse(r.excluded), ...(r.status === 'open' ? JSON.parse(r.mine) : [])], fixed: r.fixed } : { open: false, mine: [], fixed: null };
 }
 export interface Contested { key: string; answerId: string; question?: string | null; answer?: string | null; sources: number[]; verdict: string; comment?: string | null }
 /** Pergunta e resposta só entram na fila se não tiverem dado pessoal. Nunca guarda de quem veio. */
@@ -15,7 +16,7 @@ export async function contest(e: Env, account: string, c: Contested): Promise<bo
   if (!(await take(e, 'review:' + account, 20))) return false;
   const safe = (t: string | null | undefined, max: number): string | null => (t && shareable(t) ? t.slice(0, max) : null);
   await db.run(e, `INSERT INTO reviews(key,answer_id,question,answer,sources,verdict,comment,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-    ON CONFLICT(key) DO UPDATE SET answer_id=?2,question=COALESCE(?3,question),answer=COALESCE(?4,answer),sources=?5,verdict=?6,comment=COALESCE(?7,comment),reports=reports+1,status=CASE status WHEN 'right' THEN 'right' ELSE 'open' END`,
+    ON CONFLICT(key) DO UPDATE SET answer_id=?2,question=COALESCE(?3,question),answer=COALESCE(?4,answer),sources=CASE WHEN ?5='[]' AND status='open' THEN sources ELSE ?5 END,verdict=?6,comment=COALESCE(?7,comment),reports=reports+1,status=CASE status WHEN 'right' THEN 'right' ELSE 'open' END`,
   c.key, c.answerId, safe(c.question, 500), safe(c.answer, 4000), JSON.stringify(c.sources), c.verdict, c.comment ? redact(c.comment).slice(0, 1000) : null, now());
   return true;
 }
