@@ -1,0 +1,2070 @@
+{
+ "openapi": "3.1.0",
+ "info": {
+  "title": "ELONEXT NEXUS",
+  "version": "1.0.0",
+  "description": "API da central de inteligência. Horários em segundos Unix. Clientes ignoram campos desconhecidos."
+ },
+ "paths": {
+  "/v1/health": {
+   "get": {
+    "summary": "Estado do serviço e do banco",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/version": {
+   "get": {
+    "summary": "Versão do serviço e do contrato",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/capabilities": {
+   "get": {
+    "summary": "O que está implementado e ligado agora",
+    "security": [],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/devices/register": {
+   "post": {
+    "summary": "Cadastra um aparelho (convite) ou junta a uma conta (código)",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RegisterRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RegisterResponse"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/devices/link": {
+   "post": {
+    "summary": "Cria código de 10 minutos para juntar outro aparelho",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/LinkResponse"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/devices": {
+   "get": {
+    "summary": "Aparelhos da conta",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/devices/{id}": {
+   "delete": {
+    "summary": "Retira um aparelho",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/ask": {
+   "post": {
+    "summary": "Pergunta com resposta completa",
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 64
+      },
+      "description": "Repetir com a mesma chave devolve a mesma resposta por 24 h."
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AskRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AskResponse"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/ask/stream": {
+   "post": {
+    "summary": "Pergunta com resposta em eventos SSE: status, delta, replace, done, error",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AskRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "text/event-stream": {
+        "schema": {
+         "$ref": "#/components/schemas/AskResponse"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/search": {
+   "post": {
+    "summary": "Pesquisa no conhecimento guardado",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SearchRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SearchResponse"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/feedback": {
+   "post": {
+    "summary": "Avalia uma resposta",
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 64
+      },
+      "description": "Repetir com a mesma chave devolve a mesma resposta por 24 h."
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FeedbackRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/sync": {
+   "post": {
+    "summary": "Envia e recebe mudanças da memória pessoal",
+    "parameters": [
+     {
+      "name": "Idempotency-Key",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 64
+      },
+      "description": "Repetir com a mesma chave devolve a mesma resposta por 24 h."
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SyncRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SyncResponse"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/models": {
+   "get": {
+    "summary": "Modelos disponíveis",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/knowledge/status": {
+   "get": {
+    "summary": "Tamanho e estado do conhecimento coletivo",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/account": {
+   "get": {
+    "summary": "Conta e consentimentos",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "patch": {
+    "summary": "Muda consentimentos",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Settings"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Apaga a conta e todos os dados pessoais",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/account/export": {
+   "get": {
+    "summary": "Exporta todos os dados pessoais",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/account/firebase": {
+   "post": {
+    "summary": "Vincula a conta a um login do Firebase",
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FirebaseRequest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/login": {
+   "post": {
+    "summary": "Entra no painel (segredo + código TOTP)",
+    "security": [],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminLogin"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/logout": {
+   "post": {
+    "summary": "Encerra a sessão do painel",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/overview": {
+   "get": {
+    "summary": "Indicadores, cotas, provedores, agentes, incidentes",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/knowledge": {
+   "get": {
+    "summary": "Lista o conhecimento por estado",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Inclui conhecimento com fonte e licença",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminIngest"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/knowledge/{id}": {
+   "get": {
+    "summary": "Item e histórico",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Aprova, rejeita, corrige, isola ou arquiva",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminKnowledge"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/flags": {
+   "post": {
+    "summary": "Liga e desliga provedores, limites e funções",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminFlag"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/audit": {
+   "get": {
+    "summary": "Registro de alterações",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/export": {
+   "get": {
+    "summary": "Exporta o conhecimento em NDJSON, por páginas",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/restore": {
+   "post": {
+    "summary": "Restaura páginas exportadas; repetir não duplica",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminRestore"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/maintenance": {
+   "post": {
+    "summary": "Roda a manutenção agora",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "components": {
+  "schemas": {
+   "AskRequest": {
+    "type": "object",
+    "properties": {
+     "question": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+     },
+     "language": {
+      "type": "string",
+      "maxLength": 5,
+      "enum": [
+       "pt",
+       "en",
+       "es"
+      ]
+     },
+     "client_id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[\\w-]*$"
+     },
+     "history": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "role": {
+         "type": "string",
+         "maxLength": 9,
+         "enum": [
+          "user",
+          "assistant"
+         ]
+        },
+        "text": {
+         "type": "string",
+         "maxLength": 4000
+        }
+       },
+       "required": [
+        "role",
+        "text"
+       ],
+       "additionalProperties": false
+      },
+      "maxItems": 12
+     },
+     "attachments": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "maxLength": 5,
+         "enum": [
+          "text",
+          "image"
+         ]
+        },
+        "name": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "mime": {
+         "type": "string",
+         "maxLength": 60
+        },
+        "data": {
+         "type": "string",
+         "maxLength": 1400000,
+         "description": "Texto puro, ou base64 da imagem (até ~1 MB). Nunca é guardado."
+        }
+       },
+       "required": [
+        "type",
+        "data"
+       ],
+       "additionalProperties": false
+      },
+      "maxItems": 4
+     },
+     "mode": {
+      "type": "string",
+      "maxLength": 12,
+      "enum": [
+       "auto",
+       "stored_only"
+      ],
+      "description": "stored_only: só conhecimento já guardado, sem pesquisa externa nem modelo."
+     },
+     "share": {
+      "type": "boolean",
+      "description": "Autoriza reaproveitar esta pergunta, sem dado pessoal, no conhecimento coletivo. Padrão: falso."
+     }
+    },
+    "required": [
+     "question"
+    ],
+    "additionalProperties": false
+   },
+   "Citation": {
+    "type": "object",
+    "properties": {
+     "n": {
+      "type": "integer"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "excerpt": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "url": {
+      "type": "string",
+      "maxLength": 2000
+     },
+     "source": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "license": {
+      "type": "string",
+      "maxLength": 100
+     },
+     "author": {
+      "type": "string",
+      "maxLength": 300
+     },
+     "date": {
+      "type": "string",
+      "maxLength": 30
+     }
+    },
+    "required": [
+     "n",
+     "title",
+     "excerpt",
+     "url",
+     "source",
+     "license"
+    ],
+    "additionalProperties": true
+   },
+   "Command": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "args": {
+      "type": "object",
+      "additionalProperties": true
+     },
+     "confirm": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "name",
+     "args",
+     "confirm"
+    ],
+    "additionalProperties": true
+   },
+   "AskResponse": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "kind": {
+      "type": "string",
+      "maxLength": 20,
+      "enum": [
+       "answer",
+       "command",
+       "unavailable"
+      ]
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 20000
+     },
+     "language": {
+      "type": "string",
+      "maxLength": 5
+     },
+     "route": {
+      "type": "string",
+      "maxLength": 20,
+      "enum": [
+       "local",
+       "cache",
+       "semantic_cache",
+       "knowledge",
+       "research",
+       "model",
+       "none"
+      ]
+     },
+     "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+     },
+     "verified": {
+      "type": "boolean",
+      "description": "Verdadeiro só quando a resposta foi conferida contra as fontes citadas."
+     },
+     "direct": {
+      "type": "boolean",
+      "description": "O primeiro trecho responde sozinho."
+     },
+     "citations": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Citation"
+      },
+      "maxItems": 10
+     },
+     "command": {
+      "$ref": "#/components/schemas/Command"
+     },
+     "model": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "learned": {
+      "type": "boolean"
+     },
+     "notice": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "latency_ms": {
+      "type": "integer"
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 60
+      },
+      "maxItems": 20
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "text",
+     "language",
+     "route",
+     "confidence",
+     "verified",
+     "direct",
+     "citations",
+     "learned",
+     "latency_ms"
+    ],
+    "additionalProperties": true
+   },
+   "SearchRequest": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20
+     },
+     "topic": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "cursor": {
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^\\d*$"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "additionalProperties": false
+   },
+   "SearchResponse": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "integer"
+        },
+        "title": {
+         "type": "string",
+         "maxLength": 500
+        },
+        "excerpt": {
+         "type": "string",
+         "maxLength": 4000
+        },
+        "url": {
+         "type": "string",
+         "maxLength": 2000
+        },
+        "source": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "license": {
+         "type": "string",
+         "maxLength": 100
+        },
+        "topic": {
+         "type": "string",
+         "maxLength": 40
+        },
+        "confidence": {
+         "type": "number"
+        },
+        "verified_at": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "excerpt"
+       ],
+       "additionalProperties": true
+      },
+      "maxItems": 20
+     },
+     "next_cursor": {
+      "type": "string",
+      "maxLength": 20
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "additionalProperties": true
+   },
+   "FeedbackRequest": {
+    "type": "object",
+    "properties": {
+     "answer_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1
+     },
+     "verdict": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "good",
+       "wrong",
+       "outdated",
+       "unsafe"
+      ]
+     },
+     "comment": {
+      "type": "string",
+      "maxLength": 1000
+     }
+    },
+    "required": [
+     "answer_id",
+     "verdict"
+    ],
+    "additionalProperties": false
+   },
+   "RegisterRequest": {
+    "type": "object",
+    "properties": {
+     "platform": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "android",
+       "web",
+       "windows",
+       "linux",
+       "macos"
+      ]
+     },
+     "app_version": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "invite": {
+      "type": "string",
+      "maxLength": 100
+     },
+     "link_code": {
+      "type": "string",
+      "maxLength": 20
+     },
+     "cookie": {
+      "type": "boolean",
+      "description": "Navegador: a credencial vai em cookie HttpOnly e não aparece na resposta."
+     }
+    },
+    "required": [
+     "platform"
+    ],
+    "additionalProperties": false
+   },
+   "RegisterResponse": {
+    "type": "object",
+    "properties": {
+     "device_id": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "account_id": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "token": {
+      "type": "string",
+      "maxLength": 100
+     }
+    },
+    "required": [
+     "device_id",
+     "account_id"
+    ],
+    "additionalProperties": true
+   },
+   "LinkResponse": {
+    "type": "object",
+    "properties": {
+     "code": {
+      "type": "string",
+      "maxLength": 20
+     },
+     "expires_at": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "code",
+     "expires_at"
+    ],
+    "additionalProperties": true
+   },
+   "FirebaseRequest": {
+    "type": "object",
+    "properties": {
+     "id_token": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 20
+     }
+    },
+    "required": [
+     "id_token"
+    ],
+    "additionalProperties": false
+   },
+   "Settings": {
+    "type": "object",
+    "properties": {
+     "sync_conversations": {
+      "type": "boolean"
+     },
+     "share_default": {
+      "type": "boolean"
+     },
+     "allow_training_providers": {
+      "type": "boolean",
+      "description": "Permite provedores gratuitos que podem usar o conteúdo para melhorar os modelos deles."
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   },
+   "SyncRequest": {
+    "type": "object",
+    "properties": {
+     "since": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 500
+     },
+     "changes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "collection": {
+         "type": "string",
+         "maxLength": 20,
+         "enum": [
+          "preference",
+          "note",
+          "task",
+          "event",
+          "conversation"
+         ]
+        },
+        "id": {
+         "type": "string",
+         "maxLength": 64,
+         "minLength": 1,
+         "pattern": "^[\\w-]+$"
+        },
+        "base_rev": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "deleted": {
+         "type": "boolean"
+        },
+        "data": {
+         "type": "object",
+         "additionalProperties": true
+        }
+       },
+       "required": [
+        "collection",
+        "id",
+        "base_rev"
+       ],
+       "additionalProperties": false
+      },
+      "maxItems": 100
+     }
+    },
+    "required": [
+     "since"
+    ],
+    "additionalProperties": false
+   },
+   "SyncItem": {
+    "type": "object",
+    "properties": {
+     "collection": {
+      "type": "string",
+      "maxLength": 20
+     },
+     "id": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "rev": {
+      "type": "integer"
+     },
+     "deleted": {
+      "type": "boolean"
+     },
+     "data": {
+      "type": "object",
+      "additionalProperties": true
+     },
+     "updated_at": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "collection",
+     "id",
+     "rev",
+     "deleted"
+    ],
+    "additionalProperties": true
+   },
+   "SyncResponse": {
+    "type": "object",
+    "properties": {
+     "rev": {
+      "type": "integer"
+     },
+     "more": {
+      "type": "boolean"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SyncItem"
+      },
+      "maxItems": 500
+     },
+     "conflicts": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/SyncItem"
+      },
+      "maxItems": 100
+     },
+     "rejected": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "maxLength": 64
+        },
+        "reason": {
+         "type": "string",
+         "maxLength": 200
+        }
+       },
+       "required": [
+        "id",
+        "reason"
+       ],
+       "additionalProperties": true
+      },
+      "maxItems": 100
+     }
+    },
+    "required": [
+     "rev",
+     "more",
+     "items",
+     "conflicts",
+     "rejected"
+    ],
+    "additionalProperties": true
+   },
+   "Problem": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "maxLength": 100
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 300
+     },
+     "status": {
+      "type": "integer"
+     },
+     "code": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "detail": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "retry_after": {
+      "type": "integer"
+     },
+     "request_id": {
+      "type": "string",
+      "maxLength": 64
+     }
+    },
+    "required": [
+     "title",
+     "status",
+     "code"
+    ],
+    "additionalProperties": true
+   },
+   "Any": {
+    "type": "object",
+    "additionalProperties": true
+   },
+   "AdminLogin": {
+    "type": "object",
+    "properties": {
+     "token": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1
+     },
+     "totp": {
+      "type": "string",
+      "maxLength": 6,
+      "pattern": "^\\d{6}$"
+     }
+    },
+    "required": [
+     "token",
+     "totp"
+    ],
+    "additionalProperties": false
+   },
+   "AdminFlag": {
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "string",
+      "maxLength": 60,
+      "pattern": "^[a-z][a-z0-9_.-]*$"
+     },
+     "value": {
+      "type": "string",
+      "maxLength": 500
+     }
+    },
+    "required": [
+     "key",
+     "value"
+    ],
+    "additionalProperties": false
+   },
+   "AdminKnowledge": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "maxLength": 12,
+      "enum": [
+       "approve",
+       "reject",
+       "quarantine",
+       "edit",
+       "archive"
+      ]
+     },
+     "body": {
+      "type": "string",
+      "maxLength": 8000
+     },
+     "reason": {
+      "type": "string",
+      "maxLength": 500
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   },
+   "AdminIngest": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "title": {
+         "type": "string",
+         "maxLength": 500,
+         "minLength": 1
+        },
+        "body": {
+         "type": "string",
+         "maxLength": 8000,
+         "minLength": 1
+        },
+        "url": {
+         "type": "string",
+         "maxLength": 2000
+        },
+        "source": {
+         "type": "string",
+         "maxLength": 60,
+         "minLength": 1
+        },
+        "license": {
+         "type": "string",
+         "maxLength": 100,
+         "minLength": 1
+        },
+        "author": {
+         "type": "string",
+         "maxLength": 300
+        },
+        "topic": {
+         "type": "string",
+         "maxLength": 40
+        },
+        "language": {
+         "type": "string",
+         "maxLength": 5
+        },
+        "published_at": {
+         "type": "string",
+         "maxLength": 30
+        }
+       },
+       "required": [
+        "title",
+        "body",
+        "source",
+        "license"
+       ],
+       "additionalProperties": false
+      },
+      "maxItems": 50
+     }
+    },
+    "required": [
+     "items"
+    ],
+    "additionalProperties": false
+   },
+   "AdminRestore": {
+    "type": "object",
+    "properties": {
+     "ndjson": {
+      "type": "string",
+      "maxLength": 1400000,
+      "minLength": 1
+     },
+     "sha256": {
+      "type": "string",
+      "maxLength": 64
+     }
+    },
+    "required": [
+     "ndjson"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "securitySchemes": {
+   "device": {
+    "type": "http",
+    "scheme": "bearer"
+   },
+   "cookie": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "__Host-nexus"
+   },
+   "admin": {
+    "type": "apiKey",
+    "in": "cookie",
+    "name": "__Host-nexus-admin"
+   }
+  }
+ }
+}
