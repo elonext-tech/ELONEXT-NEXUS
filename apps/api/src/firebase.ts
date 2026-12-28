@@ -8,13 +8,19 @@ const NAMES: Array<[string, RegExp, RegExp]> = [
   ['FIREBASE_WEB_API_KEY', /^FIREBASE_(?:WEB_)?API_?KEY$/, /^AIza[\w-]{35}$/],
   ['FIREBASE_APP_ID', /^FIREBASE_(?:WEB_)?APP_?ID$/, /^1:\d+:web:[0-9a-f]+$/],
   ['FIREBASE_AUTH_DOMAIN', /^FIREBASE_AUTH_?DOMAIN$/, /^[a-z0-9-]+\.(?:firebaseapp\.com|web\.app)$/],
-  ['RECAPTCHA_SITE_KEY', /^(?:FIREBASE_)?(?:RECAPTCHA|APP_?CHECK)(?:_[A-Z]+)*_KEY$/, /^6L[\w-]{38}$/],
+  ['RECAPTCHA_SITE_KEY', /^(?:FIREBASE_)?(?:RECAPTCHA|APP_?CHECK)[A-Z_]*KEY(?:_ID)?$/, /^6L[\w-]{38}$/],
 ];
-const clear = (v: string): string => v.trim().replace(/[,;]$/, '').replace(/^(["'`])(.*)\1$/, '$2').trim();
+const ABOUT = /FIREBASE|CAPTCHA|APP_?CHECK/i;
+const clear = (v: string): string => v.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').trim().replace(/^\w+\s*[:=]\s*(?=["'`])/, '').replace(/[,;]$/, '').replace(/^(["'`])(.*)\1$/, '$2').trim();
 /** Só nomes, nunca valores: o que foi gravado e não serviu, para dizer o que corrigir em vez de pedir tudo de novo. */
-export const firebaseIgnored = (vars: object): string[] => Object.entries(vars).filter(([k, v]) => /FIREBASE|CAPTCHA|APP_?CHECK/i.test(k) && typeof v === 'string' && v.trim() && !Object.values(firebaseNames(vars)).includes(clear(v))).map(([k]) => k.slice(0, 60)).sort();
+export const firebaseIgnored = (vars: object): string[] => Object.entries(vars).filter(([k, v]) => ABOUT.test(k) && k !== 'DEPLOY_SEEN' && !(typeof v === 'string' && (!v.trim() || Object.values(firebaseNames(vars)).includes(clear(v))))).map(([k]) => k.slice(0, 60)).sort();
+/** O Secrets Store da Cloudflare entrega um objeto com get(), não o texto. Quem não pode ser lido fica como está e aparece em firebaseIgnored. */
+export async function stored<T extends object>(vars: T): Promise<T> {
+  const far = Object.entries(vars).filter(([k, v]) => ABOUT.test(k) && typeof (v as { get?: unknown } | null)?.get === 'function'); if (!far.length) return vars;
+  return { ...vars, ...Object.fromEntries(await Promise.all(far.map(async ([k, v]) => [k, await (v as { get(): Promise<string> }).get().catch(() => v)]))) };
+}
 export function firebaseNames(vars: object): Record<string, string> {
-  const out: Record<string, string> = {}, all = Object.entries(vars).filter((x): x is [string, string] => typeof x[1] === 'string').map(([k, v]) => [k.toUpperCase().replace(/^(?:VITE|NEXT_PUBLIC|REACT_APP|PUBLIC)_/, ''), clear(v), k] as const);
+  const out: Record<string, string> = {}, all = Object.entries(vars).filter((x): x is [string, string] => typeof x[1] === 'string').map(([k, v]) => [k.trim().toUpperCase().replace(/[\s-]+/g, '_').replace(/^(?:VITE|NEXT_PUBLIC|REACT_APP|PUBLIC)_/, ''), clear(v), k] as const);
   for (const [name, accepts, shape] of NAMES) {
     const found = all.filter(([k, v]) => accepts.test(k) && !/SECRET|PRIVATE/.test(k) && shape.test(v)), best = found.find(([, , k]) => k === name) ?? found[0]; if (best) out[name] = best[1];
   }

@@ -20,7 +20,7 @@ test('modo parcial envia só o segredo que existe; montagem da Cloudflare só pu
   expect(problems({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'outra' }, true).join()).toMatch(/main/); expect(problems({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'main' }, true)).toEqual([]);
 });
 test('configuração publicada é de homologação, usa D1 e recebe os recursos reais', () => {
-  const c = configure(text('apps/api/wrangler.jsonc'), { d1: 'D', kv: 'K' }); expect(c.d1_databases[0].database_id).toBe('D'); expect(c.kv_namespaces[0].id).toBe('K'); expect(c.vars).toEqual({ DATABASE: 'd1', NEXUS_ENV: 'homologacao' });
+  const c = configure(text('apps/api/wrangler.jsonc'), { d1: 'D', kv: 'K' }); expect(c.d1_databases[0].database_id).toBe('D'); expect(c.kv_namespaces[0].id).toBe('K'); expect(c.vars).toEqual({ DATABASE: 'd1', NEXUS_ENV: 'homologacao', DEPLOY_SEEN: '{"worker":[],"build":[]}' });
 });
 test('segredos do assistente, do deploy e do fluxo do GitHub são os mesmos', () => {
   const flow = text('.github/workflows/publicar.yml'), used = new Set([...flow.matchAll(/secrets\.([A-Z_]+)/g)].map((m) => m[1]!)); expect([...used].sort()).toEqual([...new Set(['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', ...SECRETS.need, ...SECRETS.extra])].sort());
