@@ -4,7 +4,7 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 186 de 186, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 190 de 190, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 ## 2. Reais neste computador (Linux x86)
 

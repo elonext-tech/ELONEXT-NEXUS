@@ -31,7 +31,7 @@ export async function readBody<T>(r: Request, schema: string, max: number): Prom
   return { body: body as T, raw };
 }
 /** Só estes endereços podem ser chamados pela central. Nada vindo do usuário ou de um modelo escolhe o destino. */
-const EGRESS = /^(?:(?:pt|en|es)\.wikipedia\.org|www\.wikidata\.org|api\.crossref\.org|api\.groq\.com|openrouter\.ai|generativelanguage\.googleapis\.com|www\.googleapis\.com|[a-z0-9]{10,40}\.supabase\.co|[a-z0-9-]+(?:\.[a-z0-9-]+)?\.turso\.io)$/;
+const EGRESS = /^(?:(?:pt|en|es)\.wikipedia\.org|www\.wikidata\.org|commons\.wikimedia\.org|api\.crossref\.org|api\.groq\.com|openrouter\.ai|generativelanguage\.googleapis\.com|www\.googleapis\.com|[a-z0-9]{10,40}\.supabase\.co|[a-z0-9-]+(?:\.[a-z0-9-]+)?\.turso\.io)$/;
 export async function egress(url: string, init: RequestInit & { timeoutMs?: number; maxBytes?: number } = {}): Promise<Response> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || u.port || u.username || !EGRESS.test(u.hostname)) throw new ApiError('internal', 'destino não permitido');

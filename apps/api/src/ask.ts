@@ -3,7 +3,7 @@ import { db, now, type Env } from './env.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { generate, type Message, type NoModel } from './providers.ts';
 import { forget, safeBody, search, type Hit, type Item } from './knowledge.ts';
-import { fromGraph, relation, research } from './research.ts';
+import { fromGraph, relation, research, imageSubject, pictures } from './research.ts';
 import { limitOf, take } from './limits.ts';
 import { verify } from './verify.ts';
 import type { Principal } from './auth.ts';
@@ -70,6 +70,14 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   // 4-5. Cache exato e por equivalência de sentido.
   const sig = signature(question), key = await cacheKey(sig, lang), words = (await sha256(normalize(question))).slice(0, 16);
   const cached = await lookup(e, key, words); if (cached) { steps.push('cache:achou'); s?.delta(cached.text); return done({ ...cached, learned: false, steps }); }
+  const subject = imageSubject(question); if (subject) {
+    let found: Item[] = [], why = 'not_found';
+    if (req.mode !== 'stored_only' && f['research.enabled'] !== 'off') { if (await take(e, 'research', limitOf(f, 'research_per_day'))) { s?.status('procurando imagens'); try { found = await pictures(e, subject, s?.signal); } catch (x) { if (s?.signal?.aborted) throw x; why = 'provider_failed'; } } else why = 'quota_exhausted'; }
+    steps.push('commons:' + found.length); const text = found.length ? `Encontrei ${found.length === 1 ? 'uma imagem' : found.length + ' imagens'} de ${subject}.` : 'Não encontrei uma imagem com licença aberta.'; s?.delta(text);
+    if (!found.length) return done({ id, kind: 'unavailable', text, route: 'none', confidence: 0, verified: false, direct: false, citations: [], learned: false, steps, notice: why });
+    const out: Omit<Answer, 'latency_ms' | 'language'> = { id, kind: 'answer', text, route: 'research', confidence: 0.8, verified: false, direct: true, citations: found.map((i, n) => cite(i, n + 1)), learned: true, steps };
+    await save(e, key, out, found.map((i) => i.id), v, clean, !!req.share); return done(out);
+  }
   // 6-7. Banco principal e atualidade.
   const rel = relation(question), known = rel && await fromGraph(e, rel);
   let hits: Hit[] = known ? [{ ...known, score: 1, coverage: 1, stale: false }] : await search(e, f, question, 4); steps.push(`conhecimento:${hits.length}`);

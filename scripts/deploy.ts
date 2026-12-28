@@ -1,20 +1,22 @@
 /**
  * Coloca a central no ar, em homologação privada. Repetir é seguro: encontra o que já existe e não recria.
- * Dois modos. Pelo GitHub: lê do ambiente o acesso à Cloudflare e os segredos listados em SECRETS. Com --sem-segredos: publica só o código;
- * os segredos ficam no cofre do Worker, gravados no painel da Cloudflare, e nenhuma publicação os apaga. Nenhum valor é impresso.
+ * Com --parcial, envia só os segredos de SECRETS presentes no ambiente; os que faltam continuam como estão no cofre do Worker, e a central
+ * fica fechada enquanto não houver convite nem segredo do painel. Sem --parcial, exige todos os obrigatórios. Nenhum valor é impresso.
  */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY'] };
 type Env = Record<string, string | undefined>;
+export const chosen = (env: Env): Record<string, string> => Object.fromEntries([...SECRETS.need, ...SECRETS.extra].filter((k) => env[k]?.trim()).map((k) => [k, env[k]!.trim()]));
 /** Tudo que impede publicar, de uma vez, com o nome e nunca com o valor. */
-export function problems(env: Env, bare = false): string[] {
-  const out = (bare ? [] : ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', ...SECRETS.need]).filter((k) => !env[k]?.trim()).map((k) => 'Falta ' + k);
+export function problems(env: Env, partial = false): string[] {
+  const out = (partial ? [] : ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', ...SECRETS.need]).filter((k) => !env[k]?.trim()).map((k) => 'Falta ' + k);
   if (env.CLOUDFLARE_ACCOUNT_ID && !/^[0-9a-f]{32}$/.test(env.CLOUDFLARE_ACCOUNT_ID.trim())) out.push('CLOUDFLARE_ACCOUNT_ID deve ter 32 letras e números');
   for (const [k, n] of [['INVITE_CODE', 12], ['ADMIN_TOKEN', 32]] as const) if (env[k] && env[k]!.trim().length < n) out.push(`${k} precisa de ${n} caracteres ou mais`);
   if (env.ADMIN_TOTP_SECRET && !/^[A-Z2-7]{16,}$/.test(env.ADMIN_TOTP_SECRET.trim())) out.push('ADMIN_TOTP_SECRET deve usar só A-Z e 2-7, com 16 ou mais');
   for (const [a, b] of [['SUPABASE_URL', 'SUPABASE_SERVICE_KEY'], ['TURSO_URL', 'TURSO_TOKEN']] as const) if (!!env[a]?.trim() !== !!env[b]?.trim()) out.push(`${a} e ${b} vão juntos`);
+  if (env.WORKERS_CI && env.WORKERS_CI_BRANCH !== 'main') out.push('Na Cloudflare, só a main publica');
   return out;
 }
 /** Configuração com os recursos reais; os comentários e o resto do arquivo do projeto continuam valendo. */
@@ -22,7 +24,7 @@ export function configure(jsonc: string, ids: { d1: string; kv: string }): Recor
   const c = JSON.parse(jsonc.replace(/^\s*\/\/.*$/gm, '')); c.d1_databases[0].database_id = ids.d1; c.kv_namespaces[0].id = ids.kv; return c;
 }
 async function main(): Promise<void> {
-  const env = process.env, bare = process.argv.includes('--sem-segredos'), bad = problems(env, bare); if (bad.length) throw new Error(bad.join('\n'));
+  const env = process.env, bad = problems(env, process.argv.includes('--parcial')), own = chosen(env), some = Object.keys(own).length > 0; if (bad.length) throw new Error(bad.join('\n'));
   const root = join(import.meta.dirname, '..'), api = join(root, 'apps/api'), file = join(api, 'wrangler.deploy.json'), secrets = join(api, '.secrets.json'), token = env.CLOUDFLARE_API_TOKEN?.trim() || 'injetado-pelo-proxy';
   let account = env.CLOUDFLARE_ACCOUNT_ID?.trim() ?? ''; const cf = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts${account && '/' + account}${path && '/' + path}`, { method, headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(30_000) }), j = await r.json().catch(() => ({})) as { success?: boolean; result: T; errors?: Array<{ code: number; message: string }> };
@@ -34,8 +36,8 @@ async function main(): Promise<void> {
   const kvs = await cf<Array<{ title: string; id: string }>>('GET', 'storage/kv/namespaces?per_page=100'), kv = kvs.find((k) => k.title === name + '-hot')?.id ?? (await cf<{ id: string }>('POST', 'storage/kv/namespaces', { title: name + '-hot' })).id;
   try {
     writeFileSync(file, JSON.stringify(configure(readFileSync(join(api, 'wrangler.jsonc'), 'utf8'), { d1, kv })));
-    if (!bare) writeFileSync(secrets, JSON.stringify(Object.fromEntries([...SECRETS.need, ...SECRETS.extra].filter((k) => env[k]?.trim()).map((k) => [k, env[k]!.trim()]))), { mode: 0o600 });
-    wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']); const out = wrangler(['deploy', ...(bare ? [] : ['--secrets-file', '.secrets.json'])], true); console.log(out);
+    if (some) writeFileSync(secrets, JSON.stringify(own), { mode: 0o600 });
+    wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']); const out = wrangler(['deploy', ...(some ? ['--secrets-file', '.secrets.json'] : [])], true); console.log(out);
     const url = out.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]; if (!url) throw new Error('Publicado, mas sem endereço workers.dev. Ative o subdomínio no painel Workers & Pages.');
     let live = false; for (let i = 0; i < 12 && !live; i++) { live = await fetch(url + '/v1/health', { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false); if (!live) await new Promise((r) => setTimeout(r, 5000)); }
     if (!live) throw new Error('A central foi publicada, mas não respondeu em um minuto: ' + url);

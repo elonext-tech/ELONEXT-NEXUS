@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Nexus, chat } from './harness.ts';
-import { SECRETS, configure, problems } from '../../../scripts/deploy.ts';
+import { SECRETS, chosen, configure, problems } from '../../../scripts/deploy.ts';
 import { live, table } from '../../../scripts/live.ts';
 import { INTEGRATIONS } from '../src/integrations.ts';
 const at = (p: string) => new URL('../../../' + p, import.meta.url), text = (p: string) => readFileSync(at(p), 'utf8');
@@ -14,6 +14,10 @@ test('publicação para antes de começar e diz tudo que falta, sem mostrar valo
 });
 test('publicar sem os segredos do aplicativo é um modo pedido, não um acidente', () => {
   expect(problems({}, true)).toEqual([]); expect(problems({ CLOUDFLARE_ACCOUNT_ID: 'x' }, true)).toHaveLength(1); expect(problems({ CLOUDFLARE_API_TOKEN: 't' })).toHaveLength(4);
+});
+test('modo parcial envia só o segredo que existe; montagem da Cloudflare só publica a main', () => {
+  expect(chosen({ GROQ_API_KEY: ' g ', INVITE_CODE: '', OUTRO: 'x' })).toEqual({ GROQ_API_KEY: 'g' }); expect(problems({ ADMIN_TOKEN: 'curto' }, true)).toHaveLength(1);
+  expect(problems({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'outra' }, true).join()).toMatch(/main/); expect(problems({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'main' }, true)).toEqual([]);
 });
 test('configuração publicada é de homologação, usa D1 e recebe os recursos reais', () => {
   const c = configure(text('apps/api/wrangler.jsonc'), { d1: 'D', kv: 'K' }); expect(c.d1_databases[0].database_id).toBe('D'); expect(c.kv_namespaces[0].id).toBe('K'); expect(c.vars).toEqual({ DATABASE: 'd1', NEXUS_ENV: 'homologacao' });

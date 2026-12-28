@@ -63,6 +63,18 @@ async function crossref(e: Env, terms: string, signal?: AbortSignal): Promise<Ne
     return { title: w.title[0], body: `Trabalho científico: "${w.title[0]}"${authors ? `, de ${authors}` : ''}${w['container-title']?.[0] ? `, publicado em ${w['container-title'][0]}` : ''}${year ? ` (${year})` : ''}. DOI ${w.DOI}.`, source: 'Crossref', license: 'Metadados abertos (Crossref)', url: 'https://doi.org/' + w.DOI, topic: 'ciencia', ttl: ttlSeconds('stable') };
   });
 }
+/** "fotos de X" pede imagem; "como tirar foto de X" não. */
+export const imageSubject = (q: string): string | null => normalize(q).match(/^(?:(?:me )?(?:mostra|mostre|procura|procure|busca|busque|quero ver|ver) )?(?:me )?(?:uma? |as |os |umas )?(?:imagem|imagens|foto|fotos|fotografias?) d(?:e|o|a|os|as) (.{2,80})$/)?.[1] ?? null;
+/** Só o endereço da página do arquivo, com autor e licença dele. A miniatura é montada na tela, quando aparece. */
+async function commons(e: Env, subject: string, signal?: AbortSignal): Promise<NewItem[]> {
+  const j = await get(e, 'https://commons.wikimedia.org/w/api.php?' + query({ action: 'query', generator: 'search', gsrsearch: 'filetype:bitmap ' + subject, gsrnamespace: '6', gsrlimit: '8', prop: 'imageinfo', iiprop: 'url|mime|extmetadata', iiextmetadatafilter: 'LicenseShortName|Artist' }), signal);
+  const plain = (x: unknown): string => String(x ?? '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return ((j.query?.pages ?? []) as any[]).sort((a, b) => a.index - b.index).flatMap((p) => {
+    const i = p.imageinfo?.[0], page = String(i?.descriptionurl ?? ''), title = String(p.title ?? '').replace(/^[^:]+:/, ''); if (!page.startsWith('https://commons.wikimedia.org/wiki/File:') || !/^image\/(?:jpeg|png|webp)$/.test(i.mime)) return [];
+    const author = plain(i.extmetadata?.Artist?.value) || 'Autor não informado'; return [{ title, body: `Imagem de ${subject}: ${title}.`, source: 'Wikimedia Commons', license: plain(i.extmetadata?.LicenseShortName?.value), url: page, author, topic: 'imagem', ttl: ttlSeconds('stable') }];
+  });
+}
+export const pictures = async (e: Env, subject: string, signal?: AbortSignal): Promise<Item[]> => (await ingest(e, await commons(e, subject, signal), 'pesquisa')).items.filter((i) => i.status === 'active').slice(0, 4);
 const FILLER = /^(?:qual|quais|que|o|a|os|as|e|foi|sao|quem|quando|onde|como|quanto|quantos|por|significa|explica|fale|sobre|me|um|uma|de|do|da)$/;
 export const terms = (q: string): string => { const w = normalize(q).split(' '); while (w.length > 1 && FILLER.test(w[0]!)) w.shift(); return w.join(' ').slice(0, 120); };
 

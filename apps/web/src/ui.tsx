@@ -18,5 +18,7 @@ export function Robot({ state }: { state: RobotState }) {
 export const Field = ({ label, children }: { label: string; children: ComponentChildren }) => <label><span class="soft">{label}</span>{children}</label>;
 export const formData = (e: Event): Record<string, string> => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget as HTMLFormElement)) as Record<string, string>; };
 export const when = (ms: number): string => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+/** Miniatura do Commons: só carrega ao aparecer, sem dizer de onde a pessoa veio. */
+export const Picture = ({ url, title }: { url: string; title: string }) => { const f = url.match(/^https:\/\/commons\.wikimedia\.org\/wiki\/File:([^?#]+)$/)?.[1]; return f ? <a href={url} target="_blank" rel="noopener noreferrer"><img class="picture" src={`https://commons.wikimedia.org/wiki/Special:FilePath/${f}?width=320`} alt={title} loading="lazy" decoding="async" referrerpolicy="no-referrer" /></a> : null; };
 /** Só http e https viram link, mesmo que a fonte traga outra coisa. */
 export const Source = ({ url, children }: { url?: string | undefined; children: ComponentChildren }) => url && /^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noopener noreferrer">{children}</a> : <span>{children}</span>;

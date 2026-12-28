@@ -73,7 +73,7 @@ export function rrf(lists: number[][], k = 60): Map<number, number> { const s = 
 /** Knowledge + Semantic + Freshness: busca híbrida. Vencidos voltam marcados, para uso só quando não houver nada melhor. */
 export async function search(e: Env, f: Record<string, string>, q: string, k: number, o: { topic?: string; offset?: number; after?: 'relevant' | 'any' } = {}): Promise<Hit[]> {
   const match = ftsQuery(q); if (!match) return [];
-  const p: Param[] = [match]; let where = "k.status='active'"; if (o.topic) { where += ' AND k.topic=?'; p.push(o.topic); }
+  const p: Param[] = [match]; let where = "k.status='active'"; if (o.topic) { where += ' AND k.topic=?'; p.push(o.topic); } else where += " AND k.topic<>'imagem'";
   const text = await db.all<Item>(e, `SELECT k.* FROM knowledge_fts JOIN knowledge k ON k.id=knowledge_fts.rowid WHERE knowledge_fts MATCH ? AND ${where} ORDER BY bm25(knowledge_fts, 6.0, 1.0) LIMIT ? OFFSET ?`, ...p, Math.max(k * 3, 12), o.offset ?? 0);
   const near = o.offset ? [] : await nearest(e, f, q, 12), rows = new Map(text.map((r) => [r.id, r]));
   const missing = near.filter((id) => !rows.has(id));

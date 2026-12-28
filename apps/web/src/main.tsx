@@ -8,7 +8,7 @@ import { browserKv } from './kv.ts';
 import { Offline } from './offline.ts';
 import { platform, type Files, type Found, type Platform } from './platform.ts';
 import { Store, agenda, type Item, type Outcome } from './store.ts';
-import { Brand, Field, Icon, Robot, Source, formData, when } from './ui.tsx';
+import { Brand, Field, Icon, Picture, Robot, Source, formData, when } from './ui.tsx';
 import { canListen, canSpeak, listen, silence, speak } from './voice.ts';
 
 interface Turn { q: string; a?: Answer; text: string; status?: string; problem?: string; pending?: Command }
@@ -77,6 +77,7 @@ function Reply({ t, app, onRun }: { t: Turn; app: App; onRun(yes: boolean): void
   const [rated, setRated] = useState(false), a = t.a, rate = (v: 'good' | 'wrong') => app.client.feedback(a!.id, v).then(() => setRated(true), () => {});
   if (t.pending) return <div class="card" role="alertdialog" aria-label="Confirmar"><p>Confirmar: {({ open_site: 'abrir o site', open_app: 'abrir o aplicativo', send_message: 'enviar mensagem', call: 'ligar' } as Record<string, string>)[t.pending.name] ?? t.pending.name} {Object.values(t.pending.args).join(' ')}</p><div class="row"><button class="primary" onClick={() => onRun(true)}>Confirmar</button><button onClick={() => onRun(false)}>Cancelar</button></div></div>;
   return <div class="card">{t.problem ? <p class="danger" role="alert">{t.problem}</p> : <p class="reply">{t.text || (a?.kind === 'unavailable' ? NOTICE[a.notice ?? ''] ?? 'Não encontrei uma resposta segura.' : t.status ?? 'Um momento')}</p>}
+    {a?.citations?.some((c) => c.source === 'Wikimedia Commons') && <div class="pictures">{a.citations.map((c) => <figure key={c.n}><Picture url={c.url} title={c.title} /><figcaption class="soft">{c.author}. {c.license}</figcaption></figure>)}</div>}
     {!!a?.citations?.length && <details><summary class="soft">{a.verified ? 'Conferida em' : 'Fontes:'} {a.citations.map((c) => c.source).filter((s, i, l) => l.indexOf(s) === i).join(', ')}</summary>{a.citations.map((c) => <p class="soft">[{c.n}] <Source url={c.url}>{c.title}</Source>. {c.license}{c.date ? `. ${c.date}` : ''}</p>)}</details>}
     {a && a.id !== 'local' && a.kind === 'answer' && !t.problem && <div class="row">{a.route === 'model' && !a.verified && <span class="soft">Escrita por um modelo, sem fonte.</span>}<span class="grow" />{canSpeak() && <button class="plain" onClick={() => speak(t.text)}>Ouvir</button>}{rated ? <span class="soft">Obrigado.</span> : <><button class="plain" onClick={() => rate('good')}>Correta</button><button class="plain" onClick={() => rate('wrong')}>Errada</button></>}</div>}</div>;
 }

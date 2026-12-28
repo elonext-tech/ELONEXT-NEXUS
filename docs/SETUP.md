@@ -3,7 +3,7 @@
 > Gerado por `scripts/setup-page.ts`. Não edite à mão.
 
 Regras de segurança:
-- Ordem: primeiro o token da Cloudflare, no formulário seguro do Claude, e a publicação; só então existe o cofre onde ficam as outras chaves.
+- Ordem: primeiro o token da Cloudflare e a publicação (etapa 5); só então existe o cofre onde ficam as outras chaves.
 - Grave as chaves só no [cofre da central](https://dash.cloudflare.com/?to=/:account/workers/services/view/elonext-nexus/production/settings): **Variables and Secrets**, **Add**, tipo **Secret**, **Deploy**. Depois de salvas, ninguém as lê de novo.
 - Não envie chave por conversa, e-mail, captura de tela ou commit. Se uma vazar, revogue no painel do serviço e crie outra.
 - Não informe cartão em nenhum serviço. Nada aqui precisa de plano pago.
@@ -30,7 +30,7 @@ Hospeda a central e guarda os dados: é a única fonte da verdade.
 
 1. Abra o painel: as permissões já vêm preenchidas. Confira se aparecem Workers Scripts, Workers KV Storage e D1.
 2. Em Account Resources, escolha só a sua conta. Toque em Continue to summary e em Create Token.
-3. Copie o token e cole só no formulário seguro que o Claude abre para api.cloudflare.com. Nunca na conversa.
+3. Copie o token. Ele será colado na própria Cloudflare, como variável de montagem secreta, ou no formulário seguro do Claude. Nunca na conversa.
 4. O banco e o KV são criados sozinhos na primeira publicação.
 
 ### Cloudflare KV
@@ -159,8 +159,13 @@ Redis repetiria o papel do KV e do D1. Fica de fora para reduzir pontos de falha
 
 ## 5. Publicar e conferir
 
-1. Com o token da Cloudflare cadastrado, peça ao Claude para publicar a homologação. O endereço aparece na resposta.
-2. Grave os segredos e chaves no cofre da central.
-3. Entre em `/admin`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
+1. Aceite o [PR 1](https://github.com/elonext-tech/ELONEXT-NEXUS/pull/1): a Cloudflare publica a partir da `main`.
+2. Abra [Criar Worker](https://dash.cloudflare.com/?to=/:account/workers-and-pages/create), escolha **Import a repository** e autorize só o ELONEXT-NEXUS.
+3. Preencha: nome `elonext-nexus`; build command `npm ci && npm run build`; deploy command `node scripts/deploy.ts --parcial`; desligue as montagens de outras branches.
+4. Em variáveis de montagem, crie `CLOUDFLARE_API_TOKEN` com o token, marcada como secreta. Toque em **Deploy**.
+5. Grave os segredos e chaves no cofre da central.
+6. Entre em `/admin`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
 
-Outro caminho: [Publicar homologação](https://github.com/elonext-tech/ELONEXT-NEXUS/actions/workflows/publicar.yml) no GitHub, com os mesmos nomes em Secrets. Hoje o GitHub não inicia execuções nesta organização, por pagamento pendente ou limite de gasto na conta.
+São 3.000 minutos de montagem grátis por mês no plano Free. Os nomes dos botões podem variar um pouco no painel.
+
+Outros caminhos: o formulário seguro do Claude, ou [Publicar homologação](https://github.com/elonext-tech/ELONEXT-NEXUS/actions/workflows/publicar.yml) no GitHub, que hoje não inicia por cobrança na conta da organização.

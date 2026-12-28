@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { INTEGRATIONS, SECRETS_PAGE } from '../apps/api/src/integrations.ts';
 const at = (p: string) => new URL('../' + p, import.meta.url), esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const REPO = 'https://github.com/elonext-tech/ELONEXT-NEXUS', PUBLISH = REPO + '/actions/workflows/publicar.yml', sql = readFileSync(at('infra/supabase/schema.sql'), 'utf8');
+const REPO = 'https://github.com/elonext-tech/ELONEXT-NEXUS', PUBLISH = REPO + '/actions/workflows/publicar.yml', CREATE = 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/create', BUILD = 'npm ci && npm run build', DEPLOY = 'node scripts/deploy.ts --parcial', sql = readFileSync(at('infra/supabase/schema.sql'), 'utf8');
 const OWN: Array<[string, string]> = [['INVITE_CODE', 'Convite que cada aparelho usa para se cadastrar.'], ['ADMIN_TOKEN', 'Segredo de entrada do painel. Guarde também no seu gerenciador de senhas.'], ['ADMIN_TOTP_SECRET', 'Semente do código de 6 dígitos. Abra no aplicativo autenticador antes de gravar.']];
 const groups = (['obrigatório', 'recomendado', 'opcional', 'não usar'] as const).map((need) => [need, INTEGRATIONS.filter((i) => i.need === need)] as const);
 const title = { obrigatório: 'Obrigatório', recomendado: 'Recomendado', opcional: 'Opcional', 'não usar': 'Contas que podem ficar paradas' };
@@ -12,7 +12,7 @@ const md = `# Configuração pelo celular
 > Gerado por \`scripts/setup-page.ts\`. Não edite à mão.
 
 Regras de segurança:
-- Ordem: primeiro o token da Cloudflare, no formulário seguro do Claude, e a publicação; só então existe o cofre onde ficam as outras chaves.
+- Ordem: primeiro o token da Cloudflare e a publicação (etapa 5); só então existe o cofre onde ficam as outras chaves.
 - Grave as chaves só no [cofre da central](${SECRETS_PAGE}): **Variables and Secrets**, **Add**, tipo **Secret**, **Deploy**. Depois de salvas, ninguém as lê de novo.
 - Não envie chave por conversa, e-mail, captura de tela ou commit. Se uma vazar, revogue no painel do serviço e crie outra.
 - Não informe cartão em nenhum serviço. Nada aqui precisa de plano pago.
@@ -31,11 +31,16 @@ ${groups.map(([need, list]) => `## ${need === 'obrigatório' ? '2. ' : need === 
 
 ## 5. Publicar e conferir
 
-1. Com o token da Cloudflare cadastrado, peça ao Claude para publicar a homologação. O endereço aparece na resposta.
-2. Grave os segredos e chaves no cofre da central.
-3. Entre em \`/admin\`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
+1. Aceite o [PR 1](${REPO}/pull/1): a Cloudflare publica a partir da \`main\`.
+2. Abra [Criar Worker](${CREATE}), escolha **Import a repository** e autorize só o ELONEXT-NEXUS.
+3. Preencha: nome \`elonext-nexus\`; build command \`${BUILD}\`; deploy command \`${DEPLOY}\`; desligue as montagens de outras branches.
+4. Em variáveis de montagem, crie \`CLOUDFLARE_API_TOKEN\` com o token, marcada como secreta. Toque em **Deploy**.
+5. Grave os segredos e chaves no cofre da central.
+6. Entre em \`/admin\`, abra **Diagnóstico** e toque em **Testar** em cada serviço configurado.
 
-Outro caminho: [Publicar homologação](${PUBLISH}) no GitHub, com os mesmos nomes em Secrets. Hoje o GitHub não inicia execuções nesta organização, por pagamento pendente ou limite de gasto na conta.
+São 3.000 minutos de montagem grátis por mês no plano Free. Os nomes dos botões podem variar um pouco no painel.
+
+Outros caminhos: o formulário seguro do Claude, ou [Publicar homologação](${PUBLISH}) no GitHub, que hoje não inicia por cobrança na conta da organização.
 `;
 
 const card = (i: (typeof INTEGRATIONS)[number]) => `<details class="card" data-id="${i.id}"><summary><span>${esc(i.label)}</span><span class="state"></span></summary>
@@ -66,7 +71,9 @@ $('[data-secret]').forEach(b=>b.addEventListener('click',()=>copy(b,secret[b.dat
 draw();`;
 const body = `<main><h1>Configurar as integrações</h1><p id="progress" class="note"></p>
 <p>As chaves vão direto do painel de cada serviço para o cofre da central, na Cloudflare: Variables and Secrets, Add, tipo Secret. Não envie nenhuma por conversa, e-mail ou captura de tela. Nada aqui precisa de cartão.</p>
-<h2>Ordem</h2><ol><li>Crie o token da Cloudflare e cole só no formulário seguro do Claude.</li><li>O Claude publica a homologação. Só então existe o cofre da central.</li><li>Grave ali os três segredos e as chaves dos outros serviços.</li></ol>
+<h2>Ordem</h2><ol><li>Crie o token da Cloudflare.</li><li>Publique a central, abaixo. Só então existe o cofre dela.</li><li>Grave no cofre os três segredos e as chaves dos outros serviços.</li></ol>
+<h2>Publicar a central</h2><details class="card" data-id="deploy"><summary><span>Montar pela Cloudflare</span><span class="state"></span></summary><p class="free">3.000 minutos de montagem grátis por mês no plano Free. Os nomes dos botões podem variar um pouco.</p><p class="links"><a class="button" href="${CREATE}" target="_blank" rel="noopener noreferrer">Criar Worker</a><a href="${REPO}/pull/1" target="_blank" rel="noopener noreferrer">PR 1</a></p><ol><li>Aceite o PR 1: a Cloudflare publica a partir da main.</li><li>Em Criar Worker, escolha Import a repository e autorize só o ELONEXT-NEXUS.</li><li>Cole o nome e os dois comandos abaixo. Desligue as montagens de outras branches.</li><li>Em variáveis de montagem, crie CLOUDFLARE_API_TOKEN com o token, marcada como secreta.</li><li>Toque em Deploy. O endereço aparece no fim.</li></ol>
+${[['Nome', 'elonext-nexus'], ['Build command', BUILD], ['Deploy command', DEPLOY], ['Variável', 'CLOUDFLARE_API_TOKEN']].map(([l, v]) => `<div class="secret"><span class="note">${l}</span><code>${esc(v!)}</code><button type="button" data-copy="${esc(v!)}">Copiar</button></div>`).join('')}<label class="done"><input type="checkbox"> Feito</label></details>
 <h2>Segredos da central</h2><details class="card" data-id="own" open><summary><span>Criar os três segredos</span><span class="state"></span></summary><p>São criados neste aparelho, não são enviados e somem quando a página fecha.</p><button type="button" id="make">Gerar segredos</button>
 <div id="own" hidden>${OWN.map(([k, d]) => `<div class="secret"><code>${k}</code><span class="note">${esc(d)}</span><button type="button" data-copy="${k}">Copiar nome</button><button type="button" data-secret="${k}">Copiar valor</button>${k === 'ADMIN_TOTP_SECRET' ? '<a id="otp" href="#">Abrir no autenticador</a>' : ''}<a href="${SECRETS_PAGE}" target="_blank" rel="noopener noreferrer">Gravar na Cloudflare</a></div>`).join('')}</div><label class="done"><input type="checkbox"> Feito</label></details>
 ${groups.map(([need, list]) => `<h2>${title[need]}</h2>${list.map(card).join('')}`).join('')}
