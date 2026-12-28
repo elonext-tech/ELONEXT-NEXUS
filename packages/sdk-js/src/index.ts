@@ -3,7 +3,10 @@ export interface Citation { n: number; title: string; excerpt: string; url: stri
 export interface Command { name: string; args: Record<string, unknown>; confirm: boolean }
 export interface Answer { id: string; kind: 'answer' | 'command' | 'unavailable'; text: string; language: string; route: string; confidence: number; verified: boolean; direct: boolean; citations: Citation[]; command?: Command; model?: string; learned: boolean; notice?: string; latency_ms: number }
 export interface Question { question: string; language?: 'pt' | 'en' | 'es'; history?: Array<{ role: 'user' | 'assistant'; text: string }>; attachments?: Array<{ type: 'text' | 'image'; name?: string; mime?: string; data: string }>; mode?: 'auto' | 'stored_only'; share?: boolean }
-export interface Settings { sync_conversations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
+/** Operação que um aparelho pede e outro da mesma conta executa ou acompanha. */
+export interface Operation { id: string; title: string; command: { name: string; args: Record<string, unknown> }; origin: string; target?: string; executor?: string; state: 'queued' | 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'canceled' | 'expired'; code?: string; progress?: number; result?: string; attempts: number; rev: number; created_at: number; updated_at: number; lease?: string }
+export interface Release { id: string; platform: string; package: string; channel: string; version_code: number; version_name: string; size: number; sha256: string; cert_sha256: string; notes: string; published_at: number; path: string }
+export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
 export interface Change { collection: string; id: string; base_rev: number; deleted?: boolean; data?: Record<string, unknown> }
 export interface SyncItem { collection: string; id: string; rev: number; deleted: boolean; data?: Record<string, any>; updated_at: number }
 export interface SyncResult { rev: number; more: boolean; items: SyncItem[]; conflicts: SyncItem[]; rejected: Array<{ id: string; reason: string }> }
@@ -61,6 +64,13 @@ export class NexusClient {
   search = (query: string, cursor?: string) => this.json<{ items: Hit[]; next_cursor?: string }>('POST', '/v1/search', { query, ...(cursor ? { cursor } : {}) });
   feedback = (answer_id: string, verdict: 'good' | 'wrong' | 'outdated' | 'unsafe', comment?: string, asked?: { question: string; text: string }) => this.json('POST', '/v1/feedback', { answer_id, verdict, ...(comment ? { comment } : {}), ...(asked ? { question: asked.question.slice(0, 4000), text: asked.text.slice(0, 20_000) } : {}) });
   config = () => this.json<WebConfig>('GET', '/v1/config');
+  /** Versão mais nova para a plataforma. O arquivo sai de `path`, com a mesma conta. */
+  update = async (platform: 'android' | 'windows' | 'linux' | 'macos', versionCode = 0) => (await this.json<{ update: Release | null }>('GET', `/v1/updates?platform=${platform}&channel=stable&version_code=${versionCode}`)).update;
+  operations = (since = 0) => this.json<{ rev: number; more: boolean; items: Operation[] }>('GET', '/v1/operations?since=' + since);
+  /** O id é criado antes do envio: se a resposta se perder, repetir com o mesmo id não duplica. */
+  createOperation = (o: { id: string; title: string; command: Operation['command']; target?: string }) => this.json<Operation>('POST', '/v1/operations', o);
+  changeOperation = (id: string, b: { state: 'claim' | 'queued' | 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'canceled'; lease?: string; code?: string; progress?: number; result?: string }) => this.json<Operation>('POST', '/v1/operations/' + id, b);
+  report = (b: { consent: true; checks: Array<{ id: string; state: 'ok' | 'warn' | 'fail' | 'unknown'; code?: string; value?: number }>; events?: Array<{ code: string; count: number }>; app_version?: string }) => this.json<{ id: string; expires_at: number }>('POST', '/v1/diagnostics', b);
   linkGoogle = (id_token: string) => this.json<{ account_id: string }>('POST', '/v1/account/firebase', { id_token });
   account = () => this.json<{ id: string; device_id: string; google?: boolean; settings: Settings }>('GET', '/v1/account');
   settings = (s: Settings) => this.json<{ id: string; settings: Settings }>('PATCH', '/v1/account', s);

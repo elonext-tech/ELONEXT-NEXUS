@@ -52,6 +52,20 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 | Texto malicioso contra as regras novas | Nada acima de 20 ms com 4.000 caracteres repetidos |
 | `npm audit` | 0 vulnerabilidades conhecidas. O OSV-Scanner não rodou: o servidor dele é bloqueado aqui |
 
+## Conferência da operação final
+
+| Risco | Proteção | Prova |
+|---|---|---|
+| APK adulterado ou de outra chave no canal oficial | Certificado lido do arquivo e comparado com o oficial; publicação exige login recente do proprietário | Testes de recusa e ponta a ponta |
+| Rebaixar para versão antiga | A versão precisa ser maior, conferida na mesma instrução que publica | Teste |
+| Arquivo trocado no caminho | O aparelho confere tamanho e soma; o endereço da central é o único aceito, para a credencial não ir a outro servidor | SDK Java |
+| Duas execuções do mesmo pedido | Um executor por vez, id do cliente e credencial de dois minutos | Pedidos simultâneos |
+| Conta alheia ver ou cancelar um pedido | Toda consulta leva a conta | Teste |
+| Comando livre vindo de outro aparelho | Lista fechada; na Web e no computador, executar exige um toque | Teste |
+| Dado pessoal no diagnóstico | Só códigos e números; o painel não vê a conta | Teste |
+
+Limite: quem controlar a conta Google do proprietário pode publicar, mas só um APK assinado com a chave oficial, que não está na central.
+
 ## Matriz dos 80 critérios
 
 **Situação.** Atendido: implementado e com evidência. Parcial: há proteção, mas falta uma parte, que está escrita. Pendente: depende de alguém fora deste repositório.
