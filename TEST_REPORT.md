@@ -95,7 +95,7 @@ A repetição foi de 11 a 20 vezes mais rápida e não gastou chamada nem token.
 | Imagem pelo Gemini | Confirmação humana do Free tier |
 | Login real com Google e prova real do App Check | As duas variáveis acima e uma pessoa entrar em `/entrar`; a contagem aparece em `/v1/homologation`, campo `web` |
 | Turso | Adiado pelo proprietário |
-| Perguntas que falharam, memória, revisão, recuperação com dados fictícios e medições, com serviços reais | Aceite do PR 7; rodam sozinhas em cerca de 70 minutos |
+| Perguntas que falharam, memória, revisão, recuperação com dados fictícios e medições, com serviços reais | Aceite do PR 8; rodam sozinhas em cerca de 70 minutos |
 | Pesquisa nas fontes reais a partir desta sessão | A Wikipédia recusou com 429, por excesso de pedidos do endereço compartilhado. A prova fica com a central |
 | Android em emulador e aparelho | Integração no projeto POCO |
 | Windows e macOS abertos de verdade | Rodar `desktop.yml` e instalar nos sistemas |

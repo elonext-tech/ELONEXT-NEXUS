@@ -2,7 +2,7 @@
 
 28/12/2026. Escopo: este repositório e o POCO (branch do PR 3, `c290102d`, só leitura). Não houve teste de invasão externo, e nada foi testado em aparelho físico. Este relatório não declara segurança total.
 
-As proteções deste relatório estão publicadas desde o PR 3. O PR 7 acrescenta a seção seguinte e só vale depois do aceite.
+As proteções deste relatório estão publicadas desde o PR 3. O PR 8 acrescenta a seção seguinte e só vale depois do aceite.
 
 ## Resumo
 
@@ -37,7 +37,7 @@ A homologação real da central, com credenciais de verdade, terminou: resultado
 
 Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (negação de serviço local). `cargo tree --target all` mostra que ele não é compilado em nenhum sistema. O OSV-Scanner também cita `zvariant` e `zbus_names`, sem manutenção, sem falha conhecida; vêm do Tauri.
 
-## Conferência do PR 7
+## Conferência do PR 8
 
 | O quê | Resultado |
 |---|---|
@@ -250,7 +250,7 @@ As ferramentas rodaram fora do repositório, sem virar dependência. O servidor 
 
 ## Pendências que dependem do proprietário
 
-1. Aceitar o PR 7.
+1. Aceitar o PR 8.
 2. Firebase: às 18:35 UTC de 28/12/2026 a central não via `FIREBASE_APP_ID` nem `RECAPTCHA_SITE_KEY`. Grave as duas no Worker `elonext-nexus`, em Configurações, Variáveis e segredos; depois, uma pessoa entra com Google em `/entrar`.
 3. Conferir colaboradores do GitHub e o alcance do token da Cloudflare.
 4. Decidir sobre Cloudflare Access e cifra de ponta a ponta.

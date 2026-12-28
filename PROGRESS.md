@@ -14,7 +14,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Central publicada em homologação privada, testada por fora: 30 verificações.
 - Homologação real com credenciais: 24 passos executados, 19 provados. Detalhes em TEST_REPORT.md, seção 4.
 - Login com Google e App Check na Web, na página `/entrar`; testados com os servidores do Google simulados.
-- Inteligência (PR 7): relevância da fonte, comparação, sentidos, gíria, pedido incompleto, continuação, resposta com as próprias palavras e aviso quando não há fonte.
+- Inteligência (PR 8): relevância da fonte, comparação, sentidos, gíria, pedido incompleto, continuação, resposta com as próprias palavras e aviso quando não há fonte.
 - Memória pessoal pela conversa: guardar, corrigir, lembrar, apagar com confirmação. Provada na tela em dois aparelhos simulados.
 - Avaliação "Errada" tira a resposta do cache e abre revisão no painel, aba Revisão. Nada é promovido sozinho.
 - Markdown desenhado como elementos, sem interpretar HTML.
@@ -24,7 +24,7 @@ Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Em execução
 
-- Aceite do PR 7. Depois dele, a central repete sozinha o roteiro `2026-12-28.2`, com 35 passos, em cerca de 70 minutos: perguntas que falharam, memória, revisão, recuperação com dados fictícios e medições, com os serviços reais.
+- Aceite do PR 8. Depois dele, a central repete sozinha o roteiro `2026-12-28.2`, com 35 passos, em cerca de 70 minutos: perguntas que falharam, memória, revisão, recuperação com dados fictícios e medições, com os serviços reais.
 
 ## Bloqueado
 
