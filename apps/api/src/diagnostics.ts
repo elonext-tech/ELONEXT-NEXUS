@@ -1,0 +1,85 @@
+import { FREE_NEURONS, PROVIDERS } from './registry.ts';
+import { INTEGRATIONS, SECRETS_PAGE, type Integration } from './integrations.ts';
+import { backup } from './maintenance.ts';
+import { charged, modelOf, payload } from './providers.ts';
+import { ApiError, egress } from './http.ts';
+import { db, now, type Env } from './env.ts';
+import { audit, limitOf, take, used } from './limits.ts';
+import { turso } from './turso.ts';
+
+export interface Quota { used?: number; limit: number; remaining: number; unit: string; /** Quem conta: o próprio provedor ou só o contador da central. */ source: 'provedor' | 'central' }
+type State = 'unused' | 'not_configured' | 'configured' | 'connected' | 'tested' | 'simulated' | 'error';
+interface Check { at: number; simulated: number; connected: number; tested: number; ms: number; quota: string | null; error: string | null }
+class Bad extends Error {}
+interface Probe { connect(): Promise<unknown>; /** Ausente: não há como provar daqui sem ação da pessoa. */ test?(): Promise<Quota | void | false> }
+
+const real = (e: Env): boolean => e.NEXUS_ENV === 'homologacao' || e.NEXUS_ENV === 'producao';
+const missing = (e: Env, i: Integration): string[] => i.id === 'd1' ? [] : i.id === 'kv' ? (e.HOT ? [] : ['ligação HOT']) : i.id === 'workers_ai' ? (e.AI ? [] : ['ligação AI']) : i.secrets.filter((k) => !e[k as keyof Env]);
+/** Só o código e o significado: o corpo do erro pode repetir a chave. */
+const status = (s: number): string => `HTTP ${s}: ${s === 401 || s === 403 ? 'credencial recusada' : s === 404 ? 'recurso não encontrado' : s === 429 ? 'cota esgotada' : s >= 500 ? 'serviço fora do ar' : 'pedido recusado'}`;
+async function call(url: string, init: RequestInit = {}): Promise<Response> { const r = await egress(url, { ...init, timeoutMs: 15_000 }); if (!r.ok) { await r.body?.cancel(); throw new Bad(status(r.status)); } return r; }
+
+function probe(e: Env, f: Record<string, string>, id: string): Probe | null {
+  const p = PROVIDERS.find((x) => x.id === (id === 'workers_ai' ? 'cloudflare' : id) && x.billing === 'free');
+  if (p && id !== 'workers_ai') {
+    const key = { authorization: 'Bearer ' + String(e[p.secret!]) }, base = p.endpoint!.replace('/chat/completions', ''), m = modelOf(f, p); let quota: Quota | undefined;
+    return {
+      async connect() {
+        if (!m) throw new Bad('o modelo escolhido não está na lista autorizada');
+        if (id === 'openrouter') {
+          const d = ((await (await call(base + '/key', { headers: key })).json()) as any).data ?? {}, q = d.free_model_daily_requests;
+          if (d.is_free_tier === false) throw new Bad('esta conta já comprou créditos; use uma conta sem créditos para garantir custo zero');
+          if (q) quota = { used: q.used, limit: q.limit, remaining: q.remaining, unit: 'pedidos por dia', source: 'provedor' }; return;
+        }
+        const list = ((await (await call(base + '/models', { headers: key })).json()) as any).data as Array<{ id: string }> | undefined;
+        if (!list?.some((x) => x.id.replace(/^models\//, '') === m.id)) throw new Bad(`o modelo autorizado ${m.id} não aparece no catálogo da conta`);
+      },
+      async test() {
+        if (!(await take(e, 'provider:' + p.id, p.dailyRequests))) throw new Bad('a cota diária da central para este provedor acabou');
+        const r = await call(p.endpoint!, { method: 'POST', headers: { ...key, 'content-type': 'application/json' }, body: JSON.stringify(payload(p, m!, [{ role: 'user', content: 'Responda só: ok' }], 64, false)) }), j = await r.json() as any;
+        if (await charged(e, p, j.usage)) throw new Bad('o provedor informou custo diferente de zero e foi desligado'); if (!j.choices?.length) throw new Bad('resposta sem conteúdo');
+        const limit = Number(r.headers.get('x-ratelimit-limit-requests')), left = Number(r.headers.get('x-ratelimit-remaining-requests')); if (limit) quota = { limit, remaining: left, unit: 'pedidos por dia', source: 'provedor' };
+        return quota;
+      },
+    };
+  }
+  switch (id) {
+    case 'workers_ai': return { connect: async () => {}, async test() { const m = modelOf(f, p!); if (!m) throw new Bad('modelo fora da lista autorizada'); if (!(await take(e, 'neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), 5))) throw new Bad('a cota diária de neurônios acabou'); const r = await e.AI!.run(m.id, { messages: [{ role: 'user', content: 'Responda só: ok' }], max_tokens: 8 }); if (!r) throw new Bad('resposta vazia'); } };
+    case 'd1': return { connect: () => db.one(e, 'SELECT 1'), async test() { const k = 'diagnostico:' + crypto.randomUUID(); await db.run(e, 'INSERT INTO leases(key,until) VALUES(?,?)', k, now()); const back = await db.all(e, 'DELETE FROM leases WHERE key=? RETURNING key', k); if (back.length !== 1) throw new Bad('gravou, mas não leu de volta'); } };
+    case 'kv': return { connect: () => e.HOT!.get('diagnostico'), async test() { const v = String(now()); await e.HOT!.put('diagnostico', v, { expirationTtl: 60 }); if ((await e.HOT!.get('diagnostico')) === null) throw new Bad('gravou, mas não leu de volta'); } };
+    case 'supabase': return { connect: () => call(`${e.SUPABASE_URL}/rest/v1/nexus_backup?select=first_after&limit=1`, { headers: { apikey: e.SUPABASE_SERVICE_KEY!, authorization: 'Bearer ' + e.SUPABASE_SERVICE_KEY } }).catch((x) => { throw x instanceof Bad && x.message.startsWith('HTTP 404') ? new Bad('tabela nexus_backup ausente: rode infra/supabase/schema.sql') : x; }), async test() { if ((await backup(e)) !== 'feita') throw new Bad('conectou, mas a cópia não foi gravada'); } };
+    case 'turso': { const d = turso(e.TURSO_URL!, e.TURSO_TOKEN!); return { connect: () => d.prepare('SELECT 1').all(), async test() { try { await d.prepare('SELECT COUNT(*) n FROM checks').all(); } catch (x) { throw /no such table/.test(String(x)) ? new Bad('conectou, mas falta aplicar o esquema (docs/RECOVERY.md)') : x; } } }; }
+    case 'firebase': return { connect: () => call('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'), async test() { return (await db.one(e, 'SELECT 1 FROM accounts WHERE firebase_uid IS NOT NULL LIMIT 1')) ? undefined : false; } };
+    default: return null;
+  }
+}
+async function ownQuota(e: Env, f: Record<string, string>, id: string): Promise<Quota | null> {
+  const make = async (bucket: string, limit: number, unit: string): Promise<Quota> => { const u = await used(e, bucket); return { used: u, limit, remaining: Math.max(0, limit - u), unit, source: 'central' }; };
+  if (id === 'workers_ai') return make('neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), 'neurônios por dia'); if (id === 'd1') return make('global', limitOf(f, 'global_per_day'), 'perguntas por dia');
+  const p = PROVIDERS.find((x) => x.id === id); return p ? make('provider:' + id, Math.min(p.dailyRequests, Number(f[`provider.${id}.daily_requests`] ?? p.dailyRequests)), 'pedidos por dia') : null;
+}
+async function view(e: Env, f: Record<string, string>, i: Integration, c: Check | undefined) {
+  const lack = missing(e, i), configured = !lack.length, ok = c && configured ? c : undefined, sim = !!ok?.simulated, at = ok?.at, fresh = ok?.quota && now() - ok.at < 86_400 ? JSON.parse(ok.quota) as Quota : null;
+  const state: State = i.need === 'não usar' ? 'unused' : !configured ? 'not_configured' : !ok ? 'configured' : ok.error ? 'error' : sim ? 'simulated' : ok.tested ? 'tested' : 'connected';
+  return {
+    id: i.id, label: i.label, need: i.need, role: i.role, free: i.free, panel: i.panel, steps: i.steps, secrets: i.secrets, links: i.links ?? [], state, configured, missing: lack,
+    connected: ok && !sim ? { ok: !!ok.connected, at } : null, tested: ok && !sim && ok.tested ? { ok: true, at, ms: ok.ms } : null, simulated: sim ? { ok: !ok!.error, at } : null,
+    quota: configured && i.need !== 'não usar' ? fresh ?? await ownQuota(e, f, i.id) : null, error: ok?.error ? { at, detail: ok.error } : null,
+  };
+}
+export async function diagnostics(e: Env, f: Record<string, string>) {
+  const rows = new Map((await db.all<Check & { service: string }>(e, 'SELECT * FROM checks')).map((r) => [r.service, r]));
+  return { environment: real(e) ? e.NEXUS_ENV : 'simulado', secrets_page: SECRETS_PAGE, services: await Promise.all(INTEGRATIONS.map((i) => view(e, f, i, rows.get(i.id)))) };
+}
+/** Conecta e faz a menor operação que prova o serviço. Dez por dia para cada um. */
+export async function diagnose(e: Env, f: Record<string, string>, id: string) {
+  const i = INTEGRATIONS.find((x) => x.id === id); if (!i || i.need === 'não usar') throw new ApiError('not_found');
+  const environment = real(e) ? e.NEXUS_ENV : 'simulado'; if (missing(e, i).length) return { environment, ...(await view(e, f, i, undefined)) };
+  if (!(await take(e, 'diag:' + id, 10))) throw new ApiError('rate_limited', 'Este serviço já foi testado dez vezes hoje.', 3600);
+  const c: Check = { at: now(), simulated: real(e) ? 0 : 1, connected: 0, tested: 0, ms: 0, quota: null, error: null }, t0 = Date.now(), p = probe(e, f, id)!;
+  try { await p.connect(); c.connected = 1; const q = await p.test?.(); c.tested = q === false ? 0 : 1; if (q) c.quota = JSON.stringify(q); }
+  catch (x) { c.error = x instanceof Bad ? x.message : /HTTP (\d{3})/.exec(String(x)) ? status(Number(/HTTP (\d{3})/.exec(String(x))![1])) : 'sem resposta do serviço'; }
+  c.ms = Date.now() - t0;
+  await db.run(e, 'INSERT OR REPLACE INTO checks(service,at,simulated,connected,tested,ms,quota,error) VALUES(?,?,?,?,?,?,?,?)', id, c.at, c.simulated, c.connected, c.tested, c.ms, c.quota, c.error); await audit(e, 'administrador', 'diagnóstico', id, c.error ?? 'ok');
+  return { environment, ...(await view(e, f, i, c)) };
+}

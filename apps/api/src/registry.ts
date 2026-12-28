@@ -8,24 +8,29 @@ export interface Model {
   id: string; caps: Array<'text' | 'image'>; quality: number; languages: string[];
   /** Licença do modelo permite reaproveitar a saída no conhecimento coletivo. Em dúvida, falso. */
   reusable: boolean; neurons?: [input: number, output: number];
+  /** Quando e onde a gratuidade foi conferida. Sem isto, o modelo não entra. */
+  checked: string; evidence: string;
 }
 const L = ['pt', 'en', 'es'];
 export const PROVIDERS: Provider[] = [
   { id: 'cloudflare', label: 'Cloudflare Workers AI', billing: 'free', defaultOn: true, dailyRequests: 2000, trains: false, terms: 'https://developers.cloudflare.com/workers-ai/platform/pricing/',
-    models: [{ id: '@cf/meta/llama-3.1-8b-instruct-fp8-fast', caps: ['text'], quality: 0.6, languages: L, reusable: true, neurons: [4119, 34868] }] },
-  { id: 'groq', label: 'Groq', billing: 'free', secret: 'GROQ_API_KEY', endpoint: 'https://api.groq.com/openai/v1/chat/completions', defaultOn: true, dailyRequests: 200, trains: false, terms: 'https://console.groq.com/docs/rate-limits',
-    models: [{ id: 'openai/gpt-oss-120b', caps: ['text'], quality: 0.85, languages: L, reusable: false }] },
+    models: [{ id: '@cf/meta/llama-3.1-8b-instruct-fp8-fast', caps: ['text'], quality: 0.6, languages: L, reusable: true, neurons: [4119, 34868], checked: '2026-12-28', evidence: 'https://developers.cloudflare.com/workers-ai/platform/pricing/' }] },
+  { id: 'groq', label: 'Groq', billing: 'free', secret: 'GROQ_API_KEY', endpoint: 'https://api.groq.com/openai/v1/chat/completions', defaultOn: true, dailyRequests: 90, trains: false, terms: 'https://console.groq.com/docs/rate-limits',
+    models: ([['openai/gpt-oss-120b', 0.85], ['openai/gpt-oss-20b', 0.7]] as const).map(([id, quality]): Model => ({ id, caps: ['text'], quality, languages: L, reusable: false, checked: '2026-12-28', evidence: 'https://console.groq.com/docs/rate-limits' })) },
   { id: 'openrouter', label: 'OpenRouter (:free)', billing: 'free', secret: 'OPENROUTER_API_KEY', endpoint: 'https://openrouter.ai/api/v1/chat/completions', defaultOn: true, dailyRequests: 40, trains: true, terms: 'https://openrouter.ai/docs/faq',
-    models: [{ id: 'meta-llama/llama-3.3-70b-instruct:free', caps: ['text'], quality: 0.75, languages: L, reusable: false }] },
+    models: ([['nvidia/nemotron-3-ultra-550b-a55b:free', 0.8], ['google/gemma-4-26b-a4b-it:free', 0.65]] as const).map(([id, quality]): Model => ({ id, caps: ['text'], quality, languages: L, reusable: false, checked: '2026-12-28', evidence: 'https://openrouter.ai/openrouter/free' })) },
   { id: 'gemini', label: 'Google Gemini (cota gratuita)', billing: 'free', secret: 'GEMINI_API_KEY', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', defaultOn: false, dailyRequests: 200, trains: true, terms: 'https://ai.google.dev/gemini-api/terms',
-    models: [{ id: 'gemini-3.5-flash-lite', caps: ['text', 'image'], quality: 0.8, languages: L, reusable: false }] },
+    models: [{ id: 'gemini-3.5-flash-lite', caps: ['text', 'image'], quality: 0.8, languages: L, reusable: false, checked: '2026-12-28', evidence: 'https://ai.google.dev/gemini-api/docs/pricing' }] },
   // Registrados e travados: não há adaptador, então nenhum ajuste consegue chamá-los.
   ...([['anthropic', 'Claude API'], ['openai', 'OpenAI API'], ['xai', 'xAI Grok']] as const).map(([id, label]): Provider => ({ id, label, billing: 'paid', defaultOn: false, dailyRequests: 0, trains: false, models: [], terms: '' })),
 ];
-/** Ajustes que abririam caminho para cobrança. */
+/** Lista fechada: só estes identificadores exatos podem ser chamados. Incluir um modelo é mudança de código revisada, com data e fonte. */
+export const ALLOWED_MODELS: Record<string, string[]> = Object.fromEntries(PROVIDERS.map((p) => [p.id, p.billing === 'free' ? p.models.map((m) => m.id) : []]));
+export const FREE_NEURONS = 10_000;
+/** Ajustes que abririam caminho para cobrança: provedor pago, modelo fora da lista ou teto acima da cota gratuita. */
 export function isPaidSwitch(key: string, value: string): boolean {
+  if (key === 'limits.neurons_per_day') return Number(value) > FREE_NEURONS;
   const m = key.match(/^provider\.([a-z]+)\.(\w+)$/); if (!m) return false;
   const p = PROVIDERS.find((x) => x.id === m[1]);
-  return !p || p.billing === 'paid' || m[2] === 'model' && !freeModel(p, value);
+  return !p || p.billing === 'paid' || m[2] === 'model' && !ALLOWED_MODELS[p.id]!.includes(value) || m[2] === 'daily_requests' && Number(value) > p.dailyRequests;
 }
-export const freeModel = (p: Provider, model: string): boolean => (p.id === 'openrouter' ? /^[\w./-]+:free$/.test(model) : p.id === 'cloudflare' ? p.models.some((m) => m.id === model) : /^[\w./-]+$/.test(model));

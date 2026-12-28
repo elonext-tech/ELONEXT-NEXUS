@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Configurar o ELONEXT NEXUS</title><link rel="stylesheet" href="/setup.css"></head><body><main><h1>Configurar as integrações</h1><p id="progress" class="note"></p>
+<p>As chaves vão direto do painel de cada serviço para os segredos do GitHub. Não envie nenhuma por conversa, e-mail ou captura de tela. Nada aqui precisa de cartão.</p>
+<h2>Segredos da central</h2><details class="card" data-id="own" open><summary><span>Criar os três segredos</span><span class="state"></span></summary><p>São criados neste aparelho, não são enviados e somem quando a página fecha.</p><button type="button" id="make">Gerar segredos</button>
+<div id="own" hidden><div class="secret"><code>INVITE_CODE</code><span class="note">Convite que cada aparelho usa para se cadastrar.</span><button type="button" data-copy="INVITE_CODE">Copiar nome</button><button type="button" data-secret="INVITE_CODE">Copiar valor</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div><div class="secret"><code>ADMIN_TOKEN</code><span class="note">Segredo de entrada do painel. Guarde também no seu gerenciador de senhas.</span><button type="button" data-copy="ADMIN_TOKEN">Copiar nome</button><button type="button" data-secret="ADMIN_TOKEN">Copiar valor</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div><div class="secret"><code>ADMIN_TOTP_SECRET</code><span class="note">Semente do código de 6 dígitos. Abra no aplicativo autenticador antes de gravar.</span><button type="button" data-copy="ADMIN_TOTP_SECRET">Copiar nome</button><button type="button" data-secret="ADMIN_TOTP_SECRET">Copiar valor</button><a id="otp" href="#">Abrir no autenticador</a><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div></div><label class="done"><input type="checkbox"> Feito</label></details>
+<h2>Obrigatório</h2><details class="card" data-id="d1"><summary><span>Cloudflare (Workers, D1 e KV)</span><span class="state"></span></summary>
+<p>Hospeda a central e guarda os dados: é a única fonte da verdade.</p><p class="free">Plano Workers Free: ao passar do limite, os pedidos falham até o dia seguinte e nada é cobrado. Não assine o Workers Paid.</p>
+<p class="links"><a class="button" href="https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22workers_kv_storage%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22d1%22%2C%22type%22%3A%22edit%22%7D%2C%7B%22key%22%3A%22account_settings%22%2C%22type%22%3A%22read%22%7D%5D&amp;accountId=%2A&amp;zoneId=all&amp;name=ELONEXT%20NEXUS" target="_blank" rel="noopener noreferrer">Abrir painel</a><a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener noreferrer">Account ID (visão geral da conta)</a></p>
+<ol><li>Abra o painel: as permissões já vêm preenchidas. Confira se aparecem Workers Scripts, Workers KV Storage e D1.</li><li>Em Account Resources, escolha só a sua conta. Toque em Continue to summary e em Create Token.</li><li>Copie o token e grave no GitHub com o nome CLOUDFLARE_API_TOKEN.</li><li>Abra a visão geral da conta, copie o Account ID e grave como CLOUDFLARE_ACCOUNT_ID.</li><li>O banco e o KV são criados sozinhos na primeira publicação.</li></ol>
+
+<div class="secret"><code>CLOUDFLARE_API_TOKEN</code><button type="button" data-copy="CLOUDFLARE_API_TOKEN">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div><div class="secret"><code>CLOUDFLARE_ACCOUNT_ID</code><button type="button" data-copy="CLOUDFLARE_ACCOUNT_ID">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>
+<label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="kv"><summary><span>Cloudflare KV</span><span class="state"></span></summary>
+<p>Guarda as respostas mais pedidas perto de quem pergunta.</p><p class="free">Incluído no Workers Free: 1.000 gravações por dia; a central só grava o que já foi pedido várias vezes.</p>
+<p class="links"><a class="button" href="https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces" target="_blank" rel="noopener noreferrer">Abrir painel</a></p>
+<ol><li>Nada a fazer: é criado na primeira publicação.</li></ol>
+
+
+<label class="done"><input type="checkbox"> Feito</label></details><h2>Recomendado</h2><details class="card" data-id="workers_ai"><summary><span>Cloudflare Workers AI</span><span class="state"></span></summary>
+<p>Modelo padrão da central, na própria borda, sem chave extra.</p><p class="free">Cota diária gratuita de neurônios. No Workers Free, o excedente falha em vez de ser cobrado. A central para antes, em 8.000.</p>
+<p class="links"><a class="button" href="https://dash.cloudflare.com/?to=/:account/ai/workers-ai" target="_blank" rel="noopener noreferrer">Abrir painel</a></p>
+<ol><li>Nada a fazer: é ligado junto com a publicação.</li></ol>
+
+
+<label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="groq"><summary><span>Groq</span><span class="state"></span></summary>
+<p>Modelo maior, para perguntas difíceis.</p><p class="free">Plano Free sem cartão: acima do limite responde 429. Não mude para o Developer, que é cobrado.</p>
+<p class="links"><a class="button" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Abrir painel</a><a href="https://console.groq.com/settings/billing/plans" target="_blank" rel="noopener noreferrer">Conferir o plano</a><a href="https://console.groq.com/settings/limits" target="_blank" rel="noopener noreferrer">Seus limites</a></p>
+<ol><li>Toque em Create API Key, com o nome elonext-nexus.</li><li>Copie a chave, que aparece uma vez só, e grave no GitHub como GROQ_API_KEY.</li></ol>
+
+<div class="secret"><code>GROQ_API_KEY</code><button type="button" data-copy="GROQ_API_KEY">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>
+<label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="supabase"><summary><span>Supabase</span><span class="state"></span></summary>
+<p>Cópia do conhecimento coletivo fora da Cloudflare. Não recebe dado pessoal.</p><p class="free">Plano Free sem cartão: ao passar do limite, o projeto é restringido. Pausa após uma semana parado; a cópia diária evita isso.</p>
+<p class="links"><a class="button" href="https://supabase.com/dashboard/project/_/sql/new" target="_blank" rel="noopener noreferrer">Abrir painel</a><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/blob/main/infra/supabase/schema.sql" target="_blank" rel="noopener noreferrer">Script do banco</a><a href="https://supabase.com/dashboard/project/_/settings/api" target="_blank" rel="noopener noreferrer">Project URL</a><a href="https://supabase.com/dashboard/project/_/settings/api-keys" target="_blank" rel="noopener noreferrer">API Keys</a></p>
+<ol><li>Crie o projeto elonext-nexus, se ainda não existe.</li><li>No SQL Editor, cole o conteúdo de infra/supabase/schema.sql e toque em Run.</li><li>Em Data API, copie a Project URL e grave como SUPABASE_URL.</li><li>Em API Keys, crie ou copie uma Secret key e grave como SUPABASE_SERVICE_KEY. Nunca use essa chave em aplicativo.</li></ol>
+<button type="button" data-copy="-- Cópia externa do conhecimento coletivo. Cole no SQL Editor do Supabase e toque em Run. Repetir não estraga nada.
+-- Aqui não entra dado pessoal: só o que GET /admin/v1/export devolve.
+create table if not exists public.nexus_backup (
+  first_after bigint primary key check (first_after &gt;= 0),
+  saved_at timestamptz not null,
+  items integer not null check (items &gt;= 0),
+  sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  ndjson text not null
+);
+-- Sem política nenhuma, a RLS nega tudo a quem usa a chave pública. Só a chave de serviço, guardada na central, entra.
+alter table public.nexus_backup enable row level security;
+alter table public.nexus_backup force row level security;
+revoke all on public.nexus_backup from anon, authenticated;
+grant select, insert, update on public.nexus_backup to service_role;
+">Copiar o script do banco</button>
+<div class="secret"><code>SUPABASE_URL</code><button type="button" data-copy="SUPABASE_URL">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div><div class="secret"><code>SUPABASE_SERVICE_KEY</code><button type="button" data-copy="SUPABASE_SERVICE_KEY">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>
+<label class="done"><input type="checkbox"> Feito</label></details><h2>Opcional</h2><details class="card" data-id="firebase"><summary><span>Firebase</span><span class="state"></span></summary>
+<p>Login com conta Google, para recuperar os dados ao trocar de aparelho. O cadastro por convite funciona sem ele.</p><p class="free">Plano Spark, sem cartão. Não mude para o Blaze.</p>
+<p class="links"><a class="button" href="https://console.firebase.google.com/project/_/authentication/providers" target="_blank" rel="noopener noreferrer">Abrir painel</a><a href="https://console.firebase.google.com/project/_/settings/general" target="_blank" rel="noopener noreferrer">ID do projeto</a></p>
+<ol><li>Crie o projeto elonext-nexus no plano Spark.</li><li>Em Authentication, ative o provedor Google.</li><li>Em Configurações do projeto, copie o ID do projeto e grave como FIREBASE_PROJECT_ID.</li></ol>
+
+<div class="secret"><code>FIREBASE_PROJECT_ID</code><button type="button" data-copy="FIREBASE_PROJECT_ID">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>
+<label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="turso"><summary><span>Turso</span><span class="state"></span></summary>
+<p>Banco de reserva, com o mesmo esquema, para quando a Cloudflare falhar.</p><p class="free">Plano Free sem cartão. Deixe os excedentes (overages) desligados.</p>
+<p class="links"><a class="button" href="https://app.turso.tech/" target="_blank" rel="noopener noreferrer">Abrir painel</a></p>
+<ol><li>Crie o banco elonext-nexus.</li><li>Em Connect, copie a URL e grave como TURSO_URL.</li><li>Crie um token de leitura e escrita e grave como TURSO_TOKEN.</li></ol>
+
+<div class="secret"><code>TURSO_URL</code><button type="button" data-copy="TURSO_URL">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div><div class="secret"><code>TURSO_TOKEN</code><button type="button" data-copy="TURSO_TOKEN">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>
+<label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="openrouter"><summary><span>OpenRouter</span><span class="state"></span></summary>
+<p>Terceira opção de modelo, só com os modelos gratuitos da lista autorizada.</p><p class="free">Sem créditos comprados: 50 pedidos por dia. A central recusa a chave se a conta tiver comprado créditos.</p>
+<p class="links"><a class="button" href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">Abrir painel</a></p>
+<ol><li>Se o cadastro continuar com problema, pule: nada depende dele.</li><li>Crie a chave elonext-nexus com limite de crédito 0 e grave como OPENROUTER_API_KEY.</li></ol>
+
+<div class="secret"><code>OPENROUTER_API_KEY</code><button type="button" data-copy="OPENROUTER_API_KEY">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>
+<label class="done"><input type="checkbox"> Feito</label></details><details class="card" data-id="gemini"><summary><span>Google Gemini</span><span class="state"></span></summary>
+<p>Análise de imagens. Fica desligado até você ligar no painel.</p><p class="free">Só é gratuito em projeto sem faturamento. A central não consegue ver se há faturamento: confira antes de ligar. O Google pode usar o conteúdo da cota gratuita.</p>
+<p class="links"><a class="button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Abrir painel</a><a href="https://aistudio.google.com/usage" target="_blank" rel="noopener noreferrer">Conferir faturamento</a></p>
+<ol><li>Crie a chave num projeto novo, que mostre Free tier na lista. Não use o projeto do Firebase se ele estiver no Blaze.</li><li>Grave como GEMINI_API_KEY.</li><li>Depois de conferir o Free tier, ligue o Gemini no painel da central.</li></ol>
+
+<div class="secret"><code>GEMINI_API_KEY</code><button type="button" data-copy="GEMINI_API_KEY">Copiar nome</button><a href="https://github.com/elonext-tech/ELONEXT-NEXUS/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Gravar no GitHub</a></div>
+<label class="done"><input type="checkbox"> Feito</label></details><h2>Contas que podem ficar paradas</h2><details class="card" data-id="neon"><summary><span>Neon</span><span class="state"></span></summary>
+<p>Postgres repetiria o papel do Supabase. Fica de fora para haver uma só cópia.</p><p class="free">Plano Free sem cobrança. A conta pode ficar parada.</p>
+<p class="links"><a class="button" href="https://console.neon.tech/" target="_blank" rel="noopener noreferrer">Abrir painel</a></p>
+<ol><li>Nada a fazer.</li></ol>
+
+
+</details><details class="card" data-id="upstash"><summary><span>Upstash</span><span class="state"></span></summary>
+<p>Redis repetiria o papel do KV e do D1. Fica de fora para reduzir pontos de falha.</p><p class="free">Plano Free sem cobrança. A conta pode ficar parada.</p>
+<p class="links"><a class="button" href="https://console.upstash.com/" target="_blank" rel="noopener noreferrer">Abrir painel</a></p>
+<ol><li>Nada a fazer.</li></ol>
+
+
+</details>
+<h2>Publicar e conferir</h2><details class="card" data-id="publish"><summary><span>Publicar a homologação</span><span class="state"></span></summary><ol><li>Abra a página e toque em Run workflow. O botão aparece depois que o PR for aceito.</li><li>O endereço da central aparece no resumo da execução.</li><li>Entre em /admin.html, abra Diagnóstico e toque em Testar em cada serviço.</li></ol><p class="links"><a class="button" href="https://github.com/elonext-tech/ELONEXT-NEXUS/actions/workflows/publicar.yml" target="_blank" rel="noopener noreferrer">Abrir publicação</a></p><label class="done"><input type="checkbox"> Feito</label></details></main><script src="/setup.js"></script></body></html>

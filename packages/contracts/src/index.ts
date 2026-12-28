@@ -90,6 +90,8 @@ export const OPERATIONS: Op[] = [
   ['get', '/admin/v1/audit', 'Registro de alterações', null, 'Any', 'admin'],
   ['get', '/admin/v1/export', 'Exporta o conhecimento em NDJSON, por páginas', null, 'Any', 'admin'],
   ['post', '/admin/v1/restore', 'Restaura páginas exportadas; repetir não duplica', 'AdminRestore', 'Any', 'admin'],
+  ['get', '/admin/v1/diagnostics', 'Estado de cada integração', null, 'Any', 'admin'],
+  ['post', '/admin/v1/diagnostics/{id}', 'Testa uma integração com uma chamada mínima (10 por dia)', null, 'Any', 'admin'],
   ['post', '/admin/v1/maintenance', 'Roda a manutenção agora', null, 'Any', 'admin'],
 ];
 

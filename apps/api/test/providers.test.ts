@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { Nexus, chat, empty } from './harness.ts';
+import { ALLOWED_MODELS } from '../src/registry.ts';
 let n: Nexus; afterEach(() => n?.stop());
 const agree = (token: string) => n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token });
 const poem = 'escreve um poema sobre o mar';
@@ -18,7 +19,7 @@ describe('provedores e custo zero', () => {
   test('OpenRouter só recebe modelo :free e teto de preço zero', async () => {
     n = await Nexus.start({ OPENROUTER_API_KEY: 'b' }); const { token } = await n.device(); await agree(token); n.net = () => chat('Ondas.');
     await n.ask(token, poem);
-    const b = n.bodies.find((x) => x?.model); expect(b.model).toMatch(/:free$/); expect(b.provider.max_price).toEqual({ prompt: 0, completion: 0 });
+    const b = n.bodies.find((x) => x?.model); expect(ALLOWED_MODELS.openrouter).toContain(b.model); expect(b.provider.max_price).toEqual({ prompt: 0, completion: 0 });
   });
   test('modelo pago configurado por engano não é chamado', async () => {
     n = await Nexus.start({ OPENROUTER_API_KEY: 'b' }); const h = await n.admin();

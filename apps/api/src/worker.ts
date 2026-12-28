@@ -9,6 +9,7 @@ import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
 import { audit, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
+import { diagnose, diagnostics } from './diagnostics.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
 import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
@@ -98,6 +99,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100') })) },
   '/admin/v1/export': { GET: owner(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },
   '/admin/v1/restore': { POST: owner(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
+  '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e)))) },
+  '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e), c.id))) },
   '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
 };
 function route(path: string): { methods: Record<string, Handler>; id: string } | null {
@@ -108,7 +111,8 @@ function route(path: string): { methods: Record<string, Handler>; id: string } |
 const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify({ path: c.url.pathname.replace(/\/[\w-]{16,}$/, '/:id'), error: x instanceof Error ? `${x.name}: ${clip(x.message, 160)}` : 'erro' }));
 
 /** D1 é o banco. DATABASE=turso troca para a reserva, por decisão de quem opera (docs/RECOVERY.md); nunca sozinho, para não dividir os dados. */
-const withDatabase = (e: Env): Env => e.DATABASE === 'turso' && e.TURSO_URL && e.TURSO_TOKEN ? { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) } : e;
+const reserve = new WeakMap<Env, Env>();
+const withDatabase = (e: Env): Env => { if (e.DATABASE !== 'turso' || !e.TURSO_URL || !e.TURSO_TOKEN) return e; let r = reserve.get(e); if (!r) reserve.set(e, (r = { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) })); return r; };
 
 export default {
   async fetch(r: Request, env: Env, ctx: Ctx): Promise<Response> {

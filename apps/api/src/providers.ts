@@ -1,7 +1,7 @@
 import { db, now, type Env } from './env.ts';
-import { count, limitOf, take } from './limits.ts';
+import { count, incident, limitOf, setFlag, take } from './limits.ts';
 import { egress } from './http.ts';
-import { PROVIDERS, freeModel, type Model, type Provider } from './registry.ts';
+import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
 
 export interface Message { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
 export interface Job { messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void }
@@ -12,10 +12,12 @@ class ProviderError extends Error { readonly status: number; readonly retryAfter
 const OPEN_AFTER = 3, REST = 300;
 export const usable = (e: Env, f: Record<string, string>, p: Provider): boolean =>
   p.billing === 'free' && f['models.enabled'] !== 'off' && (f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) === 'on' && (p.id === 'cloudflare' ? !!e.AI : !!(p.secret && e[p.secret]));
-export function modelOf(f: Record<string, string>, p: Provider): Model | null {
-  const chosen = f[`provider.${p.id}.model`], base = p.models[0];
-  if (!base) return null; if (!chosen) return base;
-  return freeModel(p, chosen) ? { ...(p.models.find((m) => m.id === chosen) ?? { ...base, id: chosen, reusable: false }) } : null;
+/** O modelo escolhido, se estiver na lista. Nome desconhecido desliga o provedor em vez de cair num padrão. */
+export function modelOf(f: Record<string, string>, p: Provider): Model | null { const chosen = f[`provider.${p.id}.model`]; return (chosen ? p.models.find((m) => m.id === chosen) : p.models[0]) ?? null; }
+/** Cobrança onde deveria ser zero: desliga o provedor até alguém olhar. */
+export async function charged(e: Env, p: Provider, usage: { cost?: unknown } | undefined): Promise<boolean> {
+  if (!(Number(usage?.cost) > 0)) return false;
+  await setFlag(e, `provider.${p.id}.enabled`, 'off'); await incident(e, 'custo', `${p.label} informou custo diferente de zero e foi desligado`); return true;
 }
 
 /** Provider Router + Recovery Agent: um provedor por vez, no máximo três tentativas, sempre dentro da cota gratuita. */
@@ -30,8 +32,8 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
   for (const { p, m } of candidates) {
     if ((open.get(p.id)?.open_until ?? 0) > now()) { why = 'provider_failed'; continue; }
     for (let again = 0; again < 2 && attempts < 3; again++) {
-      if (!(await take(e, `provider:${p.id}`, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests)))) break;
-      if (m.neurons && !(await take(e, 'neurons', limitOf(f, 'neurons_per_day'), Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6)))) break;
+      if (!(await take(e, `provider:${p.id}`, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests))))) break;
+      if (m.neurons && !(await take(e, 'neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6)))) break;
       attempts++;
       const t0 = Date.now(); let sent = false;
       const delta = job.onDelta && ((t: string) => { sent = true; job.onDelta!(t); });
@@ -64,16 +66,18 @@ async function workersAi(e: Env, m: Model, job: Job, delta?: (t: string) => void
   const r = await Promise.race([run, new Promise<never>((_, no) => setTimeout(() => no(new ProviderError(504)), 25_000))]);
   return delta && r instanceof ReadableStream ? readSse(r, delta) : String(r.response ?? r.choices?.[0]?.message?.content ?? '');
 }
+export const payload = (p: Provider, m: Model, messages: Message[], max_tokens: number, stream: boolean) => ({ model: m.id, messages, max_tokens, temperature: 0.2, stream,
+  ...(p.id === 'groq' ? { reasoning_effort: 'low', include_reasoning: false } : {}), ...(p.id === 'openrouter' ? { provider: { max_price: { prompt: 0, completion: 0 } } } : {}) });
 async function openAiStyle(e: Env, p: Provider, m: Model, job: Job, delta?: (t: string) => void): Promise<string> {
   const r = await egress(p.endpoint!, {
     method: 'POST', timeoutMs: 25_000, ...(job.signal ? { signal: job.signal } : {}), headers: { authorization: 'Bearer ' + String(e[p.secret!]), 'content-type': 'application/json' },
-    body: JSON.stringify({ model: m.id, messages: job.messages, max_tokens: job.maxTokens, temperature: 0.2, stream: !!delta, ...(p.id === 'openrouter' ? { provider: { max_price: { prompt: 0, completion: 0 } } } : {}) }),
+    body: JSON.stringify(payload(p, m, job.messages, job.maxTokens, !!delta)),
   });
   if (!r.ok) { await r.body?.cancel(); throw new ProviderError(r.status, Math.min(86_400, Number(r.headers.get('retry-after')) || 0)); }
-  if (delta && r.body && /event-stream/.test(r.headers.get('content-type') ?? '')) return readSse(r.body, delta);
-  const j = await r.json() as { choices?: Array<{ message?: { content?: string } }> }; return j.choices?.[0]?.message?.content ?? '';
+  if (delta && r.body && /event-stream/.test(r.headers.get('content-type') ?? '')) return readSse(r.body, delta, (u) => charged(e, p, u));
+  const j = await r.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: { cost?: number } }; await charged(e, p, j.usage); return j.choices?.[0]?.message?.content ?? '';
 }
-export async function readSse(body: ReadableStream<Uint8Array>, delta: (t: string) => void): Promise<string> {
+export async function readSse(body: ReadableStream<Uint8Array>, delta: (t: string) => void, usage?: (u: { cost?: unknown }) => Promise<unknown>): Promise<string> {
   const reader = body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader(); let rest = '', out = '';
   for (;;) {
     const { done, value } = await reader.read(); rest += value ?? '';
@@ -81,6 +85,7 @@ export async function readSse(body: ReadableStream<Uint8Array>, delta: (t: strin
     for (const l of lines) {
       if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue;
       let j: any; try { j = JSON.parse(d); } catch { continue; }
+      if (j.usage && usage) await usage(j.usage);
       const t = j.choices?.[0]?.delta?.content ?? j.response; if (typeof t === 'string' && t) { out += t; delta(t); if (out.length > 20_000) { await reader.cancel(); return out; } }
     }
     if (done) return out;
