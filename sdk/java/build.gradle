@@ -4,8 +4,8 @@ group = 'tech.elonext'
 version = '0.1.0'
 repositories { mavenCentral() }
 dependencies {
-    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
 }
 tasks.named('compileJava') { options.release = 8; options.encoding = 'UTF-8'; options.compilerArgs += ['-Xlint:all,-options', '-Werror'] }
 tasks.named('compileTestJava') { options.release = 11; options.encoding = 'UTF-8' }
