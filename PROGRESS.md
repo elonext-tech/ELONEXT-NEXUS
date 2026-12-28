@@ -2,6 +2,10 @@
 
 Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md).
 
+## Em revisão — acesso Google
+
+- PR isolado: login Google em destaque no acesso comum e ADM, usando a marca oficial; o convite continua disponível no cadastro. Nenhum fluxo, segredo ou regra de segurança alterado. Build e E2E ainda pendentes; não publicado.
+
 ## Concluído
 
 - Central: conversa com fontes, conhecimento coletivo, quarentena, validade, limites, memória sincronizada, exportação e exclusão.
