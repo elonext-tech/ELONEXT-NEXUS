@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { apk, sha, type Fake } from '../../../packages/core/test/apk-build.ts';
+import { desktopCode } from '../../../packages/core/src/index.ts';
+import { next } from '../../../scripts/versao-computador.ts';
 import { Nexus, ORIGIN, empty } from './harness.ts';
 const OFFICIAL = Buffer.from('certificado-oficial-de-teste'), PART = 2 << 20, REF = 'refs/heads/main', FLOW = 'elonext-tech/POCO/.github/workflows/versao.yml@' + REF;
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -49,6 +51,14 @@ describe('compilação vinda do GitHub', () => {
     const r = await n.call('POST', '/v1/builds', build(f), { token: oidc() }); expect(r.status, r.text).toBe(200); expect(r.json.channel).toBe('stable'); const wait = (await n.call('GET', '/v1/publisher', undefined, { token })).json.builds; expect(wait).toHaveLength(1); expect(wait[0]).toMatchObject({ channel: 'stable', version_code: 1802, commit: 'c'.repeat(40) });
     const parts = await Promise.all(wait[0].hashes.map((x: string) => raw('GET', '/v1/publisher/builds/' + x, undefined, { authorization: 'Bearer ' + token }))); expect(sha(Buffer.concat(parts.map((p) => p.body)))).toBe(sha(f)); expect((await raw('GET', '/v1/publisher/builds/' + wait[0].hashes[0], undefined, {})).status).toBe(401);
     expect((await n.call('POST', '/v1/builds', build(f, { version_code: 1801 }), { token: oidc() })).status).toBe(409); expect((await send(token, signed({ code: 1802 }))).r.status).toBe(200); expect((await n.call('GET', '/v1/publisher', undefined, { token })).json.builds).toEqual([]);
+  });
+  test('computador: o número da versão é o mesmo na compilação, na central e no programa, e a seguinte não fica presa', async () => {
+    await start(); const { token } = await paired(), exe = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(200)]), win = 'elonext-tech/ELONEXT-NEXUS/.github/workflows/versao-computador.yml@' + REF, who = { token: oidc({ repository_id: '1515089211', job_workflow_ref: win }) };
+    const announce = (name: string) => n.call('POST', '/v1/builds', build(exe, { platform: 'windows', version_name: name, version_code: desktopCode(name) }), who), waiting = async () => (await n.call('GET', '/v1/publisher?platform=windows', undefined, { token })).json.builds.map((b: any) => b.version_name);
+    expect((await announce('0.1.0')).status).toBe(200); expect(await waiting()).toEqual(['0.1.0']);
+    const r = await n.call('POST', '/v1/publisher/releases', { platform: 'windows', channel: 'stable', size: exe.length, sha256: sha(exe), hashes: [sha(exe)], version_name: '0.1.0' }, { token }); await raw('PUT', `/v1/publisher/releases/${r.json.id}?part=0`, exe, { authorization: 'Bearer ' + token, 'x-sha256': sha(exe) }); const done = await n.call('POST', '/v1/publisher/releases/' + r.json.id, { action: 'publish' }, { token }); expect(done.status, done.text).toBe(200);
+    const item = (await n.call('GET', '/v1/downloads')).json.items[0]; expect(item.version_code).toBe(desktopCode('0.1.0')); expect(await waiting()).toEqual([]); expect(next('0.1.0', [item.version_code])).toEqual([0, 1, 1]);
+    expect((await announce('0.1.1')).status).toBe(200); expect(await waiting()).toEqual(['0.1.1']);
   });
   test('o ramo de trabalho só alcança o canal Beta', async () => { await start(); const ref = 'refs/heads/claude/intelligent-wright-0x9t47', r = await n.call('POST', '/v1/builds', build(Buffer.from('x')), { token: oidc({ ref, job_workflow_ref: FLOW.replace(REF, ref) }) }); expect(r.json.channel).toBe('beta'); });
   test.each<[string, object]>([

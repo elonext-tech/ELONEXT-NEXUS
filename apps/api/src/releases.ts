@@ -1,4 +1,4 @@
-import { readApk, type ApkInfo } from '@nexus/core';
+import { desktopCode, readApk, type ApkInfo } from '@nexus/core';
 import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Env, type KV } from './env.ts';
 import { ApiError, BASE_HEADERS } from './http.ts';
@@ -54,8 +54,8 @@ export async function begin(e: Env, b: { platform: string; channel: string; size
   store(e); if (b.platform !== 'android' && !b.version_name) throw new ApiError('invalid_request', 'Informe a versão do instalador, como 0.2.0.');
   if (b.hashes && b.hashes.length !== count(b)) throw new ApiError('invalid_request', 'A lista de somas não tem um valor por pedaço.');
   const known = await makeRoom(e, b), have = (b.hashes ?? []).flatMap((h, i) => known.has(h) ? [i] : []);
-  const id = randomId('rl_', 12), v = b.version_name?.split('.').map(Number) ?? [0, 0, 0], desk = b.platform !== 'android';
-  await db.run(e, "INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,parts,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'uploading',?)", id, b.platform, desk ? DESKTOP : '', b.channel, desk ? v[0]! * 1_000_000 + v[1]! * 1000 + v[2]! : 0, desk ? b.version_name! : '', b.size, b.sha256, b.notes ?? '', b.hashes ? JSON.stringify({ h: b.hashes, got: Object.fromEntries(have.map((i) => [i, 1])) }) : '[]', now());
+  const id = randomId('rl_', 12), desk = b.platform !== 'android';
+  await db.run(e, "INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,parts,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'uploading',?)", id, b.platform, desk ? DESKTOP : '', b.channel, desk ? desktopCode(b.version_name!) : 0, desk ? b.version_name! : '', b.size, b.sha256, b.notes ?? '', b.hashes ? JSON.stringify({ h: b.hashes, got: Object.fromEntries(have.map((i) => [i, 1])) }) : '[]', now());
   return { id, part_size: PART, have };
 }
 /** Sem espaço para a versão nova, sai a mais antiga da mesma plataforma; a publicada mais nova de cada canal nunca sai por isso. */

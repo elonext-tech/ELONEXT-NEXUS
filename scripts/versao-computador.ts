@@ -1,7 +1,8 @@
 /** Escolhe a versão do instalador: a do tauri.conf.json ou, se ela já saiu, a seguinte. Uso: node scripts/versao-computador.ts PASTA_DE_SAIDA (com NEXUS_SERVER) */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-const root = new URL('../', import.meta.url), config = new URL('apps/desktop/src-tauri/tauri.conf.json', root), code = (v: number[]): number => v[0]! * 10_000 + v[1]! * 100 + v[2]!;
-export function next(now: string, used: number[]): number[] { const v = now.split('.').map(Number), top = Math.max(0, ...used); while (code(v) <= top) { v[2]!++; if (v[2]! > 99) { v[1]!++; v[2] = 0; } if (v[1]! > 99) { v[0]!++; v[1] = 0; } } return v; }
+import { desktopCode } from '../packages/core/src/version.ts';
+const root = new URL('../', import.meta.url), config = new URL('apps/desktop/src-tauri/tauri.conf.json', root), code = (v: number[]): number => desktopCode(v.join('.'));
+export function next(now: string, used: number[]): number[] { const v = now.split('.').map(Number), top = Math.max(0, ...used); while (code(v) <= top) { v[2]!++; if (v[2]! > 999) { v[1]!++; v[2] = 0; } if (v[1]! > 999) { v[0]!++; v[1] = 0; } } return v; }
 /** A central pode estar trocando de versão no mesmo push: espera até dois minutos. */
 async function answer(url: string): Promise<Response> { for (let i = 0; ; i++) { const r = await fetch(url).catch(() => null); if (r?.ok) return r; if (i === 12) throw new Error('a central não respondeu: ' + (r?.status ?? 'sem rede')); await new Promise((f) => setTimeout(f, 10_000)); } }
 /** As novidades ficam em apps/desktop/NOVIDADES.md, uma por linha, escritas para quem usa. */
