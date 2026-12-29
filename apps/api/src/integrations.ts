@@ -1,5 +1,5 @@
 /**
- * As integrações, num lugar só: alimenta o painel de diagnóstico, docs/SETUP.md e a página /setup.html.
+ * As integrações, num lugar só: alimenta o painel de diagnóstico e docs/SETUP.md.
  * Nenhum valor secreto passa por aqui, só os nomes.
  */
 export interface Integration { id: string; label: string; need: 'obrigatório' | 'recomendado' | 'opcional' | 'não usar'; role: string; free: string; panel: string; steps: string[]; secrets: string[]; links?: Array<[label: string, url: string]> }

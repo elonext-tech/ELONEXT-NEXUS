@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { Nexus, chat, empty } from './harness.ts';
 import { INTEGRATIONS } from '../src/integrations.ts';
 import { ALLOWED_MODELS, PROVIDERS, isPaidSwitch } from '../src/registry.ts';
@@ -73,7 +73,8 @@ describe('assistente', () => {
   test('todo serviço tem painel em https, papel, custo e passos; nenhum pede senha', () => {
     for (const i of INTEGRATIONS) { expect(i.panel, i.id).toMatch(/^https:\/\//); expect(i.role.length).toBeGreaterThan(10); expect(i.free.length).toBeGreaterThan(10); expect(i.steps.length, i.id).toBeGreaterThan(0); expect(i.steps.join(' ')).not.toMatch(/sua senha|envie a chave|cole aqui no chat/i); }
   });
-  test('o guia e a página publicada são gerados desta mesma lista', () => {
-    for (const f of ['../../../docs/SETUP.md', '../../web/public/setup.html']) { const s = readFileSync(new URL(f, import.meta.url), 'utf8'); for (const i of INTEGRATIONS) { expect(s, i.id).toContain(i.label); for (const k of i.secrets) expect(s).toContain(k); } }
+  test('o guia é gerado desta mesma lista e o assistente não vai para o site', () => {
+    const s = readFileSync(new URL('../../../docs/SETUP.md', import.meta.url), 'utf8'); for (const i of INTEGRATIONS) { expect(s, i.id).toContain(i.label); for (const k of i.secrets) expect(s).toContain(k); }
+    expect(existsSync(new URL('../../web/public/setup.html', import.meta.url))).toBe(false);
   });
 });
