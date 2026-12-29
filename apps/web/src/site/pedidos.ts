@@ -18,7 +18,7 @@ export function answer(said: string, notes: string[], at = new Date()): Answer {
   if (/\b(?:minhas )?(?:notas|anotacoes)\b/.test(t)) return { ok: true, text: notes.length ? `Suas notas: ${notes.join('; ')}.` : 'Nenhuma nota ainda. Peça "anota" e o que quiser guardar.' };
   if (/\bque dia\b|\bdata\b|\bdia (?:e )?hoje\b/.test(t)) return { ok: true, text: `Hoje é ${at.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.` };
   if (/\bhoras?\b/.test(t)) return { ok: true, text: `São ${at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.` };
-  if ((m = t.match(/^(?:abr\w+|inici\w+) (?:o |a |os |as )?(.{2,40})$/))) return { ok: true, text: `No celular e no computador eu abro ${said.trim().replace(/[?!.]+$/, '').split(/\s+/).slice(1).join(' ')} na hora. O navegador não deixa um site abrir seus aplicativos.` };
+  if ((m = t.match(/^(?:abr\w+|inici\w+) (?:o |a |os |as )?(.{2,40})$/))) return { ok: true, text: `No celular eu abro ${said.trim().replace(/[?!.]+$/, '').split(/\s+/).slice(1).join(' ')} na hora. No computador, abro sites e alguns programas do sistema. O navegador não deixa um site abrir seus aplicativos.` };
   if (/\b(?:o que (?:voce|vc) (?:faz|sabe)|ajuda)\b/.test(t)) return { ok: true, text: 'Aqui eu digo a hora e a data, faço contas, anoto e lembro. No aplicativo eu também abro programas, cuido da agenda e ouço a sua voz.' };
   if (/^(?:oi|ola|bom dia|boa tarde|boa noite|e ai)\b/.test(t)) return { ok: true, text: `${GREET(at.getHours())}! O que você precisa?` };
   return { ok: false, text: 'Isto eu só respondo no aplicativo. Aqui você pode pedir a hora, uma conta, uma nota ou um lembrete.' };
