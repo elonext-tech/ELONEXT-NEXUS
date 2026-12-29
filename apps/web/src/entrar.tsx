@@ -6,7 +6,7 @@ import { ReCaptchaEnterpriseProvider, getToken, initializeAppCheck } from 'fireb
 import { GoogleAuthProvider, browserPopupRedirectResolver, inMemoryPersistence, initializeAuth, signInWithPopup, signOut } from 'firebase/auth';
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { Brand, Field } from './ui.tsx';
+import { Brand, Field, Loading } from './ui.tsx';
 /**
  * Entrada pela Web: convite, código ou conta Google. É a única página com código do Google, e a única que o libera na política de segurança.
  * O login do Google vive só na memória e termina assim que a central o confere; o acesso continua no cookie da central, que a página não lê.
@@ -36,7 +36,7 @@ function Painel() {
   useEffect(() => { void g?.proof().then(() => setReady(true)); }, []);
   const enter = async () => { setBusy(true); setProblem(''); try { const id_token = await g!.login(), r = await fetch('/admin/v1/google', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id_token }) }); if (!r.ok) throw new NexusError(r.status, '', (await r.json().catch(() => ({}))).detail ?? 'A central recusou o login.');
     if (again) { new BroadcastChannel('nexus-adm').postMessage('ok'); setDone(true); close(); } else location.replace('/admin'); } catch (x) { setProblem(say(x)); } setBusy(false); };
-  return <main><div class="column"><Brand title="ELONEXT NEXUS ADMIN" />{done ? <p role="status">Confirmado. Volte à aba do painel.</p> : <>{again && <p>Esta ação precisa de um login recente.</p>}{g ? <button type="button" class="google-login" disabled={busy || !ready} onClick={enter}>Entrar com Google</button> : <p class="danger" role="alert">O login do Google não está configurado na central.</p>}</>}{problem && <p class="danger" role="alert">{problem}</p>}</div></main>;
+  return <main><div class="column"><Brand title="ELONEXT NEXUS ADMIN" />{done ? <p role="status">Confirmado. Volte à aba do painel.</p> : <>{again && <p>Esta ação precisa de um login recente.</p>}{g ? <button type="button" class="google-login" disabled={busy || !ready} onClick={enter}>Entrar com Google</button> : <p class="danger" role="alert">O login do Google não está configurado na central.</p>}</>}{g && !done && (!ready || busy) && <Loading>{ready ? 'Continue na janela do Google.' : 'Preparando a entrada segura…'}</Loading>}{problem && <p class="danger" role="alert">{problem}</p>}</div></main>;
 }
 function Entrar({ client, g, account }: { client: NexusClient; g: Google; account: { google?: boolean } | null }) {
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), [code, setCode] = useState(''), [linked, setLinked] = useState(!!account?.google), [ready, setReady] = useState(false);
@@ -45,9 +45,9 @@ function Entrar({ client, g, account }: { client: NexusClient; g: Google; accoun
   const invite = (e: Event) => { e.preventDefault(); const v = code.trim(); void run(async () => { await client.register({ platform: 'web', ...(/^[A-Za-z2-9]{5}-[A-Za-z2-9]{5}$/.test(v) ? { link_code: v } : { invite: v }) }); home(); }); };
   const withGoogle = () => run(async () => { const id_token = await g!.login(); if (account) { await client.linkGoogle(id_token); setLinked(true); } else { await client.register({ platform: 'web', id_token }); home(); } });
   const note = problem && <p class="danger" role="alert">{problem}</p>;
-  if (account) return <main><div class="column"><Brand title="Conta Google" /><p role="status">{linked ? 'Conta vinculada. Em outro aparelho, entre com a mesma conta Google.' : 'Vincule para recuperar seus dados ao trocar de aparelho.'}</p>{!linked && g && <button type="button" class="google-login" disabled={busy || !ready} onClick={withGoogle}>Vincular conta Google</button>}{note}<a href="/#ajustes">Voltar</a></div></main>;
+  if (account) return <main><div class="column"><Brand title="Conta Google" /><p role="status">{linked ? 'Conta vinculada. Em outro aparelho, entre com a mesma conta Google.' : 'Vincule para recuperar seus dados ao trocar de aparelho.'}</p>{!linked && g && <button type="button" class="google-login" disabled={busy || !ready} onClick={withGoogle}>Vincular conta Google</button>}{!linked && g && !ready && <Loading>Preparando a entrada segura…</Loading>}{note}<a href="/#ajustes">Voltar</a></div></main>;
   return <main><form class="column" onSubmit={invite}><Brand title="ELONEXT" /><p>Entre na sua conta para continuar.</p>
-    {g && <><div class="google-entry"><button type="button" class="google-login" disabled={busy || !ready} onClick={withGoogle}>Entrar com Google</button><p class="soft">Sem senha e sem convite.</p></div><p class="entry-divider">ou use um convite ou código</p></>}{note}
+    {g && <><div class="google-entry"><button type="button" class="google-login" disabled={busy || !ready} onClick={withGoogle}>Entrar com Google</button><p class="soft" role="status">{!ready ? 'Preparando a entrada segura…' : busy ? 'Continue na janela do Google.' : 'Sem senha e sem convite.'}</p></div><p class="entry-divider">ou use um convite ou código</p></>}{note}
     <Field label="Convite ou código"><input name="code" required autocomplete="off" autocapitalize="none" value={code} onInput={(e) => setCode(e.currentTarget.value)} /></Field><button class="primary" disabled={busy}>Entrar</button></form></main>;
 }
 
@@ -55,6 +55,6 @@ const root = document.getElementById('app')!, plain = new NexusClient(), config 
 const client = new NexusClient({ fetch: async (url, init) => { const token = init?.method === 'POST' && g ? await g.proof() : ''; return fetch(url, { ...init, headers: { ...init?.headers as Record<string, string>, ...(token ? { 'x-firebase-appcheck': token } : {}) } }); } });
 function Page() {
   const [account, setAccount] = useState<{ google?: boolean } | null | undefined>(undefined); useEffect(() => { plain.account().then(setAccount, () => setAccount(null)); }, []);
-  return account === undefined ? <main><p class="column soft">Abrindo</p></main> : <Entrar client={client} g={g} account={account} />;
+  return account === undefined ? <main><div class="column"><Loading>Abrindo…</Loading></div></main> : <Entrar client={client} g={g} account={account} />;
 }
 render(/^#adm/.test(location.hash) ? <Painel /> : <Page />, root);
