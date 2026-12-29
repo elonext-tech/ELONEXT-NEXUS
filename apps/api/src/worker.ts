@@ -1,5 +1,5 @@
 import { openapi } from '@nexus/contracts';
-import { clip } from '@nexus/core';
+import { clip, secured } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
@@ -143,6 +143,7 @@ const withDatabase = async (raw: Env): Promise<Env> => { const e = await withNam
 
 export default {
   async fetch(r: Request, env: Env, ctx: Ctx): Promise<Response> {
+    const safe = secured(r.url); if (safe) return new Response(null, { status: 308, headers: { location: safe } });
     const e = await withDatabase(env);
     const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
     const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};

@@ -64,6 +64,8 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 | Comando livre vindo de outro aparelho | Lista fechada; na Web e no computador, executar exige um toque | Teste |
 | Dado pessoal no diagnóstico | Só códigos e números; o painel não vê a conta | Teste |
 
+| Visita ou chamada por `http://` | Achado em 29/12/2026 na central publicada: as páginas abriam sem cifra e sem HSTS. Agora mandam HSTS e passam para https; a API responde 308 | Teste e navegador; na central, depois da publicação |
+
 Limite: quem controlar a conta Google do proprietário pode publicar, mas só um APK assinado com a chave oficial, que não está na central.
 
 ## Matriz dos 80 critérios

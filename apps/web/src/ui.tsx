@@ -1,7 +1,9 @@
 import { blocks, spans } from './markdown.ts';
+import { secured } from '@nexus/core';
 import { identity, type RobotState } from '@nexus/design';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+const safe = secured(location.href); if (safe) location.replace(safe);   // quem digitou http:// não fica numa página sem cifra
 /** Ícone oficial quando houver; até lá, só o texto. */
 export const Icon = ({ name }: { name: string }) => identity.icons[name] ? <img src={identity.icons[name]} alt="" width={22} height={22} /> : null;
 export const Brand = ({ title }: { title: string }) => <h1>{identity.logo ? <img class="brand" src={identity.logo} alt={title} /> : title}</h1>;

@@ -65,7 +65,8 @@ Repetido em 29/12/2026, 00:01 UTC, depois do PR 21 (`976e83c`): 30 de 30.
 | Migração 0007 no D1 real | Aplicada; tabelas novas presentes, contas e conhecimento preservados |
 | Atualização, operações, diagnóstico, versões e relatórios do painel, sem credencial | Todos 401 |
 | Contrato publicado | Traz as rotas novas e nenhuma rota do painel |
-| Instalador Linux, montado no GitHub | Montagem e testes do computador aprovados; instalador não aberto |
+| Instalador Windows, numa máquina Windows do GitHub | Instalou e abriu com janela. Sem login, sem assinatura |
+| Páginas no Chromium, 393 e 1280 px | Início, entrada e painel abrem sem corte; sem rede, o início abre |
 
 Não provado na central publicada: publicar um APK, baixar com conta e passar uma operação entre dois aparelhos. Nenhuma versão foi publicada ainda.
 
