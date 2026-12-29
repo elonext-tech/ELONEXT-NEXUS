@@ -168,3 +168,24 @@ describe('repositório', () => {
     expect(JSON.parse(f('database.rules.json'))).toEqual({ rules: { '.read': false, '.write': false } }); for (const x of ['firestore.rules', 'storage.rules']) expect(f(x).match(/allow [^;]+;/g)).toEqual(['allow read, write: if false;']);
   });
 });
+
+describe('auditoria de 29/12/2026: limites por endereço', () => {
+  const at = (ip: string) => ({ headers: { 'cf-connecting-ip': ip } });
+  test('pedir uma versão que não existe não gasta os downloads de todos', async () => {
+    await start(); for (let i = 0; i < 5; i++) expect((await n.call('GET', '/v1/downloads/rl_inexistente00', undefined, at('203.0.113.7'))).status).toBe(404); expect(await n.sql("SELECT * FROM quota WHERE bucket='dl-all'")).toEqual([]);
+    await n.sql("INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,parts,status,created_at) VALUES('rl_teste','windows','tech.elonext.nexus','stable',1,'0.0.1',1,'a','','[]','published',1)"); const get = (ip: string) => n.call('GET', '/v1/downloads/rl_teste', undefined, at(ip));
+    await get('2001:db8:1:1::1'); expect((await n.sql("SELECT used FROM quota WHERE bucket='dl-all'"))[0].used).toBe(1); await n.sql("UPDATE quota SET used=300 WHERE bucket LIKE 'dl:%'"); expect((await get('2001:db8:1:1::2')).status).toBe(429); expect((await n.sql("SELECT used FROM quota WHERE bucket='dl-all'"))[0].used).toBe(1);   // quem já passou do limite dele também não gasta o dos outros
+  });
+  test('trocar de endereço dentro da mesma rede IPv6 não renova o limite; outra rede tem o dela', async () => {
+    await start(); const join = async (ip: string) => (await n.call('POST', '/v1/devices/register', { platform: 'web', invite: 'errado' }, at(ip))).status, all: number[] = []; for (let i = 1; i <= 12; i++) all.push(await join(`2001:db8:0:7::${i.toString(16)}`)); expect(all).toEqual([...Array(10).fill(403), 429, 429]);
+    expect(await join('2001:0db8:0000:0007:ffff:0:0:1')).toBe(429); expect(await join('2001:db8:0:8::1')).toBe(403); expect(await join('198.51.100.9')).toBe(403);
+  });
+  test('fila de pareamento cheia abre lugar para o pedido novo, no lugar do mais antigo', async () => {
+    await start(); const h = await n.admin(), ask = async (i: number) => (await n.call('POST', '/v1/publisher/pair', { name: 'PC ' + i }, at('198.51.100.' + i))); const first = await ask(1); await n.sql("UPDATE flags SET value=json_set(value,'$.at',json_extract(value,'$.at')-60) WHERE key LIKE 'publisher.%'"); for (let i = 2; i <= 5; i++) expect((await ask(i)).status).toBe(200);
+    const mine = await ask(6); expect(mine.status, mine.text).toBe(200); expect(await n.sql("SELECT key FROM flags WHERE key LIKE 'publisher.%'")).toHaveLength(5); const ok = async (code: string) => (await n.call('POST', '/admin/v1/publishers', { action: 'approve', code }, { headers: h })).status; expect(await ok(mine.json.code)).toBe(200); expect(await ok(first.json.code)).toBe(404);
+  });
+  test('insistir depois do bloqueio grava um só incidente por janela e por endereço', async () => {
+    await start({ FIREBASE_WEB_API_KEY: 'k', FIREBASE_PROJECT_ID: 'p' }); const go = (ip: string) => n.call('POST', '/admin/v1/google', { id_token: 'a.b.c' }, { headers: { origin: ORIGIN, 'cf-connecting-ip': ip } }), rows = async () => (await n.sql("SELECT * FROM incidents WHERE detail LIKE 'tentativas demais%'")).length;
+    for (let i = 0; i < 20; i++) await go('203.0.113.8'); expect(await rows()).toBe(0); for (let i = 0; i < 6; i++) expect((await go('203.0.113.8')).status).toBe(429); expect(await rows()).toBe(1); for (let i = 0; i < 22; i++) await go('203.0.113.9'); expect(await rows()).toBe(2);
+  });
+});

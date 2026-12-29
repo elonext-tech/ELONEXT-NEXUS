@@ -13,11 +13,11 @@ import { Brand, Field, Loading } from './ui.tsx';
  * O login do Google vive só na memória e termina assim que a central o confere; o acesso continua no cookie da central, que a página não lê.
  */
 const ERRORS: Record<string, string> = {
-  'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Libere e tente de novo.', 'auth/network-request-failed': 'Sem conexão com o Google.', 'auth/unauthorized-domain': 'Este endereço não está autorizado no Firebase.',
-  'auth/operation-not-allowed': 'O login com Google está desligado no Firebase.', 'auth/user-disabled': 'Esta conta foi desativada.', 'auth/too-many-requests': 'Muitas tentativas. Espere um pouco.',
+  'auth/popup-blocked': 'O navegador bloqueou a janela do Google. Libere e tente de novo.', 'auth/network-request-failed': 'Sem conexão com o Google.', 'auth/unauthorized-domain': 'A entrada com Google não funciona neste endereço. Use o site oficial.',
+  'auth/operation-not-allowed': 'A entrada com Google está desligada no momento.', 'auth/user-disabled': 'Esta conta foi desativada.', 'auth/too-many-requests': 'Muitas tentativas. Espere um pouco.',
 };
 const CANCELLED = new Set(['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled']);
-const say = (x: unknown): string => { const code = (x as { code?: string })?.code ?? ''; return CANCELLED.has(code) ? '' : code.startsWith('auth/') ? ERRORS[code] ?? `O Google recusou o login (${code}).` : x instanceof NexusError ? x.message : 'Algo não funcionou.'; };
+const say = (x: unknown): string => { const code = (x as { code?: string })?.code ?? ''; return CANCELLED.has(code) ? '' : code.startsWith('auth/') ? ERRORS[code] ?? `O Google recusou a entrada (${code}).` : x instanceof NexusError ? x.message : 'Algo não funcionou. Tente de novo.'; };
 
 function google(c: WebConfig) {
   if (!c.firebase) return null; const app = initializeApp(c.firebase);
@@ -35,9 +35,9 @@ type Google = ReturnType<typeof google>;
 function Painel() {
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), again = location.hash === '#adm-confirmar', [done, setDone] = useState(false), [ready, setReady] = useState(false);
   useEffect(() => { void g?.proof().then(() => setReady(true)); }, []);
-  const enter = async () => { setBusy(true); setProblem(''); try { const id_token = await g!.login(), r = await fetch('/admin/v1/google', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id_token }) }); if (!r.ok) throw new NexusError(r.status, '', (await r.json().catch(() => ({}))).detail ?? 'A central recusou o login.');
+  const enter = async () => { setBusy(true); setProblem(''); try { const id_token = await g!.login(), r = await fetch('/admin/v1/google', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id_token }) }); if (!r.ok) throw new NexusError(r.status, '', (await r.json().catch(() => ({}))).detail ?? 'A entrada foi recusada.');
     if (again) { new BroadcastChannel('nexus-adm').postMessage('ok'); setDone(true); close(); } else location.replace('/admin'); } catch (x) { setProblem(say(x)); } setBusy(false); };
-  return <main><div class="column"><Brand title="ELONEXT NEXUS ADMIN" />{done ? <p role="status">Confirmado. Volte à aba do painel.</p> : <>{again && <p>Esta ação precisa de um login recente.</p>}{g ? <button type="button" class="google-login" disabled={busy || !ready} onClick={enter}>Entrar com Google</button> : <p class="danger" role="alert">O login do Google não está configurado na central.</p>}</>}{g && !done && (!ready || busy) && <Loading>{ready ? 'Continue na janela do Google.' : 'Preparando a entrada segura…'}</Loading>}{problem && <p class="danger" role="alert">{problem}</p>}</div></main>;
+  return <main><div class="column"><Brand title="ELONEXT NEXUS ADMIN" />{done ? <p role="status">Confirmado. Volte à aba do painel.</p> : <>{again && <p>Esta ação precisa de um login recente.</p>}{g ? <button type="button" class="google-login" disabled={busy || !ready} onClick={enter}>Entrar com Google</button> : <p class="danger" role="alert">A entrada com Google não está configurada.</p>}</>}{g && !done && (!ready || busy) && <Loading>{ready ? 'Continue na janela do Google.' : 'Preparando a entrada segura…'}</Loading>}{problem && <p class="danger" role="alert">{problem}</p>}</div></main>;
 }
 function Entrar({ client, g, account }: { client: NexusClient; g: Google; account: { google?: boolean } | null }) {
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false), [code, setCode] = useState(''), [linked, setLinked] = useState(!!account?.google), [ready, setReady] = useState(false);

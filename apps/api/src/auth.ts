@@ -13,7 +13,12 @@ export const cookie = (r: Request, name: string): string => (r.headers.get('cook
 export const setCookie = (name: string, v: string, age: number): string => `${name}=${v}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
 /** Pedido com cookie que muda algo precisa vir da própria página. */
 export function sameOrigin(r: Request): void { if (r.method !== 'GET' && r.headers.get('origin') !== new URL(r.url).origin) throw new ApiError('forbidden', 'Origem não permitida.'); }
-export const address = async (r: Request): Promise<string> => (await sha256('ip|' + today() + '|' + (r.headers.get('cf-connecting-ip') ?? 'local'))).slice(0, 24);
+/** Em IPv6, uma casa ou um servidor recebe um /64 inteiro: trocar de endereço dentro dele não pode renovar o limite. */
+export function network(ip: string): string {
+  if (!ip.includes(':') || ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1); const [a, b] = ip.split('::').map((x) => x.split(':').filter(Boolean)) as [string[], string[]?];
+  return [...a, ...(b ? Array<string>(Math.max(0, 8 - a.length - b.length)).fill('0') : []), ...(b ?? [])].slice(0, 4).map((x) => x.toLowerCase().replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+export const address = async (r: Request): Promise<string> => (await sha256('ip|' + today() + '|' + network(r.headers.get('cf-connecting-ip') ?? 'local'))).slice(0, 24);
 
 /** Aparelho parado por um ano perde o acesso; a manutenção apaga o cadastro. */
 export const IDLE_DAYS = 365;
@@ -67,7 +72,7 @@ const RECENT = 600;
 export const firebaseUid = async (e: Env, token: string, origin = ''): Promise<string> => (await firebaseUser(e, token, origin)).sub;
 interface FirebaseUser { sub: string; email?: unknown; email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }
 async function firebaseUser(e: Env, token: string, origin: string): Promise<FirebaseUser> {
-  const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'Login do Firebase não configurado.');
+  const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'A entrada com Google não está disponível agora.');
   const c = await verifyJwt(token, 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', (c) => c.iss === 'https://securetoken.google.com/' + p && c.aud === p && c.exp > t && c.iat <= t + 60 && c.auth_time <= t + 60 && c.auth_time > t - RECENT && typeof c.sub === 'string' && !!c.sub);
   if (!c) throw no();
   if (e.FIREBASE_WEB_API_KEY) {
@@ -106,10 +111,12 @@ async function isOwner(e: Env, u: FirebaseUser): Promise<boolean> {
   const key = 'admin.uid.' + owner.slice(0, 16); await db.run(e, 'INSERT OR IGNORE INTO flags(key,value) VALUES(?,?)', key, u.sub); return (await db.one<{ value: string }>(e, 'SELECT value FROM flags WHERE key=?', key))?.value === u.sub;
 }
 async function open(e: Env): Promise<string> { const token = randomId('nxa_', 32); await db.run(e, 'INSERT INTO admin_sessions(token_hash,expires_at,confirmed_until) VALUES(?,?,?)', await sha256(token), now() + 3600, now() + CONFIRMED); return token; }
+/** Um incidente por janela: quem insiste não gasta a cota de escrita nem empurra para fora da lista o que importa. */
+async function blocked(e: Env, who: string, detail: string): Promise<never> { if (await take(e, 'told:' + who, 1, 1, 900)) await incident(e, 'painel', detail); throw new ApiError('rate_limited', '', 900); }
 /** Token assinado pelo Firebase, vindo do Google, e-mail verificado e igual ao autorizado. O primeiro acesso fixa o UID: depois dele, o mesmo e-mail com outro UID não entra. */
 export async function adminGoogle(e: Env, r: Request, idToken: string): Promise<string> {
   sameOrigin(r); if (!e.FIREBASE_WEB_API_KEY) throw new ApiError('unavailable', 'Login do Google não configurado.');   // sem ela não dá para saber se a conta foi revogada
-  if (!(await take(e, 'gadmin:' + await address(r), 20, 1, 900))) { await incident(e, 'painel', 'tentativas demais de um mesmo endereço'); throw new ApiError('rate_limited', '', 900); }
+  const from = await address(r); if (!(await take(e, 'gadmin:' + from, 20, 1, 900))) await blocked(e, 'g' + from, 'tentativas demais de um mesmo endereço');
   const ok = await isOwner(e, await firebaseUser(e, idToken, new URL(r.url).origin));
   if (!ok) { await audit(e, 'painel', 'login recusado', 'google'); throw new ApiError('forbidden', 'Esta conta Google não tem acesso ao painel.'); }
   const token = await open(e); await audit(e, 'administrador', 'login', 'google'); return token;
@@ -118,7 +125,7 @@ export async function adminGoogle(e: Env, r: Request, idToken: string): Promise<
 export async function adminLogin(e: Env, r: Request, b: { token: string; totp: string }): Promise<string> {
   sameOrigin(r); if (e.ADMIN_RECOVERY !== 'on') throw new ApiError('forbidden', 'Entre com a conta Google autorizada.');
   if (!e.ADMIN_TOKEN || e.ADMIN_TOKEN.length < 24 || !e.ADMIN_TOTP_SECRET) throw new ApiError('unavailable', 'Painel não configurado.');
-  if (!(await take(e, 'admin:' + await address(r), 5, 1, 900))) { await incident(e, 'painel', 'tentativas demais de um mesmo endereço'); throw new ApiError('rate_limited', '', 900); }
+  const from = await address(r); if (!(await take(e, 'admin:' + from, 5, 1, 900))) await blocked(e, 'a' + from, 'tentativas demais de um mesmo endereço');
   const step = await totpStep(e.ADMIN_TOTP_SECRET, b.totp), ok = await sameSecret(b.token, e.ADMIN_TOKEN);
   if (!ok || step === null || !(await take(e, 'totp:' + step, 1))) { await audit(e, 'painel', 'login recusado', ''); throw new ApiError('unauthorized', 'Segredo ou código incorreto.'); }
   const token = await open(e); await audit(e, 'administrador', 'login', ''); return token;
@@ -133,7 +140,7 @@ export async function confirmed(e: Env, r: Request): Promise<void> {
 }
 export async function confirm(e: Env, session: string, code: string): Promise<void> {
   if (e.ADMIN_RECOVERY !== 'on') throw new ApiError('forbidden', 'Confirme com a conta Google autorizada.');
-  if (!(await take(e, 'confirm:' + session, 5, 1, 900))) { await incident(e, 'painel', 'códigos errados demais numa sessão'); throw new ApiError('rate_limited', '', 900); }
+  if (!(await take(e, 'confirm:' + session, 5, 1, 900))) await blocked(e, 'c' + session, 'códigos errados demais numa sessão');
   const step = await totpStep(e.ADMIN_TOTP_SECRET ?? '', code); if (step === null || !(await take(e, 'totp:' + step, 1))) { await audit(e, 'painel', 'confirmação recusada', ''); throw new ApiError('forbidden', 'Código incorreto ou já usado.'); }
   await db.run(e, 'UPDATE admin_sessions SET confirmed_until=? WHERE token_hash=?', now() + CONFIRMED, session); await audit(e, 'administrador', 'confirmação', '');
 }

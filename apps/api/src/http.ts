@@ -1,7 +1,7 @@
 import { ERRORS, validate } from '@nexus/contracts';
 const TITLES: Record<string, string> = {
   invalid_request: 'Pedido inválido.', unauthorized: 'Entre novamente.', forbidden: 'Sem permissão.', reauth_required: 'Confirme com o código de 6 dígitos.', not_found: 'Não encontrado.', method_not_allowed: 'Método não aceito.', conflict: 'Conflito.',
-  payload_too_large: 'Conteúdo grande demais.', unsupported_media: 'Formato não aceito.', rate_limited: 'Muitos pedidos em pouco tempo.', quota_exhausted: 'O limite de hoje acabou.', internal: 'Falha interna.', unavailable: 'Serviço indisponível.',
+  payload_too_large: 'Conteúdo grande demais.', unsupported_media: 'Formato não aceito.', rate_limited: 'Muitos pedidos em pouco tempo.', quota_exhausted: 'O limite de hoje acabou.', internal: 'Algo falhou do nosso lado. Tente de novo.', unavailable: 'Serviço indisponível.',
 };
 export class ApiError extends Error {
   override readonly name = 'ApiError';

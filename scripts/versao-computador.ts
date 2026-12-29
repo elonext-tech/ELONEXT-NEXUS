@@ -8,7 +8,8 @@ async function answer(url: string): Promise<Response> { for (let i = 0; ; i++) {
 /** As novidades ficam em apps/desktop/NOVIDADES.md, uma por linha, escritas para quem usa. */
 export async function main(out: string): Promise<void> {
   const text = readFileSync(config, 'utf8'), now = (JSON.parse(text) as { version: string }).version, r = await answer(process.env.NEXUS_SERVER + '/v1/downloads');
-  const used = ((await r.json()) as { items: { platform: string; version_code: number }[] }).items.filter((i) => i.platform === 'windows').map((i) => i.version_code), v = next(now, used), name = v.join('.');
+  // last_codes conta também o Beta e as retiradas; a lista fica para a central que ainda não o devolve.
+  const d = (await r.json()) as { items: { platform: string; version_code: number }[]; last_codes?: Record<string, number> }, used = [d.last_codes?.['tech.elonext.nexus'] ?? 0, ...d.items.filter((i) => i.platform === 'windows').map((i) => i.version_code)], v = next(now, used), name = v.join('.');
   writeFileSync(config, text.replace(`"version": "${now}"`, `"version": "${name}"`)); mkdirSync(out, { recursive: true });
   const notes = readFileSync(new URL('apps/desktop/NOVIDADES.md', root), 'utf8').split('\n').filter((l) => l.startsWith('- ')).join('\n').slice(0, 3500); writeFileSync(out + '/versao.json', JSON.stringify({ platform: 'windows', version_code: code(v), version_name: name, notes })); console.log('versão', name, code(v));
 }

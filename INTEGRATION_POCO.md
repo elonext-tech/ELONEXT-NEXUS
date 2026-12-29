@@ -37,7 +37,15 @@ Contrato v1, só com acréscimos. O aplicativo 0.17.0 continua funcionando sem m
 4. **Antes de instalar, confira no arquivo baixado:** pacote igual, `versionCode` maior e certificado igual ao do aplicativo instalado (`GET_SIGNING_CERTIFICATES` nos dois). A central já recusa APK de outro certificado, mas ela nunca é a única garantia.
 5. Instale com `PackageInstaller`. O Android sempre pede a confirmação; a permissão é `REQUEST_INSTALL_PACKAGES`. Não existe atualização silenciosa.
 
-O pacote de teste `tech.elonext.ai.homologacao` usa o mesmo caminho com o certificado dele, então dá para provar a atualização antes de a versão oficial estar assinada.
+O pacote de teste `tech.elonext.ai.homologacao` (ELONEXT TESTE) sai só no canal Beta e o oficial, só no Stable; a central recusa o contrário. No aplicativo de teste, consulte com `package=tech.elonext.ai.homologacao&channel=beta`. Essa consulta e o download em `/v1/updates/{id}` exigem a credencial do aparelho: sem conta, a versão de teste não existe, nem em `/v1/downloads`, que lista só o Stable. Por isso `NexusReleases`, que não usa conta, serve só ao aplicativo oficial.
+
+| Rota, com `Authorization: Bearer <credencial nxd_ do aparelho>` | Devolve |
+|---|---|
+| `GET /v1/updates?platform=android&package=tech.elonext.ai.homologacao&channel=beta&version_code=N&sdk=N&abi=arm64-v8a` | `{"update": {...}}` ou `{"update": null}` |
+| `GET /v1/updates/{id}/pieces` | `{"size", "sha256", "part_size", "hashes"}` |
+| `GET /v1/updates/{id}`, com `Range: bytes=a-b` | O arquivo ou o pedaço, `206` |
+
+Quem escolhe o número da próxima compilação lê `last_codes` em `/v1/downloads`: `{"tech.elonext.ai": 1900, "tech.elonext.ai.homologacao": 1901}`, o maior `version_code` já usado por pacote, em qualquer canal e mesmo que retirado. Quem assina lê `package` em cada item de `builds`, em `/v1/publisher`, e escolhe a chave por ele.
 
 ### Operações entre aparelhos
 

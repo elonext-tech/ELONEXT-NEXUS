@@ -4,11 +4,13 @@ Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Concluído
 
-- 29/12/2026, site oficial em `/`, separado da central (`/app`), do login (`/entrar`) e do painel (`/admin`): robô 3D original ao vivo, demonstração sem conta que não usa a rede, downloads com versão, tamanho, data e SHA-256 vindos de `/v1/downloads`, novidades, suporte, privacidade, sitemap e imagem de compartilhamento. Só as cinco páginas públicas podem ser indexadas. Fontes, cores e robô em `packages/design/site`.
+- 29/12/2026, no branch, sem merge: teste e produção separados. No Android, `tech.elonext.ai` só entra no Stable e `tech.elonext.ai.homologacao` (ELONEXT TESTE), só no Beta; a central recusa o contrário e não promove o de teste. O site e `/v1/downloads` mostram só Stable; o Beta sai pelo painel ou para aparelho com conta. Campos novos: `package` em cada compilação que espera assinatura e `last_codes` em `/v1/downloads`. Certificado de teste trocado para `fbadd5b3…`. Arquivos sempre `ELONEXT.apk`, `ELONEXT-TESTE.apk`, `ELONEXT.exe`. Versão e SHA-256 recolhidos, textos revistos.
+- 29/12/2026, no branch, sem merge, da auditoria de segurança: teto de downloads cobrado só depois de conferir a versão e o endereço; IPv6 limitado por rede /64; fila de pareamento cheia troca o pedido mais antigo; o assinador só publica programa de computador que o GitHub entregou para o mesmo canal e versão; um incidente por janela.
+- 29/12/2026, site oficial em `/`, separado da central (`/app`), do login (`/entrar`) e do painel (`/admin`): robô 3D original ao vivo, demonstração sem conta que não usa a rede, downloads com tamanho, data e SHA-256 vindos de `/v1/downloads`, novidades, suporte, privacidade, sitemap e imagem de compartilhamento. Só as cinco páginas públicas podem ser indexadas. Fontes, cores e robô em `packages/design/site`.
 - 29/12/2026, publicação automática: o Actions compila, testa e entrega o pacote com prova de origem (OIDC, sem segredo); o computador do proprietário assina com a chave que já está nele e publica. `main` vira Estável, a branch de trabalho vira Beta. O painel promove, retira do ar e autoriza ou revoga o computador que assina, em Versões. O aplicativo baixa só as partes que mudaram.
 - 29/12/2026, computador: avisa da versão nova e leva à página oficial. Atualização sem passar pelo instalador exigiria uma segunda chave de assinatura, não autorizada. O instalador do Windows sai do `versao-computador.yml`, ainda sem certificado de editor.
 
-- 29/12/2026, no branch, sem merge: o computador, a conversa pela Web, a entrada e o painel usam a mesma identidade do Android e do site ([o que mudou](docs/ux/IDENTIDADE-2026-12-29.md)).
+- 29/12/2026, PR 28, publicado: o computador, a conversa pela Web, a entrada e o painel usam a mesma identidade do Android e do site ([o que mudou](docs/ux/IDENTIDADE-2026-12-29.md)).
 - 29/12/2026, PR 27, publicado: o limite por aplicativo sobe de 400 para 640 MB. O envio já era em pedaços de 2 MB e pedaço repetido entre versões é guardado uma vez só; o teto total gratuito continua em 850 MB. O APK atual tem 394 MB.
 - 29/12/2026, PR 23, publicado: a central aceita APK de até 400 MB, guardado inteiro no KV gratuito. Antes de receber uma versão nova, apaga a mais antiga se as versões passarem de 850 MB; a publicada mais nova nunca sai. Ficam 2 versões por canal. O painel soma o arquivo aos poucos e tem o botão Conferir entrega. Sem migração.
 - 29/12/2026: o merge na `main` já publica pela Cloudflare. O botão "Publicar homologação" do GitHub não é necessário: foi usado uma vez, reenviou `INVITE_CODE`, `ADMIN_TOKEN` e `ADMIN_TOTP_SECRET` do GitHub, e os testes reais dele pararam no login (403), porque o painel só aceita a conta Google. A versão 35 do Worker tem o mesmo código com os segredos anteriores.
@@ -34,7 +36,7 @@ Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Proteções do Security Shield e relatório dos 80 critérios, publicados.
 - Verificação automática no GitHub (`ci.yml`), aprovada nos PRs 17 e 18.
 - Contrato do design system.
-- GHOST ONE igual ao do Android, no lugar do Ghost Signature: o robô original em quadros, com respiração, escuta, processamento, execução, fala, confirmação e erro. No computador, a cápsula aparece sobre os outros programas quando a janela sai da frente; desliga em Ajustes. Provado no Chromium e no aplicativo Linux em tela virtual; Windows e macOS, não. Está no branch, sem merge.
+- GHOST ONE igual ao do Android, no lugar do Ghost Signature: o robô original em quadros, com respiração, escuta, processamento, execução, fala, confirmação e erro. No computador, a cápsula aparece sobre os outros programas quando a janela sai da frente; desliga em Ajustes. Provado no Chromium e no aplicativo Linux em tela virtual; Windows e macOS, não. Publicado.
 - Operação final, lado da central: versões oficiais com publicação pelo painel e download retomável, operações entre aparelhos com um executor por vez, relatório de diagnóstico, comandos naturais pedidos e SDK Java. Provado no computador; nenhum aparelho físico.
 - Imagens do Wikimedia Commons, com autor e licença de cada arquivo.
 
@@ -51,6 +53,10 @@ Operação final, com o agente do POCO. Contratos e resultados na issue 7 do rep
 | App Check e Google no Android | O proprietário registra os aplicativos `tech.elonext.ai` e `tech.elonext.ai.homologacao` no Firebase, com o SHA-256 do certificado e o Play Integrity |
 | Logotipo A e ícones C | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android com o SDK novo | O agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md). O aplicativo 0.16.0 já usa a central com o SDK anterior |
+| Número da compilação do Android | `tools/release/versao.py` do POCO passar a ler `last_codes`. Sem isso, ele não vê o Beta e repete o número, e a central ignora a compilação |
+| Atualização dentro do ELONEXT TESTE | O POCO consultar `/v1/updates` com a credencial do aparelho. A 0.19.0 usa `/v1/downloads`, sem conta, e não procura atualização na edição de teste |
+| Tirar do código o resumo do e-mail do proprietário (`OWNER`, em `auth.ts`) | O proprietário cadastrar o segredo `ADMIN_EMAIL` antes. Sem ele, a troca o trancaria fora do painel |
+| `zbus` 4.4.0 no aplicativo Linux | Versão nova do `keyring`. A linha 5 foi atualizada no `Cargo.lock` |
 | Primeira versão assinada automaticamente | O proprietário roda uma vez o assinador no computador que tem a chave e autoriza o código em Painel, Versões |
 | Windows e macOS homologados | Instalador gerado e teste em cada sistema |
 

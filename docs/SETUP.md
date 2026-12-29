@@ -10,7 +10,7 @@ Regras de segurança:
 
 ## 1. Segredos da própria central
 
-Gere pela página `/setup.html` ou num terminal:
+Gere num terminal:
 
 | Nome | Para que serve | Como gerar |
 | --- | --- | --- |

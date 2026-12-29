@@ -1,4 +1,4 @@
-/** Gera docs/SETUP.md, apps/web/public/setup.html e setup.js a partir de apps/api/src/integrations.ts. Com um caminho, grava também a versão em arquivo único. */
+/** Gera docs/SETUP.md a partir de apps/api/src/integrations.ts. Com um caminho, grava também o assistente em HTML, para uso local: ele não é publicado. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { themes, type Theme } from '../packages/design/src/index.ts';
 import { INTEGRATIONS, SECRETS_PAGE } from '../apps/api/src/integrations.ts';
@@ -20,7 +20,7 @@ Regras de segurança:
 
 ## 1. Segredos da própria central
 
-Gere pela página \`/setup.html\` ou num terminal:
+Gere num terminal:
 
 | Nome | Para que serve | Como gerar |
 | --- | --- | --- |
@@ -80,6 +80,6 @@ ${[['Nome', 'elonext-nexus'], ['Build command', BUILD], ['Deploy command', DEPLO
 <div id="own" hidden>${OWN.map(([k, d]) => `<div class="secret"><code>${k}</code><span class="note">${esc(d)}</span><button type="button" data-copy="${k}">Copiar nome</button><button type="button" data-secret="${k}">Copiar valor</button>${k === 'ADMIN_TOTP_SECRET' ? '<a id="otp" href="#">Abrir no autenticador</a>' : ''}<a href="${SECRETS_PAGE}" target="_blank" rel="noopener noreferrer">Gravar na Cloudflare</a></div>`).join('')}</div><label class="done"><input type="checkbox"> Feito</label></details>
 ${groups.map(([need, list]) => `<h2>${title[need]}</h2>${list.map(card).join('')}`).join('')}
 <h2>Conferir</h2><details class="card" data-id="publish"><summary><span>Testar cada serviço</span><span class="state"></span></summary><ol><li>Entre em /admin no endereço da central.</li><li>Abra Diagnóstico e toque em Testar em cada serviço configurado.</li></ol><label class="done"><input type="checkbox"> Feito</label></details></main>`;
-const page = (style: string, script: string) => `<!DOCTYPE html>\n<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Configurar o ELONEXT NEXUS</title><meta name="claude:search" content="Assistente de configuração das integrações da central ELONEXT NEXUS. Lista cada serviço com link do painel, passos, nome da credencial e custo; gera segredos no próprio aparelho e marca etapas feitas.">${style}</head><body>${body}${script}</body></html>\n`;
-writeFileSync(at('docs/SETUP.md'), md); writeFileSync(at('apps/web/public/setup.html'), page('<link rel="stylesheet" href="/setup.css">', '<script src="/setup.js"></script>')); writeFileSync(at('apps/web/public/setup.css'), css + '\n'); writeFileSync(at('apps/web/public/setup.js'), js + '\n');
+const page = (style: string, script: string) => `<!DOCTYPE html>\n<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Configurar o ELONEXT NEXUS</title>${style}</head><body>${body}${script}</body></html>\n`;
+writeFileSync(at('docs/SETUP.md'), md);
 if (process.argv[2]) writeFileSync(process.argv[2], page(`<style>${css}</style>`, `<script>${js}</script>`));
