@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ghost-center"
+description = "Enables the ghost_center command without any pre-configured scope."
+commands.allow = ["ghost_center"]
+
+[[permission]]
+identifier = "deny-ghost-center"
+description = "Denies the ghost_center command without any pre-configured scope."
+commands.deny = ["ghost_center"]

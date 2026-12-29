@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-temp-preview"
+description = "Enables the temp_preview command without any pre-configured scope."
+commands.allow = ["temp_preview"]
+
+[[permission]]
+identifier = "deny-temp-preview"
+description = "Denies the temp_preview command without any pre-configured scope."
+commands.deny = ["temp_preview"]

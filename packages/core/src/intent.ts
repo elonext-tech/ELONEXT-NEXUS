@@ -89,6 +89,9 @@ export function detectIntent(text: string, talking = false): Intent {
   if (/^(?:traduz|traduza|traduzir|como se diz|translate)\b/.test(n)) return { type: 'translate' };
   if (/\b(?:funcao|codigo|script|programa|classe|regex|consulta sql|algoritmo)\b/.test(n) && /\b(?:escrev|cri[ae]|fa[cz]|ger[ae]|corrig|implement)/.test(n)) return { type: 'code' };
   if (/^(?:escrev|cri[ae]|invent[ae]|fa[cz]a?|compon|ger[ae]|redij)\w*\b.*\b(?:poema|historia|conto|texto|musica|letra|carta|email|mensagem|redacao|legenda|roteiro|piada|frase)/.test(n)) return { type: 'creative' };
+  // Conversa e conselho não são afirmação de fato: não faz sentido procurar fonte para "estou cansado hoje".
+  if (!/\?/.test(text) && !/\b(?:quem|quando|onde|quant\w+|por que|o que|qual|quais)\b/.test(n) && /^(?:(?:hoje |ultimamente )?(?:eu )?(?:estou|to|ando|fiquei|me sinto|tive um dia|briguei|passei no|consegui)\b|(?:meu|o meu) dia (?:foi|esta)\b|(?:vamos |quero |queria )(?:so )?(?:conversar|bater (?:um )?papo|desabafar)\b)/.test(n)
+    || /^(?:me )?(?:da|de|manda|sugere|sugira|preciso de|quero)\b.{0,20}\b(?:ideias?|sugest(?:ao|oes)|conselhos?|dicas?)\b/.test(n)) return { type: 'creative' };
   const general = /\b(?:meus|minhas) (?:direitos|deveres|opcoes|chances|obrigacoes)\b/.test(n), asking = /^(?:o que|que|qual|quais|quem|quando|onde|como|quant\w+|(?:voce )?(?:se )?lembra)\b/.test(n);
   if (asking && !general && /\b(?:meu|minha|meus|minhas)\b/.test(n) || /^(?:que|qual) .{2,60} eu (?:tenho|guardei|anotei)(?: mesmo)?$/.test(n) || /^(?:como (?:e que )?(?:eu )?me chamo|quem (?:sou eu|eu sou)|onde (?:e que )?eu moro)$/.test(n)
     || /\b(?:o que (?:que )?eu (?:te )?(?:disse|falei|anotei|guardei|salvei)|(?:lembra|sabe) (?:de|sobre) mim)\b/.test(n)) return { type: 'personal' };

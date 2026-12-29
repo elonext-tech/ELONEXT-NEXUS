@@ -130,7 +130,7 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   if (found.one) {
     // Escrever com o modelo também é uma vez só por assunto; quem chega junto aproveita.
     const turn = saveAs && writes(found.one, f) ? await queue(e, key, words, s) : null; if (turn?.kept) return reused(turn.kept);
-    try { return await finish(e, { ...direct, route: 'knowledge', item: found.one }, last, s); } finally { if (turn?.mine) await release(e, key); }
+    try { return await finish(e, { ...direct, route: 'knowledge', item: found.one }, last, s); } finally { if (turn?.mine) await release(e, key, turn.mine); }
   }
   if (found.many) return senses(found.many, terms(question), id, steps, last, s);
   const stored = req.mode === 'stored_only';
@@ -154,7 +154,7 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
       } else steps.push('pesquisa:cota');
       // 9-10. O modelo escreve usando só as fontes, e a escrita é conferida.
       return await write(e, f, who, { req, question: clean, isPrivate, evidence: fresh.length ? fresh : [], stale: hits.filter((h) => h.stale), v, id, steps, intent, lang, key: saveAs, failed, researched, seen }, last, s);
-    } finally { if (turn.mine) await release(e, key); }
+    } finally { if (turn.mine) await release(e, key, turn.mine); }
   }
   return write(e, f, who, { req, question: clean, isPrivate, evidence: fresh, stale: hits.filter((h) => h.stale), v, id, steps, intent, lang, key: saveAs, stored }, last, s);
 }
@@ -258,18 +258,20 @@ async function save(e: Env, key: string, a: Omit<Answer, 'latency_ms' | 'languag
   ]);
   if ((old!.results[0]?.hits ?? 0) >= HOT_AFTER) await forget(e, [key]);   // só o que subiu para o KV precisa sair de lá
 }
-async function lease(e: Env, key: string): Promise<boolean> {
-  return (await db.all(e, 'INSERT INTO leases(key,until) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET until=?2 WHERE until<?3 RETURNING key', key, now() + 20, now())).length > 0;
+/** Até quando vale a vez, ou zero se é de outro. */
+async function lease(e: Env, key: string): Promise<number> {
+  const until = now() + 20; return (await db.all(e, 'INSERT INTO leases(key,until) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET until=?2 WHERE until<?3 RETURNING key', key, until, now())).length ? until : 0;
 }
-const release = (e: Env, key: string): Promise<number> => db.run(e, 'DELETE FROM leases WHERE key=?', key);
+/** Só solta a própria vez: se ela venceu e outro assumiu, a trava já é dele. */
+const release = (e: Env, key: string, until: number): Promise<number> => db.run(e, 'DELETE FROM leases WHERE key=? AND until=?', key, until);
 /** Um por assunto. Quem chega depois espera a resposta do primeiro; se ele terminar sem guardar nada, o próximo assume. */
-async function queue(e: Env, key: string, words: string, s?: Stream): Promise<{ mine: boolean; kept?: Answer }> {
-  if (await lease(e, key)) return { mine: true }; s?.status('aguardando a mesma pesquisa');
+async function queue(e: Env, key: string, words: string, s?: Stream): Promise<{ mine: number; kept?: Answer }> {
+  let mine = await lease(e, key); if (mine) return { mine }; s?.status('aguardando a mesma pesquisa');
   for (let waited = 0; waited < 18_000;) {
     if (s?.signal.aborted) break; const rest = waited < 3000 ? 250 : 1000; await new Promise((ok) => setTimeout(ok, rest)); waited += rest;
-    const kept = await lookup(e, key, words); if (kept) return { mine: false, kept }; if (await lease(e, key)) return { mine: true };
+    const kept = await lookup(e, key, words); if (kept) return { mine: 0, kept }; if ((mine = await lease(e, key))) return { mine };
   }
-  return { mine: false };
+  return { mine: 0 };
 }
 /** Personal Memory Agent: lê só as linhas da própria conta e nunca chama modelo nem cache coletivo. */
 async function personal(e: Env, account: string, question: string): Promise<string | null> {
