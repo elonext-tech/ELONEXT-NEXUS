@@ -1,9 +1,10 @@
 # Progresso
 
-Atualizado em 28/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md).
+Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Concluído
 
+- 29/12/2026, no PR 22, **ainda não publicado**: HTTPS e HSTS, registros sem IP nem localização, API fora do Google, interface revista ([auditoria](docs/ux/AUDITORIA-2026-12-29.md)) e portão de 30 requisitos ([relatório](SECURITY_REPORT.md)).
 - Central: conversa com fontes, conhecimento coletivo, quarentena, validade, limites, memória sincronizada, exportação e exclusão.
 - Lista fechada de modelos, tetos diários e corte automático se houver custo.
 - Contrato v1, SDK JavaScript, SDK Java e adaptador do POCO.

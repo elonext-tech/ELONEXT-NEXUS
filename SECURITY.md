@@ -4,7 +4,7 @@
 
 | Risco | Proteção | Prova |
 |---|---|---|
-| Acesso indevido | Cadastro por convite, credencial por aparelho guardada só como resumo, revogação | `account.test.ts` |
+| Acesso indevido | Entrada com Google ou convite, credencial por aparelho guardada só como resumo, revogação | `account.test.ts` |
 | Conta de outra pessoa | Toda consulta pessoal filtra pela conta | `account.test.ts` |
 | Painel | Só a conta Google do proprietário, com e-mail verificado e UID fixo; entrada por segredo e código fechada, só para emergência; sessão de 1 hora, limite de tentativas, tudo registrado | `account.test.ts` |
 | Roubo da credencial por script | Cookie `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`; política de conteúdo sem código externo | `e2e.mjs` |
@@ -44,7 +44,7 @@ Os 80 critérios, com situação e prova, estão em [SECURITY_REPORT.md](SECURIT
 
 - O filtro de dado pessoal usa padrões. Pega CPF, cartão, telefone, e-mail e parecidos; pode deixar passar um nome próprio numa frase incomum. Por isso contribuir vem desligado.
 - Não há cifra de ponta a ponta: quem administra a conta Cloudflare consegue ler a memória sincronizada. Conversas só sincronizam se a pessoa ligar.
-- O endereço `workers.dev` é acessível na internet. A tela de entrada aparece para quem tiver o endereço, mas nada funciona sem convite.
+- O endereço `workers.dev` é acessível na internet. A tela de entrada aparece para quem tiver o endereço, mas nada funciona sem entrar com Google ou convite. Cadastro público com Google é uma chave do painel.
 - O freio de rajada é aproximado: cada servidor da Cloudflare conta o seu. Os tetos diários são exatos.
 - Três contas do mesmo convite conseguem pôr um conhecimento em quarentena. É reversível no painel.
 - O registro de alterações é protegido contra a central, não contra quem administra a conta Cloudflare.
