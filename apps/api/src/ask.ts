@@ -104,7 +104,7 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   if (intent.command) return local(describe(intent.command), { kind: 'command', command: intent.command });
   if (intent.type === 'math') return local(`${formatNumber(intent.value ?? calculate(req.question)!, lang)}`);
   if (intent.type === 'logic') return local(intent.text!);
-  if (intent.type === 'chat') return local(greet(smallTalk(req.question)!));
+  if (intent.type === 'chat') return local(smallTalk(req.question)!);
   if (intent.type === 'clarify') return local(intent.ask!, { confidence: 0, direct: false, notice: 'clarify' });
   if (intent.type === 'personal') { const mine = await personal(e, who.accountId, req.question); steps.push('memoria:' + (mine ? 'achou' : 'vazia')); return local(mine ?? 'Não encontrei isso no que você guardou.', mine ? {} : { confidence: 0, direct: false }); }
 
@@ -288,8 +288,6 @@ async function personal(e: Env, account: string, question: string): Promise<stri
   return !found.length ? null : /\b(?:mim|guardei|anotei)\b/.test(normalize(question)) && found.length > 1 ? found.slice(0, 5).map((x) => '- ' + yours(x.text)).join('\n') : yours(found[0]!.text);
 }
 const span = (s: number): string => { const part = (n: number, one: string): string[] => (n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : []), all = [...part(Math.floor(s / 3600), 'hora'), ...part(Math.floor(s % 3600 / 60), 'minuto'), ...part(s % 60, 'segundo')]; return all.length > 1 ? `${all.slice(0, -1).join(', ')} e ${all.at(-1)}` : all[0] ?? '0 segundo'; };
-/** Cumprimento é cumprimento: a oferta de ajuda em toda frase soa a atendimento automático. */
-const greet = (t: string): string => t.replace(/^(Tudo certo por aqui\.) Em que posso ajudar\?$/, '$1 E com você?').replace(/ Em que posso ajudar\?$/, '');
 export function describe(c: Command): string {
   const a = c.args; switch (c.name) {
     case 'set_alarm': return `Alarme para ${a.time}.`; case 'set_timer': return `Timer de ${span(Number(a.seconds))}.`; case 'open_app': return `Abrir ${a.app}.`; case 'open_site': return `Abrir ${a.url}.`;
