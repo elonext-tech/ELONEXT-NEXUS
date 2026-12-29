@@ -4,6 +4,7 @@ import './base.css';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Sha256 } from '@nexus/core';
+import { Live } from './live.tsx';
 import { Brand, Field, Loading, Notice, Source, Sure, formData, when } from './ui.tsx';
 
 class Refused extends Error { status: number; constructor(status: number, m: string) { super(m); this.status = status; } }
@@ -117,7 +118,8 @@ function Reports({ fail }: { fail(x: unknown): void }) {
   return <><p class="soft">Enviados pelo aplicativo depois da autorização da pessoa. Só códigos e números; saem em 30 dias.</p>{!r.items.length && <p>Nenhum relatório recebido.</p>}{r.items.map((x: any) => <details class="card" key={x.id}><summary><strong class="grow">{x.model ?? x.platform} {x.app_version}</strong><span class={x.checks.some((c: any) => c.state === 'fail') ? 'danger' : 'soft'}>{x.checks.filter((c: any) => c.state === 'fail').length} com falha</span></summary><p class="soft">{x.id}. {when(x.at * 1000)}{x.sdk ? `. Android API ${x.sdk}` : ''}</p><dl>{x.checks.map((c: any) => <><dt>{c.id}{c.code && <span class="soft"> {c.code}</span>}</dt><dd class={CHECK[c.state]![1]}>{CHECK[c.state]![0]}{c.value !== undefined ? ` ${num(c.value)}` : ''}</dd></>)}{x.events?.map((v: any) => <><dt>{v.code}</dt><dd>{num(v.count)}</dd></>)}</dl></details>)}</>;
 }
 
-const TABS = [['diagnostico', 'Diagnóstico', Diagnostics], ['resumo', 'Resumo', Overview], ['conhecimento', 'Conhecimento', Knowledge], ['revisao', 'Revisão', Reviews], ['versoes', 'Versões', Releases], ['relatorios', 'Relatórios', Reports], ['registro', 'Registro', Log]] as const;
+const Now = ({ fail }: { fail(x: unknown): void }) => <Live api={api} fail={fail} />;
+const TABS = [['vivo', 'Ao vivo', Now], ['diagnostico', 'Diagnóstico', Diagnostics], ['resumo', 'Resumo', Overview], ['conhecimento', 'Conhecimento', Knowledge], ['revisao', 'Revisão', Reviews], ['versoes', 'Versões', Releases], ['relatorios', 'Relatórios', Reports], ['registro', 'Registro', Log]] as const;
 function Admin() {
   const [inside, setInside] = useState<boolean>(), [tab, setTab] = useState(location.hash.slice(1)), [note, setNote] = useState('');
   useEffect(() => { api('GET', 'diagnostics').then(() => setInside(true), (x) => { if (!(x instanceof Refused && x.status === 401)) setNote(x instanceof Error ? x.message : 'Falhou.'); setInside(false); }); const h = () => { setTab(location.hash.slice(1)); setNote(''); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);

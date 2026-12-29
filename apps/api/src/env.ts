@@ -6,11 +6,19 @@ export interface Env {
   SUPABASE_URL?: string; SUPABASE_SERVICE_KEY?: string; /** 'homologacao' ou 'producao' na central publicada. Sem isto, todo diagnóstico é marcado como simulado. */ NEXUS_ENV?: string; DATABASE?: string; TURSO_URL?: string; TURSO_TOKEN?: string; FLAGS_TTL_MS?: string; HTTP_USER_AGENT?: string; APP_VERSION?: string;
 }
 export type Param = string | number | null;
-export interface Statement { bind(...p: Param[]): Statement; all<T = Record<string, any>>(): Promise<{ results: T[]; meta?: { changes?: number } }>; run(): Promise<{ meta?: { changes?: number } }>; first<T = Record<string, any>>(): Promise<T | null> }
+export interface Statement { bind(...p: Param[]): Statement; all<T = Record<string, any>>(): Promise<{ results: T[]; meta?: { changes?: number; rows_written?: number } }>; run(): Promise<{ meta?: { changes?: number; rows_written?: number } }>; first<T = Record<string, any>>(): Promise<T | null> }
 /** O que a central usa do banco. D1 já tem esta forma; o Turso entra por turso.ts. */
-export interface D1 { prepare(sql: string): Statement; batch<T = Record<string, any>>(s: Statement[]): Promise<Array<{ results: T[]; meta?: { changes?: number } }>> }
+export interface D1 { prepare(sql: string): Statement; batch<T = Record<string, any>>(s: Statement[]): Promise<Array<{ results: T[]; meta?: { changes?: number; rows_written?: number } }>> }
 export interface KV { get(k: string): Promise<string | null>; get(k: string, o: { type: 'arrayBuffer' }): Promise<ArrayBuffer | null>; put(k: string, v: string | ArrayBuffer, o?: { expirationTtl?: number }): Promise<void>; delete(k: string): Promise<void> }
 export interface Vectorize { query(v: number[], o: { topK: number }): Promise<{ matches: Array<{ id: string; score: number }> }>; upsert(v: Array<{ id: string; values: number[] }>): Promise<unknown>; deleteByIds(ids: string[]): Promise<unknown> }
+/** Linhas que o D1 disse ter gravado desde a última contagem. É a cota que acaba primeiro no plano gratuito, então a central mede em vez de estimar. */
+let written = 0;
+export const takeWritten = (): number => { const n = written; written = 0; return n; };
+export function metered(DB: D1): D1 {
+  const raw = new WeakMap<Statement, Statement>(), note = <R extends { meta?: { rows_written?: number } }>(r: R): R => { written += r.meta?.rows_written ?? 0; return r; };
+  const wrap = (s: Statement): Statement => { const w: Statement = { bind: (...p) => wrap(s.bind(...p)), all: async <T>() => note(await s.all<T>()), run: async () => note(await s.run()), first: <T>() => s.first<T>() }; raw.set(w, s); return w; };
+  return { prepare: (sql) => wrap(DB.prepare(sql)), batch: async <T>(l: Statement[]) => (await DB.batch<T>(l.map((s) => raw.get(s) ?? s))).map(note) };
+}
 export interface Ctx { waitUntil(p: Promise<unknown>): void }
 
 export const now = (): number => Math.floor(Date.now() / 1000);

@@ -9,7 +9,7 @@ import { modelOf, usable } from './providers.ts';
 import { PROVIDERS } from './registry.ts';
 import { CONNECTORS } from './sources.ts';
 
-export const providersView = (e: Env, f: Record<string, string>) => PROVIDERS.map((p) => { const m = modelOf(f, p); return { id: p.id, label: p.label, billing: p.billing, available: usable(e, f, p), configured: p.id === 'cloudflare' ? !!e.AI : !!(p.secret && e[p.secret]), trains_on_data: p.trains, terms: p.terms, daily_requests: Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests), model: m && { id: m.id, inputs: m.caps, languages: m.languages, reusable_output: m.reusable } }; });
+export const providersView = (e: Env, f: Record<string, string>) => PROVIDERS.map((p) => { const m = modelOf(f, p); return { id: p.id, label: p.label, billing: p.billing, available: usable(e, f, p), configured: p.edge ? !!e.AI : !!(p.secret && e[p.secret]), trains_on_data: p.trains, terms: p.terms, daily_requests: Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests), model: m && { id: m.id, inputs: m.caps, languages: m.languages, reusable_output: m.reusable } }; });
 /** Capability Agent: o que existe e está ligado agora, sem prometer o que falta. */
 export const capabilities = (e: Env, f: Record<string, string>) => ({
   contract: '1.0.0', agents: AGENTS.map(({ n, id, status, note }) => ({ n, id, status, ...(note ? { note } : {}) })), sources: CONNECTORS,

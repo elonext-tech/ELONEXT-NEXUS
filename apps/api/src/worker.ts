@@ -6,7 +6,7 @@ import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
 import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
-import { db, now, type Ctx, type Env } from './env.ts';
+import { db, metered, now, type Ctx, type Env } from './env.ts';
 import { listReviews, resolveReview } from './review.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
@@ -19,6 +19,7 @@ import { changeOperation, createOperation, listOperations } from './operations.t
 import { begin, changeRelease, download, latest, listReleases, pieces, published, putPart } from './releases.ts';
 import { announce, attested, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
 import { changePublisher, pair, publisher, publishers } from './publisher.ts';
+import { Trace, changeAccount, listAccounts, live, liveNode } from './live.ts';
 import { listReports, saveReport } from './reports.ts';
 import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
@@ -35,6 +36,11 @@ async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Pro
 }
 const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : [])]).catch(() => {}));
 
+/** Acompanha o pedido do começo ao fim. A gravação do trajeto fica para depois da resposta. */
+async function traced(c: Call, who: Principal, run: () => Promise<Answer>): Promise<Answer> {
+  const t = (who.trace = new Trace(c.e, who.accountId, who.platform)), end = t.hop('nexus');
+  try { const a = await run(); end(); c.ctx.waitUntil(t.end(a.route, true)); measure(c, a); return a; } catch (x) { end(false); c.ctx.waitUntil(t.end(null, false)); throw x; }
+}
 /** Mesma chave, mesma resposta por 24 horas. A chave é da conta, e um corpo diferente com a mesma chave é erro do cliente. */
 async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>): Promise<Response> {
   const k = c.r.headers.get('idempotency-key'); if (!k) return json(await run());
@@ -55,7 +61,7 @@ async function askStream(c: Call): Promise<Response> {
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
       const send = (event: string, data: unknown): void => { if (open) try { out.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { open = false; } };
-      try { const a = await ask(c.e, f, who, body, { status: (text) => send('status', { text }), delta: (text) => send('delta', { text }), reset: () => send('replace', { text: '' }), signal: stop.signal }); send('done', a); measure(c, a); }
+      try { const a = await traced(c, who, () => ask(c.e, f, who, body, { status: (text) => send('status', { text }), delta: (text) => send('delta', { text }), reset: () => send('replace', { text: '' }), signal: stop.signal })); send('done', a); }
       catch (x) { const p = x instanceof ApiError ? x : new ApiError('internal'); if (!stop.signal.aborted) { if (!(x instanceof ApiError)) log(c, x); send('error', { code: p.code, title: p.message, status: 500 }); } }
       if (open) { open = false; out.close(); }
     },
@@ -87,7 +93,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/devices/link': { POST: device(async (c, who) => json(await linkCode(c.e, who))) },
   '/v1/devices': { GET: device(async (c, who) => json({ current: who.deviceId, items: await db.all(c.e, 'SELECT id,platform,app_version,name,created_at FROM devices WHERE account_id=?', who.accountId) })) },
   '/v1/devices/:id': { DELETE: device(async (c, who) => { if (!(await db.all(c.e, 'DELETE FROM devices WHERE id=? AND account_id=? RETURNING id', c.id, who.accountId)).length) throw new ApiError('not_found'); return json({ ok: true }); }) },
-  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f); return once(c, who, raw, async () => { const a = await ask(c.e, f, who, body); measure(c, a); return a; }); }) },
+  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f); return once(c, who, raw, async () => { return traced(c, who, () => ask(c.e, f, who, body)); }); }) },
   '/v1/ask/stream': { POST: askStream },
   '/v1/search': { POST: device(async (c, who) => {
     const { body: b } = await readBody<{ query: string; limit?: number; topic?: string; cursor?: string }>(c.r, 'SearchRequest', 8 * KB), f = await flags(c.e); await allowAsk(c, who, f);
@@ -128,6 +134,10 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/confirm': { POST: async (c) => { const session = await admin(c.e, c.r), { body } = await readBody<{ totp: string }>(c.r, 'AdminConfirm', KB); await confirm(c.e, session, body.totp); return json({ ok: true }); } },
   '/admin/v1/sessions': { DELETE: owner(async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions'); await audit(c.e, 'administrador', 'encerrar sessões', ''); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); }) },
   '/admin/v1/overview': { GET: owner(async (c) => json(await overview(c.e, await flags(c.e, true)))) },
+  '/admin/v1/live': { GET: owner(async (c) => json(await live(c.e, await flags(c.e), Number(c.url.searchParams.get('after')) || 0))) },
+  '/admin/v1/live/:id': { GET: owner(async (c) => json(await liveNode(c.e, await flags(c.e), c.id))) },
+  '/admin/v1/accounts': { GET: owner(async (c) => json(await listAccounts(c.e, c.url.searchParams.get('cursor') ?? ''))) },
+  '/admin/v1/accounts/:id': { POST: sensitive(async (c) => json(await changeAccount(c.e, c.id, (await readBody<{ action: 'block' | 'unblock' | 'revoke' }>(c.r, 'AdminAccount', KB)).body.action))) },
   '/admin/v1/knowledge': { GET: owner(async (c) => json(await listKnowledge(c.e, c.url.searchParams))), POST: sensitive(async (c) => { const { body } = await readBody<{ items: NewItem[] }>(c.r, 'AdminIngest', 500 * KB), r = await ingest(c.e, body.items, 'administrador'); await audit(c.e, 'administrador', 'incluir', '', `${r.added} itens`); return json({ added: r.added, rejected: r.rejected }); }) },
   '/admin/v1/knowledge/:id': { GET: owner(async (c) => json(await knowledgeItem(c.e, itemId(c)))), POST: sensitive(async (c) => { const { body } = await readBody<any>(c.r, 'AdminKnowledge', 40 * KB); return json(await changeKnowledge(c.e, itemId(c), body)); }) },
   '/admin/v1/reviews': { GET: owner(async (c) => json(await listReviews(c.e))) },
@@ -153,7 +163,7 @@ const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify(
 
 /** D1 é o banco. DATABASE=turso troca para a reserva, por decisão de quem opera (docs/RECOVERY.md); nunca sozinho, para não dividir os dados. */
 const reserve = new WeakMap<Env, Env>(), named = new WeakMap<Env, Promise<Env>>();
-const withNames = (e: Env): Promise<Env> => { let r = named.get(e); if (!r) named.set(e, (r = stored(e).then((x) => ({ ...x, ...firebaseNames(x) })))); return r; };
+const withNames = (e: Env): Promise<Env> => { let r = named.get(e); if (!r) named.set(e, (r = stored(e).then((x) => ({ ...x, ...firebaseNames(x), DB: metered(x.DB) })))); return r; };
 const withDatabase = async (raw: Env): Promise<Env> => { const e = await withNames(raw); if (e.DATABASE !== 'turso' || !e.TURSO_URL || !e.TURSO_TOKEN) return e; let r = reserve.get(e); if (!r) reserve.set(e, (r = { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) })); return r; };
 
 export default {

@@ -1,4 +1,4 @@
-import { db, now, today, type Env } from './env.ts';
+import { db, now, takeWritten, today, type Env } from './env.ts';
 import { ApiError } from './http.ts';
 import { isPaidSwitch } from './registry.ts';
 
@@ -19,8 +19,8 @@ export const used = async (e: Env, bucket: string): Promise<number> => (await db
 export const DEFAULT_FLAGS: Record<string, string> = {
   'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', registration: 'invite', 'registration.google': 'owner',
   'limits.ask_per_minute': '20', 'limits.ask_per_day': '300',
-  // Cada pergunta grava ~10 linhas no D1 (100 mil por dia no plano gratuito).
-  'limits.accounts_per_day': '50', 'limits.global_per_day': '7000', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
+  // Medido em scripts/carga.ts: até 19 linhas gravadas no D1 por pergunta, e o plano gratuito dá 100 mil por dia.
+  'limits.accounts_per_day': '50', 'limits.global_per_day': '4500', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
 };
 const FLAG_KEYS = /^(?:ask|research|models|vectors)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
 let cache: { at: number; for: Env; v: Record<string, string> } | undefined;
@@ -47,7 +47,7 @@ export function percentile(counts: Array<{ le: number; n: number }>, p: number):
 }
 /** {@code sums}: quantidades que somam mais de um por vez, como tokens. */
 export async function count(e: Env, names: string[], sums: Record<string, number> = {}): Promise<void> {
-  const all = { ...sums }; for (const n of names) all[n] = (all[n] ?? 0) + 1; const rows = Object.entries(all).filter(([, n]) => n > 0); if (!rows.length) return;
+  const all: Record<string, number> = { ...sums, 'd1.written': takeWritten() }; for (const n of names) all[n] = (all[n] ?? 0) + 1; const rows = Object.entries(all).filter(([, n]) => n > 0); if (!rows.length) return;
   await db.run(e, "INSERT INTO metrics(day,name,value) SELECT ?1,json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?2) WHERE true ON CONFLICT(day,name) DO UPDATE SET value=value+excluded.value", today(), JSON.stringify(rows));
 }
 export const incident = (e: Env, kind: string, detail: string): Promise<number> => db.run(e, 'INSERT INTO incidents(at,kind,detail) VALUES(?,?,?)', now(), kind, detail.slice(0, 500));
