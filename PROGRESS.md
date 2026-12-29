@@ -4,6 +4,8 @@ Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Concluído
 
+- 29/12/2026, computador: a cápsula some em tela cheia, pode ser arrastada e lembra o lugar; desligar o microfone para a captura; monitor de CPU, memória e disco; limpeza de temporários com prévia e confirmação. Testado em Linux e, no Windows, pelo `versao-computador.yml`; falta a conferência num computador real.
+- 29/12/2026, conversa: desabafo, conselho e pedido de ideias vão para a conversa livre, sem procurar fonte. "Ouvindo" só aparece depois que o microfone abre.
 - 29/12/2026, painel ao vivo: mapa com o caminho real de cada pedido, por código, sem conteúdo de conversa; estado, latência, cota e histórico de cada ponto; contas com bloqueio e encerramento de acessos. Prova: `apps/api/test/live.test.ts`, `apps/web/test/live.mjs` (central simulada) e `apps/web/test/live-real.mjs` (Worker e D1 locais). Exige a migração `0008_live.sql`, aplicada pela publicação antes do código.
 - 29/12/2026, inteligência gratuita: Gemma (texto e imagem), Mistral e Qwen na cota da Cloudflare, conferidos por chamada real. Claude, OpenAI, Grok e DeepSeek continuam travados, porque são pagos.
 - 29/12/2026, capacidade ([docs/CAPACIDADE.md](docs/CAPACIDADE.md)): 1.000 pedidos simultâneos em laboratório; pesquisa lê 101 linhas em vez de 20 mil; mil perguntas iguais fazem uma chamada à IA; falta de cota de remoção no KV não derruba mais a resposta. Um milhão de usuários **não** cabe no plano gratuito.

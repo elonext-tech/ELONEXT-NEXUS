@@ -59,7 +59,7 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
 /** Tira do cache rápido as respostas que deixaram de valer. */
 /** O KV gratuito aceita mil remoções por dia. Falhar aqui não pode derrubar uma resposta pronta: fica registrado, e a cópia vence sozinha em até um dia. */
 export const forget = async (e: Env, keys: string[]): Promise<void> => {
-  if (!e.HOT) return; const gone = await Promise.allSettled(keys.slice(0, 40).map((k) => e.HOT!.delete('a:' + k))), bad = gone.filter((x) => x.status === 'rejected').length;
+  if (!e.HOT) return; const gone = await Promise.allSettled(keys.slice(0, 40).map((k) => e.HOT!.delete('a:' + k))), bad = gone.filter((x) => x.status === 'rejected').length + Math.max(0, keys.length - 40);
   if (bad) await incident(e, 'cache', `${bad} cópia(s) rápida(s) não puderam ser removidas e valem até vencer`).catch(() => {});
 };
 export async function invalidate(e: Env, knowledgeId: number): Promise<void> {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ghost-panel"
+description = "Enables the ghost_panel command without any pre-configured scope."
+commands.allow = ["ghost_panel"]
+
+[[permission]]
+identifier = "deny-ghost-panel"
+description = "Denies the ghost_panel command without any pre-configured scope."
+commands.deny = ["ghost_panel"]

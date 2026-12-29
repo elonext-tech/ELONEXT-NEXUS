@@ -1,0 +1,236 @@
+//! A cápsula sobre os outros programas: aparece quando a janela principal sai da frente e some quando ela volta
+//! ou, no Windows, quando outro programa está em tela cheia.
+use crate::{place::{Places, Screen, CAP, PANEL}, status, temp};
+use serde::{Deserialize, Serialize};
+use std::{fs, path::PathBuf, sync::Mutex, thread, time::{Duration, Instant, SystemTime}};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+/// O que fica guardado entre uma abertura e outra.
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept { places: Places, muted: bool }
+#[derive(Default, Clone)]
+pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, kept: Kept }
+pub struct Ghost(Mutex<Capsule>);
+impl Default for Ghost { fn default() -> Self { Self(Mutex::new(Capsule { front: true, ..Default::default() })) } }
+#[derive(Serialize, Clone)]
+struct Face { state: String, level: f32 }
+#[derive(Serialize, Clone, Copy)]
+pub struct Mic { muted: bool, capturing: bool }
+
+/// Sem captura de verdade, a cápsula não diz que está ouvindo.
+fn shown(state: &str, capturing: bool) -> &str { if state == "listening" && !capturing { "idle" } else { state } }
+fn file(app: &AppHandle) -> Option<PathBuf> { Some(app.path().app_config_dir().ok()?.join("capsule.json")) }
+fn save(app: &AppHandle) {
+    let Some((k, f)) = read(app, |c| c.kept.clone()).zip(file(app)) else { return };
+    let _ = f.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(f, serde_json::to_vec(&k)?));
+}
+fn change<T>(app: &AppHandle, f: impl FnOnce(&mut Capsule) -> T) -> Option<T> { app.state::<Ghost>().0.lock().ok().map(|mut c| f(&mut c)) }
+fn read<T>(app: &AppHandle, f: impl FnOnce(&Capsule) -> T) -> Option<T> { change(app, |c| f(c)) }
+fn window(app: &AppHandle) -> Option<WebviewWindow> { app.get_webview_window("ghost") }
+
+pub fn setup(app: &AppHandle) {
+    let kept = file(app).and_then(|f| fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    change(app, |c| c.kept = kept);
+    #[cfg(windows)]
+    {
+        // O Windows não avisa quando outro programa entra em tela cheia nem quando um monitor some: confere uma vez por segundo.
+        let app = app.clone();
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(1));
+            let a = app.clone();
+            if app.run_on_main_thread(move || { cover(&a, |_| {}); rescue(&a); }).is_err() { break; }
+        });
+    }
+}
+
+fn screens(w: &WebviewWindow) -> Vec<Screen> {
+    let first = w.primary_monitor().ok().flatten().map(|m| *m.position());
+    w.available_monitors().unwrap_or_default().iter().map(|m| {
+        let (a, s) = (m.work_area(), m.size());
+        Screen { key: format!("{} {}x{}", m.name().map_or("", |n| n), s.width, s.height), x: a.position.x, y: a.position.y, w: a.size.width as i32, h: a.size.height as i32, scale: m.scale_factor(), primary: Some(*m.position()) == first }
+    }).collect()
+}
+/// Põe a janela no tamanho e no lugar certos e devolve onde a cápsula fica dentro dela.
+fn arrange(app: &AppHandle) -> (f64, f64) {
+    let Some((w, (places, panel))) = window(app).zip(read(app, |c| (c.kept.places.clone(), c.panel))) else { return (0.0, 0.0) };
+    let all = screens(&w);
+    let (spot, inside) = if panel { places.panel(&all).map_or((None, (0.0, 0.0)), |(p, i)| (Some(p), i)) } else { (places.spot(&all), (0.0, 0.0)) };
+    change(app, |c| { c.dragged = None; c.inside = inside; });
+    let (a, b) = if panel { PANEL } else { CAP };
+    let size = LogicalSize::new(a, b);
+    // A posição vem antes: em outro monitor a escala muda, e o tamanho precisa ser o de lá.
+    let go = |p: Option<(i32, i32)>| if let Some((x, y)) = p { let _ = w.set_position(PhysicalPosition::new(x, y)); };
+    go(spot);
+    let _ = w.set_min_size(None::<LogicalSize<f64>>); let _ = w.set_max_size(Some(size)); let _ = w.set_size(size); let _ = w.set_min_size(Some(size));
+    go(spot);
+    inside
+}
+
+pub fn cover(app: &AppHandle, f: impl FnOnce(&mut Capsule)) {
+    let Some((c, w)) = change(app, |c| { f(c); c.clone() }).zip(window(app)) else { return };
+    let visible = w.is_visible();
+    if c.ready && !c.front && !c.state.is_empty() && !fullscreen() {
+        if !visible.unwrap_or(true) { arrange(app); let _ = w.show(); }
+    } else if visible.unwrap_or(true) {
+        let _ = w.hide();
+        if change(app, |c| std::mem::take(&mut c.panel)) == Some(true) { let _ = app.emit_to("ghost", "closed", ()); }
+    }
+}
+/// O monitor em que ela estava sumiu: volta para um lugar visível.
+#[cfg(windows)]
+fn rescue(app: &AppHandle) {
+    let Some((w, (inside, panel))) = window(app).zip(read(app, |c| (c.inside, c.panel))) else { return };
+    let (Ok(true), Ok(p)) = (w.is_visible(), w.outer_position()) else { return };
+    let all = screens(&w);
+    let seen = all.iter().any(|s| { let (x, y) = (p.x + ((inside.0 + CAP.0 / 2.0) * s.scale) as i32, p.y + ((inside.1 + CAP.1 / 2.0) * s.scale) as i32); x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h });
+    if !seen && !all.is_empty() { let at = arrange(app); if panel { let _ = app.emit_to("ghost", "inside", at); } }
+}
+/// Só conta o movimento feito pela pessoa; o do sistema, ao perder um monitor, não troca o lugar guardado.
+pub fn moved(app: &AppHandle, p: PhysicalPosition<i32>) {
+    let Some(inside) = read(app, |c| c.dragged.filter(|t| t.elapsed() < Duration::from_secs(5)).map(|_| c.inside)).flatten() else { return };
+    let Some(w) = window(app) else { return };
+    let (all, k) = (screens(&w), w.scale_factor().unwrap_or(1.0));
+    let turn = change(app, |c| {
+        c.dragged = Some(Instant::now());
+        c.kept.places.drop_at(&all, p.x + (inside.0 * k).round() as i32, p.y + (inside.1 * k).round() as i32);
+        c.moves += 1; c.moves
+    });
+    let app = app.clone();
+    thread::spawn(move || { thread::sleep(Duration::from_millis(500)); if read(&app, |c| c.moves) == turn { save(&app); } });
+}
+
+#[cfg(not(windows))]
+fn fullscreen() -> bool { false }
+/// Pergunta ao Windows, sem privilégio, se há jogo, vídeo ou apresentação em tela cheia.
+#[cfg(windows)]
+fn fullscreen() -> bool {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST},
+        UI::{Shell::{SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN}, WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GWL_STYLE, WS_CAPTION}},
+    };
+    unsafe {
+        let mut q = 0;
+        if SHQueryUserNotificationState(&mut q) == 0 && [QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&q) { return true; }
+        let h = GetForegroundWindow();
+        if h.is_null() { return false; }
+        let mut r: RECT = std::mem::zeroed();
+        let mut m: MONITORINFO = std::mem::zeroed();
+        m.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetWindowRect(h, &mut r) == 0 || GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) == 0 { return false; }
+        let mut b = [0u16; 128];
+        let n = GetClassNameW(h, b.as_mut_ptr(), b.len() as i32).max(0) as usize;
+        let t = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        crate::place::covers(t(r), t(m.rcMonitor), GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION, &String::from_utf16_lossy(&b[..n]))
+    }
+}
+
+fn face(app: &AppHandle, level: f32) {
+    if let Some(state) = read(app, |c| shown(&c.state, c.capturing).to_owned()) { let _ = app.emit_to("ghost", "ghost", Face { state, level }); }
+}
+fn mic(app: &AppHandle) -> Mic {
+    let m = read(app, |c| Mic { muted: c.kept.muted, capturing: c.capturing }).unwrap_or(Mic { muted: true, capturing: false });
+    let _ = app.emit_to("ghost", "mic", m);
+    m
+}
+fn mute(app: &AppHandle, on: bool) -> Mic {
+    change(app, |c| c.kept.muted = on);
+    save(app);
+    if let Some(w) = app.get_webview_window("main") { let _ = w.eval(if on { "window.__elonextMic?.(true)" } else { "window.__elonextMic?.(false)" }); }
+    mic(app)
+}
+
+#[tauri::command]
+pub fn ghost(app: AppHandle, state: String, level: f32) { cover(&app, |c| c.state = state); face(&app, level); }
+#[tauri::command]
+pub fn ghost_ready(app: AppHandle) { cover(&app, |c| c.ready = true); face(&app, 0.0); mic(&app); }
+#[tauri::command]
+pub fn ghost_open(app: AppHandle) { crate::front(&app); }
+#[tauri::command]
+pub fn ghost_drag(app: AppHandle) { change(&app, |c| c.dragged = Some(Instant::now())); if let Some(w) = window(&app) { let _ = w.start_dragging(); } }
+#[tauri::command]
+pub fn ghost_center(app: AppHandle) -> (f64, f64) {
+    if let Some(w) = window(&app) { let all = screens(&w); change(&app, |c| c.kept.places.center(&all)); }
+    save(&app);
+    arrange(&app)
+}
+/// Abre ou fecha o painel e diz onde a cápsula fica dentro da janela.
+#[tauri::command]
+pub fn ghost_panel(app: AppHandle, open: bool) -> (f64, f64) { change(&app, |c| c.panel = open); arrange(&app) }
+#[tauri::command]
+pub fn ghost_mute(app: AppHandle, on: bool) -> Mic { mute(&app, on) }
+/// A janela principal conta se há captura de verdade e recebe de volta se o microfone está desligado.
+#[tauri::command]
+pub fn mic_state(app: AppHandle, capturing: bool) -> bool { change(&app, |c| c.capturing = capturing); face(&app, 0.0); mic(&app).muted }
+/// Pediram para falar com o microfone desligado. Dá para ligar daqui, mesmo sem a cápsula.
+#[tauri::command(async)]
+pub fn mic_blocked(app: AppHandle) {
+    static ASKING: Mutex<()> = Mutex::new(());
+    let Ok(_one) = ASKING.try_lock() else { return };
+    if read(&app, |c| c.kept.muted) != Some(true) { return; }
+    let mut d = app.dialog().message("Para falar com o ELONEXT, ligue o microfone e toque em Falar de novo.").title("Microfone desligado").buttons(MessageDialogButtons::OkCancelCustom("Ligar microfone".into(), "Deixar desligado".into()));
+    if let Some(w) = app.get_webview_window("main") { d = d.parent(&w); }
+    if d.blocking_show() { mute(&app, false); }
+}
+
+#[tauri::command(async)]
+pub fn system_status(app: AppHandle) -> status::Status { status::read(&app.path().home_dir().unwrap_or_else(|_| PathBuf::from("/"))) }
+
+/// A última prévia. Vale uma vez e por dez minutos.
+#[derive(Default)]
+pub struct Preview(Mutex<Option<(u64, Instant, PathBuf, Vec<temp::Unit>)>>);
+#[derive(Serialize)]
+pub struct Line { name: String, files: usize, bytes: u64 }
+#[derive(Serialize)]
+pub struct Plan { id: u64, items: Vec<Line>, files: usize, bytes: u64, kept: usize }
+#[derive(Serialize)]
+pub struct Cleaned { files: usize, bytes: u64, kept: usize }
+
+/// A pasta temporária da pessoa, pelo caminho fixo do Windows e não pela variável de ambiente, que pode apontar para qualquer lugar.
+fn temp_root(app: &AppHandle) -> Result<PathBuf, String> {
+    if !cfg!(windows) { return Err("A limpeza só existe no Windows por enquanto.".into()); }
+    app.path().local_data_dir().map(|d| d.join("Temp")).map_err(|_| "Não encontrei a pasta temporária.".into())
+}
+#[tauri::command(async)]
+pub fn temp_preview(app: AppHandle, p: State<Preview>) -> Result<Plan, String> {
+    let root = temp_root(&app)?;
+    let (units, kept) = temp::preview(&root, SystemTime::now(), &temp::free)?;
+    let mut last = p.0.lock().map_err(|_| "Tente de novo.")?;
+    let id = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let items: Vec<Line> = units.iter().map(|u| Line { name: u.name.clone(), files: u.files(), bytes: u.bytes() }).collect();
+    let plan = Plan { id, files: items.iter().map(|l| l.files).sum(), bytes: items.iter().map(|l| l.bytes).sum(), items, kept };
+    *last = Some((id, Instant::now(), root, units));
+    Ok(plan)
+}
+/// Só apaga o que estava na prévia, e só depois do sim em uma janela do sistema. `None`: a pessoa desistiu.
+#[tauri::command(async)]
+pub fn temp_clean(app: AppHandle, p: State<Preview>, id: u64) -> Result<Option<Cleaned>, String> {
+    let last = p.0.lock().map_err(|_| "Tente de novo.")?.take();
+    let Some((_, _, root, units)) = last.filter(|l| l.0 == id && l.1.elapsed() < Duration::from_secs(600)) else { return Err("A prévia venceu. Veja de novo o que sai.".into()) };
+    let (files, bytes) = (units.iter().map(temp::Unit::files).sum::<usize>(), units.iter().map(temp::Unit::bytes).sum::<u64>());
+    let what = if files == 1 { "1 arquivo".to_owned() } else { format!("{files} arquivos") };
+    let size = format!("{:.1} MB", bytes as f64 / 1_048_576.0).replace('.', ",");
+    let mut d = app.dialog().message(format!("Apagar {what} da pasta temporária ({size})? Não dá para desfazer.")).title("Limpar temporários").buttons(MessageDialogButtons::OkCancelCustom("Apagar".into(), "Cancelar".into()));
+    if let Some(w) = window(&app) { d = d.parent(&w); }
+    if !d.blocking_show() { return Ok(None); }
+    let r = temp::clean(&root, units, SystemTime::now(), &temp::free, &temp::remove);
+    Ok(Some(Cleaned { files: r.files, bytes: r.bytes, kept: r.kept }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn nunca_diz_ouvindo_sem_captura() {
+        assert_eq!(shown("listening", false), "idle");
+        assert_eq!(shown("listening", true), "listening");
+        assert_eq!(shown("thinking", false), "thinking");
+    }
+    #[test]
+    fn registro_antigo_ou_incompleto_abre() {
+        let k: Kept = serde_json::from_str("{}").unwrap();
+        assert!(!k.muted && k.places == Places::default());
+    }
+}

@@ -33,7 +33,7 @@ export const time = (ms: number | null | undefined): string => !ms ? NONE : ms <
 export const ago = (ms: number): string => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `há ${s} s` : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 86_400 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86_400)} d`; };
 /** Os números do dia. Zero só aparece como zero quando houve medição; o resto diz que não há registro. */
 export const figures = (t: Totals): Array<[string, string, string?]> => [
-  ['Em andamento', NUM(t.running)], ['Perguntas hoje', NUM(t.asks_today)], ['Contas ativas em 5 min', NUM(t.active_accounts_5m)], ['Erros hoje', NUM(t.errors_today)],
+  ['Em andamento', NUM(t.running)], ['Perguntas hoje', NUM(t.asks_today)], ['Contas ativas em 5 min', NUM(t.active_accounts_5m), ...(t.active_accounts_5m >= 40 ? ['ou mais'] : [])], ['Erros hoje', NUM(t.errors_today)],
   ['Latência p50', time(t.p50_ms)], ['Latência p95', time(t.p95_ms)], ['Latência p99', time(t.p99_ms)], ['Tokens hoje', t.asks_today ? measured(t.tokens_today) : NUM(t.tokens_today)],
   ['Chamadas evitadas', NUM(t.saved_calls)], ['Tokens poupados', t.tokens_saved_estimate === null ? NONE : NUM(t.tokens_saved_estimate), t.tokens_saved_estimate === null ? undefined : 'estimativa'], ['Contas', NUM(t.accounts)], ['Aparelhos', NUM(t.devices)],
 ].map(([a, b, c]) => c ? [a!, b!, c] : [a!, b!]);

@@ -1,5 +1,21 @@
-/* Janela flutuante do computador: só a cápsula, sem fundo. */
-html, body { margin: 0; background: transparent; overflow: hidden; }
-button { all: unset; display: block; cursor: pointer; border-radius: 25px; }
-button:focus-visible { outline: 2px solid #A0CCEF; outline-offset: -3px; }
+/* Janela flutuante do computador: só a cápsula, sem fundo. O painel abre embaixo ou em cima dela. Cores e medidas vêm de @nexus/design. */
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+[hidden] { display: none !important; }
+#capsule { all: unset; position: absolute; left: 0; top: 0; cursor: pointer; border-radius: 25px; touch-action: none; }
+#capsule:focus-visible { outline: 2px solid #A0CCEF; outline-offset: -3px; }
 canvas { display: block; width: 88px; height: 50px; }
+#panel { position: absolute; inset: 54px 0 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-card); font: var(--text-s)/1.4 var(--font); }
+#panel.up { inset: 0 0 54px; }
+#panel button { min-height: var(--target); padding: 0 12px; font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius-control); cursor: pointer; }
+#panel button:disabled { opacity: .6; cursor: default; }
+#panel :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#panel #erase { color: var(--danger); }
+#panel p, dl, dd, ul { margin: 0; }
+#panel p, dt { color: var(--soft); }
+#panel p:empty { display: none; }
+dl div, .row, li { display: flex; justify-content: space-between; gap: 8px; }
+.row button { flex: 1; }
+#clean { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+ul { flex: 1; min-height: 0; overflow-y: auto; padding: 0; list-style: none; }
+li span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li span:last-child { flex: none; color: var(--soft); }

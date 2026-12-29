@@ -49,7 +49,7 @@ function Shared({ app, me, devices, execute, onChange, stamp }: { app: App; me: 
 }
 
 function Chat({ app, settings, id }: { app: App; settings: Settings; id: string }) {
-  const [turns, setTurns] = useState<Turn[]>(() => (app.store.get('conversation', id)?.data.turns ?? []) as Turn[]), [text, setText] = useState(''), [files, setFiles] = useState<Attachment[]>([]), [busy, setBusy] = useState(false), [ears, setEars] = useState<(() => void) | null>(null), [note, setNote] = useState('');
+  const [turns, setTurns] = useState<Turn[]>(() => (app.store.get('conversation', id)?.data.turns ?? []) as Turn[]), [text, setText] = useState(''), [files, setFiles] = useState<Attachment[]>([]), [busy, setBusy] = useState(false), [ears, setEars] = useState<(() => void) | null>(null), [open, setOpen] = useState(false), [note, setNote] = useState('');
   const stop = useRef<AbortController | null>(null), end = useRef<HTMLDivElement>(null), aloud = useRef(false); const count = useRef(0);
   // Pergunta nova desce a tela; texto chegando só acompanha quem já está no fim, sem puxar quem voltou para ler.
   useEffect(() => { const m = end.current?.closest('main'), added = turns.length !== count.current; count.current = turns.length; if (m && (added || m.scrollHeight - m.scrollTop - m.clientHeight < 200)) end.current!.scrollIntoView({ block: 'end' }); }, [turns]); useEffect(() => () => { stop.current?.abort(); silence(); }, []);
@@ -65,7 +65,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   const finish = (t: Partial<Turn>) => setTurns((all) => { const { status: _, ...old } = all.at(-1)!, n = [...all.slice(0, -1), { ...old, ...t }]; void app.store.put('conversation', { turns: n.slice(-40).map(({ q, a, text }) => ({ q, text, ...(a ? { a: { ...a, steps: undefined } } : {}) })) }, id, !settings.sync_conversations); if (aloud.current && t.text) speak(t.text); return n; });
 
   const [doing, setDoing] = useState(false), [talking, setTalking] = useState(false); useEffect(() => onTalk(setTalking), []);
-  const face = mood({ ears: !!ears, busy, doing, talking, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem });
+  const face = mood({ ears: !!ears && open, busy, doing, talking, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem });
   const float = app.host.ghost; useEffect(() => { float?.show(face, 0); return float && onSound((v) => float.show(face, v)); }, [face]); useEffect(() => () => float?.show('idle', 0), []);
   async function execute(c: Command): Promise<string> { setDoing(true); try { return await perform(c) ?? 'Este comando não existe aqui. No Android, use o aplicativo ELONEXT.'; } finally { setDoing(false); } }
   async function perform(c: Command): Promise<string | null> {
@@ -99,7 +99,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
     setBusy(false);
   }
   const attach = async (e: Event) => { const i = e.currentTarget as HTMLInputElement; try { const next = await Promise.all([...i.files ?? []].slice(0, 4).map(readFile)); setFiles(next); setNote(''); } catch (x) { setNote(say(x)); } i.value = ''; };
-  const hear = () => { if (ears) { ears(); setEars(null); return; } silence(); const off = listen({ text: (t, final) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p) => { setEars(null); if (p) setNote(p); } }); setEars(() => off); };
+  const hear = () => { if (ears) { ears(); setEars(null); return; } silence(); setOpen(false); const off = listen({ start: () => setOpen(true), text: (t, final) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p) => { setEars(null); if (p) setNote(p); } }); setEars(() => off); };
   return <><main><div class="column" aria-live="polite" aria-busy={busy}><Robot state={face} />{!turns.length && <Newer app={app} />}{shared && <Shared app={app} me={mates.me} devices={mates.items} execute={(c) => OWN.includes(c.name) ? perform(c) : app.host.run(c)} onChange={changed} stamp={stamp} />}{!turns.length && <p class="soft">Pergunte algo, anote uma ideia ou peça uma conta.</p>}
     {turns.map((t, i) => <><p class="me" key={'q' + i}>{t.q}</p><Reply key={'a' + i} t={t} app={app} others={others} onSend={async (d) => finish({ text: d ? await sendTo(t.offer!, d) : 'Cancelado.', offer: undefined as never })} onRun={async (yes) => finish({ text: yes ? await execute(t.pending!) : 'Cancelado.', pending: undefined as never })} /></>)}<div ref={end} /></div></main>
     <form class="composer" onSubmit={(e) => { e.preventDefault(); aloud.current = false; void send(text); }}>{note && <p class="warning" role="status">{note}</p>}{files.length > 0 && <div class="row soft">{files.map((f) => f.name).join(', ')}<button type="button" class="plain" onClick={() => setFiles([])}>Retirar</button></div>}

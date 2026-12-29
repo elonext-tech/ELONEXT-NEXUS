@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ghost-drag"
+description = "Enables the ghost_drag command without any pre-configured scope."
+commands.allow = ["ghost_drag"]
+
+[[permission]]
+identifier = "deny-ghost-drag"
+description = "Denies the ghost_drag command without any pre-configured scope."
+commands.deny = ["ghost_drag"]

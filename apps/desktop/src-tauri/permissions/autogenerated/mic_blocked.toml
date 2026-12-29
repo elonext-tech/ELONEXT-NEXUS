@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mic-blocked"
+description = "Enables the mic_blocked command without any pre-configured scope."
+commands.allow = ["mic_blocked"]
+
+[[permission]]
+identifier = "deny-mic-blocked"
+description = "Denies the mic_blocked command without any pre-configured scope."
+commands.deny = ["mic_blocked"]
