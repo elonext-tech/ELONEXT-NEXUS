@@ -1,12 +1,14 @@
-# Código aprovado na main → testes → instalador do Windows → prova de instalação → central. A publicação passa pelo computador que assina.
-# main vira Estável; homologacao vira Beta, quando a central aceitar esse ramo (SOURCES, em apps/api/src/builds.ts).
+# Testes → instalador do Windows → prova de instalação. A publicação passa pelo computador que assina.
+# homologacao entrega o Beta. A main só entrega o Estável à mão, com a aprovação do proprietário marcada. Outros ramos só provam.
 # Sem segredo: o Actions se identifica com uma credencial de curta duração, e só o segundo trabalho pode pedi-la.
 name: Versão para computador
 on:
   push:
-    branches: [main, homologacao]
+    branches: [main, homologacao, 'claude/**']
     paths: ['apps/desktop/**', 'apps/web/src/**', 'apps/web/*.html', 'packages/**', '.github/workflows/versao-computador.yml']
   workflow_dispatch:
+    inputs:
+      oficial_aprovado: { description: 'O proprietário aprovou publicar o Estável', type: boolean, default: false }
 permissions:
   contents: read
 concurrency:
@@ -49,6 +51,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: instalador, path: saida/, retention-days: 7, if-no-files-found: error }
   entregar:
+    if: github.ref == 'refs/heads/homologacao' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.oficial_aprovado)
     needs: [testar, compilar]
     runs-on: ubuntu-latest
     timeout-minutes: 15
