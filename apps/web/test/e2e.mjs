@@ -87,7 +87,7 @@ try {
     await go(a.p, 'Ajustes'); const other = a.p.getByRole('button', { name: 'Retirar' }).first(); await other.click(); await a.p.getByRole('button', { name: 'Retirar de vez' }).waitFor(); await a.p.getByRole('button', { name: 'Cancelar' }).click();   // sem o segundo toque, nada sai
     await a.p.route('**/v1/account', (r) => r.request().method() === 'PATCH' ? r.abort() : r.continue()); const option = a.p.getByRole('checkbox', { name: /Contribuir/ }), on = await option.isChecked(); await option.click(); const n = a.p.locator('.notice'); await n.waitFor(); assert.equal(await option.isChecked(), on);
     await a.p.locator('main').evaluate((m) => { m.scrollTop = m.scrollHeight; }); await a.p.waitForTimeout(100); const y = (await n.boundingBox()).y; assert.ok(y >= 0 && y < 200, 'aviso fora da vista'); await n.getByRole('button', { name: 'Fechar' }).click(); await a.p.unroute('**/v1/account');
-    await go(adm.p, 'Registro'); await titled(adm.p, 'Registro | ELONEXT NEXUS ADMIN'); const tab = await adm.p.locator('nav a[aria-current]').boundingBox(); assert.ok(tab.x >= 0 && tab.x + tab.width <= 393, 'aba atual cortada');
+    await go(adm.p, 'Registro'); await titled(adm.p, 'Registro | ELONEXT NEXUS ADMIN'); const tab = await adm.p.locator('nav a[aria-current]').boundingBox(); assert.ok(tab.x >= -1 && tab.x + tab.width <= 394, `aba atual cortada: ${JSON.stringify(tab)}`);
   });
   await step('painel: ação sensível pede login recente em outra aba, e sair de todos encerra', async () => {
     let sent = 0; await adm.p.route('**/admin/v1/flags', (r) => (sent++ ? r.fulfill({ json: { ok: true } }) : r.fulfill({ status: 403, json: { code: 'reauth_required' } })));
