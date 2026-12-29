@@ -151,6 +151,18 @@ describe('repositório', () => {
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
   test('nenhum arquivo do repositório tem credencial', () => { const bad = files.filter((f) => !/\.(?:png|ico|icns|jar|lock)$/.test(f)).flatMap((f) => { try { return findSecrets(f, readFileSync(root + f, 'utf8')); } catch { return []; } }); expect(bad).toEqual([]); expect(files.length).toBeGreaterThan(100); });
+  test('páginas mandam o navegador ficar em https, e a API não atende sem cifra', async () => {
+    expect(readFileSync(root + 'apps/web/public/_headers', 'utf8').split('\n/')[0]).toContain('Strict-Transport-Security: max-age=31536000');
+    const n = await Nexus.start(); try { for (const m of ['GET', 'POST']) { const r = await n.mf.dispatchFetch('http://nexus.test/v1/account?x=1', { method: m, redirect: 'manual', headers: { authorization: 'Bearer x' } } as any); expect(r.status).toBe(308); expect(r.headers.get('location')).toBe('https://nexus.test/v1/account?x=1'); expect(await r.text()).toBe(''); } expect((await n.call('GET', '/v1/health')).status).toBe(200); } finally { await n.stop(); }
+  });
+  test('os registros da Cloudflare não guardam IP, cidade nem coordenadas de quem acessa', () => {
+    const c = JSON.parse(readFileSync('apps/api/wrangler.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, '')).observability;
+    expect(c.logs).toMatchObject({ enabled: true, invocation_logs: false }); expect(c.redact_query_string).toBe(true);
+  });
+  test('nenhuma resposta da API pode ser indexada', async () => {
+    await start(); const { token } = await n.device();
+    for (const [path, t] of [['/v1/health', ''], ['/v1/account', token], ['/v1/account', ''], ['/admin/v1/me', ''], ['/v1/nada', '']] as const) expect((await n.call('GET', path, undefined, t ? { token: t } : {})).headers.get('x-robots-tag'), path).toBe('noindex');
+  });
   test('regras do Firebase negam tudo nos três bancos que o NEXUS não usa', () => {
     const f = (x: string) => readFileSync(root + 'infra/firebase/' + x, 'utf8'), c = JSON.parse(f('firebase.json')); expect(c).toMatchObject({ firestore: { rules: 'firestore.rules' }, database: { rules: 'database.rules.json' }, storage: { rules: 'storage.rules' } });
     expect(JSON.parse(f('database.rules.json'))).toEqual({ rules: { '.read': false, '.write': false } }); for (const x of ['firestore.rules', 'storage.rules']) expect(f(x).match(/allow [^;]+;/g)).toEqual(['allow read, write: if false;']);

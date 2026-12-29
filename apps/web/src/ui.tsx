@@ -1,7 +1,9 @@
 import { blocks, spans } from './markdown.ts';
+import { secured } from '@nexus/core';
 import { identity, type RobotState } from '@nexus/design';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+const safe = secured(location.href); if (safe) location.replace(safe);   // quem digitou http:// não fica numa página sem cifra
 /** Ícone oficial quando houver; até lá, só o texto. */
 export const Icon = ({ name }: { name: string }) => identity.icons[name] ? <img src={identity.icons[name]} alt="" width={22} height={22} /> : null;
 export const Brand = ({ title }: { title: string }) => <h1>{identity.logo ? <img class="brand" src={identity.logo} alt={title} /> : title}</h1>;
@@ -18,6 +20,16 @@ export function Robot({ state, label }: { state: RobotState; label: string }) {
   /* O leitor de tela já ouve o resultado na conversa; repetir aqui seria ruído. */
   return r ? <div class="robot" ref={box} data-state={state} aria-hidden="true"><span ref={el}><img src={r.poster} alt="" /></span>{label && <span ref={text}>{label}</span>}</div> : null;
 }
+/** Aviso sempre à vista, com saída própria. Vazio, não ocupa lugar. */
+export const Notice = ({ text, tone = 'danger', onClose }: { text: string; tone?: 'danger' | 'warning' | 'accent'; onClose?(): void }) => text ? <div class="notice" role={tone === 'danger' ? 'alert' : 'status'}><span class={'grow ' + tone}>{text}</span>{onClose && <button type="button" class="plain" onClick={onClose}>Fechar</button>}</div> : null;
+export const Loading = ({ children = 'Carregando…' }: { children?: string }) => <p class="soft loading" role="status">{children}</p>;
+/** O que não tem volta pede um segundo toque no mesmo lugar. */
+export function Sure({ label, ask, onYes }: { label: string; ask: string; onYes(): void }) {
+  const [sure, setSure] = useState(false), first = useRef<HTMLButtonElement>(null); useLayoutEffect(() => { if (sure) first.current?.focus(); }, [sure]);
+  return sure ? <><button type="button" class="danger" ref={first} onClick={() => { setSure(false); onYes(); }}>{ask}</button><button type="button" onClick={() => setSure(false)}>Cancelar</button></> : <button type="button" class="plain danger" onClick={() => setSure(true)}>{label}</button>;
+}
+/** Trocar o texto por um campo tira o foco de quem usa teclado; ele vai para o campo. */
+export function Edit({ value }: { value: string }) { const el = useRef<HTMLInputElement>(null); useLayoutEffect(() => el.current?.focus(), []); return <input class="grow" name="text" defaultValue={value} aria-label="Texto" ref={el} />; }
 export const Field = ({ label, children }: { label: string; children: ComponentChildren }) => <label><span class="soft">{label}</span>{children}</label>;
 export const formData = (e: Event): Record<string, string> => { e.preventDefault(); return Object.fromEntries(new FormData(e.currentTarget as HTMLFormElement)) as Record<string, string>; };
 export const when = (ms: number): string => new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });

@@ -17,5 +17,6 @@
   // Publicar não apaga as variáveis comuns gravadas no painel da Cloudflare. Sem isto, apagaria.
   "keep_vars": true,
   "vars": { "DATABASE": "d1", "NEXUS_ENV": "homologacao" },
-  "observability": { "enabled": true, "head_sampling_rate": 0.1 }
+  // Só os erros que a central escreve. O registro automático de cada pedido guardava IP, cidade, coordenadas e CEP de quem acessa.
+  "observability": { "redact_query_string": true, "logs": { "enabled": true, "head_sampling_rate": 0.1, "invocation_logs": false } }
 }

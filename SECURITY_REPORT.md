@@ -64,7 +64,59 @@ Informativo: o `Cargo.lock` cita `zbus` 4.4.0, com o aviso RUSTSEC-2026-0724 (ne
 | Comando livre vindo de outro aparelho | Lista fechada; na Web e no computador, executar exige um toque | Teste |
 | Dado pessoal no diagnóstico | Só códigos e números; o painel não vê a conta | Teste |
 
+| Visita ou chamada por `http://` | Achado em 29/12/2026 na central publicada: as páginas abriam sem cifra e sem HSTS. Agora mandam HSTS e passam para https; a API responde 308 | Teste e navegador; na central, depois da publicação |
+
 Limite: quem controlar a conta Google do proprietário pode publicar, mas só um APK assinado com a chave oficial, que não está na central.
+
+## Portão de pré-lançamento: 30 requisitos
+
+29/12/2026. Vale para a central, a Web, o computador e o POCO na branch de voz. **Aprovado** aqui quer dizer provado por teste automático, leitura do código ou consulta ao serviço real, como está escrito. Nada é homologação em celular, e este quadro não declara o produto seguro.
+
+Resultado: 21 aprovados, 4 corrigidos, 3 pendentes, 2 não aplicáveis. Os corrigidos só valem na central depois de publicados. Repetido agora: 2, 4 (Firebase), 8, 19, 20, 21, 25, 29 e 30. O resto não mudou desde a última prova.
+
+| Nº | Requisito | Antes e falha encontrada | Gravidade | Correção | Teste e evidência | Situação |
+|---|---|---|---|---|---|---|
+| 1 | Chaves de API só no servidor | Já estavam no cofre do Worker. Sem falha | | | `secrets.ts` na suíte; a API da Cloudflare mostra os segredos só como `secret_text` | Aprovado |
+| 2 | Histórico do Git | Sem segredo real | | | Gitleaks 8.28.0: 54 commits aqui, 1 marcação (valor fictício de teste); 235 no POCO, 580 marcações em nomes de teste, hashes e evidências | Aprovado |
+| 3 | Trocar credencial comprometida | Nenhuma comprometida foi encontrada | | Nada foi trocado | Requisitos 2 e 29 | Não aplicável |
+| 4 | Acesso direto ao banco | D1 e KV não têm endereço público | | | Leitura anônima real no Firestore: 403. Storage: não existe. Realtime Database: não verificado, endereço bloqueado neste ambiente | Aprovado |
+| 5 | Isolamento por usuário | Toda consulta pessoal leva a conta. O Firebase só faz login; não guarda dado | | | `account.test.ts`; regras do Firebase negam tudo, 21 de 21 no emulador oficial | Aprovado |
+| 6 | Cifra | HTTPS e AES-256 em repouso no D1; credencial guardada só como resumo; Android usa o Keystore | | | Leitura do código. Não há cifra de ponta a ponta | Aprovado |
+| 7 | Autenticação e autorização no servidor | Sem falha | | | `security.test.ts` testa toda rota do painel com credencial de aparelho | Aprovado |
+| 8 | Registros sem dado pessoal | O registro automático da Cloudflare guardava IP, cidade, coordenadas aproximadas e CEP em 10% dos acessos. Credencial e cookie já saíam mascarados. Só quem administra a conta Cloudflare via | Média | `invocation_logs` desligado e endereço sem parâmetros; ficam só os erros da central | Consulta aos registros reais, lendo só nomes de campos; teste que falhava antes | Corrigido, falta publicar |
+| 9 | Campos adulterados e privilégio | Contrato fechado recusa campo a mais; conta não tem papel | | | `account`, `security` | Aprovado |
+| 10 | Cookies e sessões | `__Host-`, `HttpOnly`, `Secure`, `SameSite=Strict`; painel dura uma hora | | | `e2e.mjs` | Aprovado |
+| 11 | Hash de senhas | Não existe senha própria; o login é do Google | | | Leitura do código | Não aplicável |
+| 12 | Limite de tentativas e de uso | Freio por endereço, conta e aparelho | | | `security.test.ts`. O freio de rajada é aproximado; os tetos diários são exatos | Aprovado |
+| 13 | Robôs | App Check com reCAPTCHA só mede; ainda não barra | Média | Nenhuma: exigir antes de provar o Android derrubaria usuários | A prova real da Web foi aceita em 28/12/2026 | Pendente: registrar o Android no Firebase e decidir exigir |
+| 14 | SQL parametrizado | Sem falha | | | `db.ts` só aceita parâmetros; ZAP e Semgrep (rodada anterior) sem injeção de SQL | Aprovado |
+| 15 | Entradas | Sem falha | | | Todo corpo passa pelo contrato, com tamanho máximo | Aprovado |
+| 16 | Endereços e conteúdo escapados | Sem falha | | | Nota com `<img onerror>` continua texto em `e2e.mjs` | Aprovado |
+| 17 | Envio de arquivos | O conteúdo decide o tipo; tamanho limitado | | | `security.test.ts`; versões conferem tamanho e soma por pedaço | Aprovado |
+| 18 | Respostas mínimas | `/v1/config` só traz a configuração pública do Firebase | | | Consulta ao site no ar | Aprovado |
+| 19 | Cabeçalhos | Páginas sem HSTS | Média | HSTS nas páginas | Teste e navegador. No ar, as páginas ainda estão sem ele | Corrigido, falta publicar |
+| 20 | HTTPS | `http://` abria sem cifra | Média | Página passa para https; API responde 308 | Teste que falhava antes | Corrigido, falta publicar |
+| 21 | Dependências | 0 conhecidas no que é entregue. `zbus` está no `Cargo.lock`, mas não é compilado | Baixa | Nenhuma necessária | `npm audit`: 0. Base OSV: 0 em 60 componentes do APK, com um componente falho de controle detectado | Aprovado |
+| 22 | Injeção de instruções | Fonte é dado, não ordem; o comando sai de regra fixa, nunca do texto do modelo | | | `core`, `ask`, `e2e.mjs`. Nenhum filtro pega tudo | Aprovado |
+| 23 | Atualização do APK | Pacote, certificado, versão maior e soma conferidos | | | `releases.test.ts` e ponta a ponta com APK de teste. Nenhum APK oficial foi publicado ainda | Pendente: provar com o APK oficial |
+| 24 | Memória, conversas e gravações | Conversa só sincroniza se a pessoa ligar; o app não guarda áudio por padrão e apaga o diagnóstico de voz com o histórico | | | `account`; testes do núcleo do POCO | Aprovado |
+| 25 | Permissões e componentes do Android | 8 componentes abertos: 3 exigem permissão do sistema; os outros conferem quem chama ou só abrem tela | | | `OtherAppsTest`, 8 execuções; retirar as proteções faz as 8 falharem | Aprovado |
+| 26 | Comando remoto | Só aparelho da conta, lista fechada e toque para executar | | | `operations`, `commands.rs` | Aprovado |
+| 27 | Repetição de comando | Um executor por vez, id único e credencial de dois minutos; executor sumido vira pausa | | | Pedidos simultâneos em teste | Aprovado |
+| 28 | Rotas do painel | Só a conta Google do proprietário; ação sensível pede login recente | | | Toda rota testada sem credencial | Aprovado |
+| 29 | Segredo dentro do APK | O APK de teste não tem: 1 marcação, texto do ONNX Runtime | | | Gitleaks e busca por formatos conhecidos em código, bibliotecas e recursos | Pendente: repetir no APK oficial assinado |
+| 30 | Indexação | Páginas e painel já tinham `noindex`; as respostas da API não | Baixa | `X-Robots-Tag: noindex` em toda resposta da API | Teste que falhava antes | Corrigido, falta publicar |
+
+**Ferramentas desta rodada**
+
+| Ferramenta | Situação |
+|---|---|
+| Cloudflare, por conector | Usada só para leitura. Achou o requisito 8 |
+| Context7 | Usada: confirmou a opção oficial dos registros |
+| Sentry | Conectado, com 0 projetos: não há dado para analisar |
+| Serena | Projeto ativado; a busca de referências passou de 60 s e foi abandonada |
+| Security Guidance e Session Report | Não instalados aqui. No lugar: Gitleaks, base OSV, `npm audit`, leitura do código |
+| Semgrep | Não instalado nesta sessão. Vale a rodada anterior, abaixo |
 
 ## Matriz dos 80 critérios
 

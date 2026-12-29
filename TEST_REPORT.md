@@ -1,10 +1,10 @@
 # Relatório de testes
 
-28/12/2026, revisão deste commit. Cada linha diz onde rodou. Os serviços com credencial real foram provados pela própria central; resultados na seção 4. Nada foi testado em emulador Android nem em aparelho físico.
+29/12/2026, revisão deste commit. Cada linha diz onde rodou. Os serviços com credencial real foram provados pela própria central; resultados na seção 4. Nada foi testado em emulador Android nem em aparelho físico.
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 382 de 382, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 447 de 447, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6`, `28ab24d` e `fbdbc3d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
 
@@ -12,7 +12,7 @@ A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d
 
 | O quê | Resultado |
 |---|---|
-| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 20 de 20 etapas: robô, entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
+| Web em Chromium, 393 px e 1280 px, `apps/web/test/e2e.mjs` | 23 de 23 etapas: robô, apagar com volta, teclado, avisos, entrada, conversa, fontes, memória, Markdown, revisão, dois aparelhos, sem rede, painel, confirmação, exclusão |
 | Entrada com Google, `apps/web/test/entrar.mjs`. SDK oficial e política de segurança reais; servidores do Google **simulados** | 11 de 11 etapas: login, prova do App Check, recusa de assinatura falsa, vínculo, janela fechada, reCAPTCHA bloqueado |
 | Aplicativo Linux compilado, em tela virtual, `apps/desktop/e2e.mjs` | 9 de 9 etapas, com cofre do sistema e recusa de comandos fora da lista |
 | Regras nativas do computador, `cargo test --lib` | 8 de 8 |
@@ -22,9 +22,10 @@ A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d
 | Código do aplicativo 0.16.0 (mesma revisão, sem mudança) falando com esta central em execução local; rede externa **simulada** | 30 de 30, nenhum pulado: cadastro, pergunta, resposta contestada, dois aparelhos, sincronização, revogação |
 | O mesmo, com o SDK novo no lugar do antigo, numa cópia temporária | 32 de 32, nenhum pulado |
 | Esquema do Supabase em PostgreSQL 16 local | A chave de serviço lê e grava; anônimo e autenticado são recusados |
-| Publicação, `wrangler deploy --dry-run` | Monta: 73 KB comprimidos |
+| Publicação, `wrangler deploy --dry-run` | Monta: 85 KB comprimidos |
 | `npm audit` | 0 vulnerabilidades conhecidas |
 | ZAP, Semgrep, ESLint, Gitleaks, OSV-Scanner e emulador do Firebase | [SECURITY_REPORT.md](SECURITY_REPORT.md), seção Ferramentas |
+| Chrome DevTools: contraste, memória, desempenho, Lighthouse | [Auditoria de interface](docs/ux/AUDITORIA-2026-12-29.md) |
 | Varredura de chaves no repositório | Só valores fictícios dos testes |
 | Código do Windows, `cargo check` para `x86_64-pc-windows-gnu` | Sem erros. Só verificação de tipos: não gerou nem abriu instalador |
 
@@ -57,6 +58,18 @@ Não provado: publicar e baixar na central publicada, instalar por cima num celu
 | `/v1/version`, 25 pedidos | p50 48 ms, p95 81 ms |
 
 Repetido em 28/12/2026, 22:30 UTC, na revisão `6e1225f`: 30 de 30 verificações. O login antigo por segredo agora é recusado para todos; só a conta Google entra no painel.
+
+Repetido em 29/12/2026, 00:01 UTC, depois do PR 21 (`976e83c`): 30 de 30.
+
+| Operação final, central publicada | Resultado |
+|---|---|
+| Migração 0007 no D1 real | Aplicada; tabelas novas presentes, contas e conhecimento preservados |
+| Atualização, operações, diagnóstico, versões e relatórios do painel, sem credencial | Todos 401 |
+| Contrato publicado | Traz as rotas novas e nenhuma rota do painel |
+| Instalador Windows, numa máquina Windows do GitHub | Instalou e abriu com janela. Sem login, sem assinatura |
+| Páginas no Chromium, 393 e 1280 px | Início, entrada e painel abrem sem corte; sem rede, o início abre |
+
+Não provado na central publicada: publicar um APK, baixar com conta e passar uma operação entre dois aparelhos. Nenhuma versão foi publicada ainda.
 
 ## 4. Reais, com credenciais, executados pela própria central
 

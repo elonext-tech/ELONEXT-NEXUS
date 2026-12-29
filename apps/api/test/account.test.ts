@@ -30,7 +30,7 @@ describe('acesso', () => {
     expect((await n.call('POST', '/v1/ask', '{quebrado', { token })).status).toBe(400);
     expect((await n.ask(token, 'oi', { admin: true })).status).toBe(400);
     expect((await n.call('GET', '/v1/ask', undefined, { token })).status).toBe(405);
-    expect((await n.call('POST', '/v1/search', { query: 'x'.repeat(3_000_000) }, { token })).status).toBe(413);
+    expect((await n.call('POST', '/v1/search', { query: 'x'.repeat(9_000) }, { token })).status).toBe(413);
     expect((await n.call('GET', '/v1/nada', undefined, { token })).status).toBe(404);
   });
   test('PATCH pelo cabeçalho, para clientes Java; nenhum outro método pode ser trocado', async () => {

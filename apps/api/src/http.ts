@@ -8,7 +8,7 @@ export class ApiError extends Error {
   readonly code: string; readonly retryAfter: number | undefined;
   constructor(code: string, detail = '', retryAfter?: number) { super(detail || TITLES[code]); this.code = code; this.retryAfter = retryAfter; }
 }
-export const BASE_HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" };
+export const BASE_HEADERS = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" };
 export const json = (v: unknown, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(v), { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', ...headers } });
 export function problem(e: ApiError, requestId: string): Response {
   const status = ERRORS[e.code] ?? 500;
