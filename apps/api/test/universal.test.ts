@@ -43,6 +43,14 @@ describe('atualização oficial', () => {
     const file = signed({ code: 1900 }), r = await n.call('POST', '/admin/v1/releases', { platform: 'android', channel: 'stable', size: file.length + 5, sha256: sha(file) }, { headers: h }); expect((await fetchRaw(`/admin/v1/releases/${r.json.id}?part=0`, { method: 'PUT', body: file, headers: { ...h, 'x-sha256': sha(file) } })).status).toBe(400);
     expect((await n.call('POST', '/admin/v1/releases/' + r.json.id, { action: 'publish' }, { headers: h })).status).toBe(409);   // incompleto
   });
+  test('sem espaço gratuito, sai a versão mais antiga e nunca a publicada mais nova', async () => {
+    await start(); const h = await n.admin(), begin = (size: number) => n.call('POST', '/admin/v1/releases', { platform: 'android', channel: 'stable', size, sha256: 'a'.repeat(64) }, { headers: h }), codes = async () => (await n.sql('SELECT version_code c FROM releases WHERE status<>\'uploading\' ORDER BY c')).map((x: any) => x.c);
+    await upload(h, signed({ code: 1800 })); await upload(h, signed({ code: 1810 })); expect(await codes()).toEqual([1800, 1810]);
+    await n.sql('UPDATE releases SET size=330000000'); const big = await begin(330_000_000); expect(big.status).toBe(200); expect(await codes()).toEqual([1810]);
+    const full = await begin(300_000_000); expect(full.status).toBe(409); expect(full.json.detail).toContain('espaço gratuito'); expect(await codes()).toEqual([1810]);
+    expect((await begin(500_000_000)).status).toBe(400);
+  });
+  test('o dono confere o arquivo publicado, sem contar como download', async () => { await start(); const h = await n.admin(), d = await n.device(), file = signed({ code: 1800 }); await upload(h, file); const { id } = (await latest(d.token)).json.update; expect(sha((await fetchRaw('/admin/v1/releases/' + id, { headers: h })).body)).toBe(sha(file)); expect((await fetchRaw('/admin/v1/releases/' + id)).status).toBe(401); expect((await n.call('GET', '/admin/v1/releases', undefined, { headers: h })).json.items[0].downloads).toBe(0); });
   test('pedaço que chega diferente é recusado', async () => { await start(); const h = await n.admin(), file = signed({ code: 1800 }), r = await n.call('POST', '/admin/v1/releases', { platform: 'android', channel: 'stable', size: file.length, sha256: sha(file) }, { headers: h }); const x = await fetchRaw(`/admin/v1/releases/${r.json.id}?part=0`, { method: 'PUT', body: Buffer.alloc(file.length), headers: { ...h, 'x-sha256': sha(file) } }); expect(x.status).toBe(400); expect(x.body.toString()).toContain('soma'); });
   test('canal Beta não chega ao Stable; quem está no Beta recebe a maior das duas', async () => {
     await start(); const h = await n.admin(), d = await n.device(); await upload(h, signed({ code: 1800 })); await upload(h, signed({ code: 1810 }), { channel: 'beta' }); const q = (c: string) => `platform=android&channel=${c}&version_code=1700&sdk=36&abi=arm64-v8a`;
