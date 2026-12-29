@@ -5,7 +5,7 @@ mod files;
 use commands::{plan, Action, Command};
 use serde::Serialize;
 use std::{fs, path::PathBuf, process, sync::Mutex, thread, time::Duration};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
@@ -16,12 +16,12 @@ const SERVER: &str = match option_env!("NEXUS_SERVER") { Some(s) => s, None => "
 struct Folders(Mutex<Vec<PathBuf>>);
 
 #[derive(Serialize)]
-struct Info { os: &'static str, server: &'static str, commands: &'static [&'static str] }
+struct Info { version: String, os: &'static str, server: &'static str, commands: &'static [&'static str] }
 #[derive(Serialize)]
 struct Found { name: String, path: PathBuf }
 
 #[tauri::command]
-fn platform_info() -> Info { Info { os: commands::os().id(), server: SERVER, commands: commands::os().commands() } }
+fn platform_info(app: AppHandle) -> Info { Info { version: app.package_info().version.to_string(), os: commands::os().id(), server: SERVER, commands: commands::os().commands() } }
 
 fn vault() -> Result<keyring::Entry, String> { keyring::Entry::new("tech.elonext.nexus", "dispositivo").map_err(|_| "O cofre do sistema não está disponível.".into()) }
 #[tauri::command(async)]
@@ -96,14 +96,49 @@ fn open_file(app: AppHandle, f: State<Folders>, path: PathBuf) -> Result<(), Str
     app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|_| "Não consegui abrir o arquivo.".into())
 }
 
+/// A cápsula sobre os outros programas: aparece quando a janela principal sai da frente e some quando ela volta.
+#[derive(Default)]
+struct Ghost(Mutex<Capsule>);
+#[derive(Default, Clone)]
+struct Capsule { state: String, ready: bool, front: bool }
+#[derive(Serialize, Clone)]
+struct Face { state: String, level: f32 }
+
+fn cover(app: &AppHandle, change: impl FnOnce(&mut Capsule)) -> Option<Capsule> {
+    let g = app.state::<Ghost>();
+    let c = { let mut c = g.0.lock().ok()?; change(&mut c); c.clone() };
+    let w = app.get_webview_window("ghost")?;
+    if c.ready && !c.front && !c.state.is_empty() {
+        if !w.is_visible().unwrap_or(true) {
+            // No alto e no centro da tela em que o programa está, longe da bandeja e do relógio.
+            if let Ok(Some(m)) = w.primary_monitor() { let (p, s, k) = (m.position(), m.size(), m.scale_factor()); let _ = w.set_position(tauri::PhysicalPosition::new(p.x + (s.width as i32 - (88.0 * k) as i32) / 2, p.y + (6.0 * k) as i32)); }
+            let _ = w.show();
+        }
+    } else { let _ = w.hide(); }
+    Some(c)
+}
+#[tauri::command]
+fn ghost(app: AppHandle, state: String, level: f32) { cover(&app, |c| c.state = state.clone()); let _ = app.emit_to("ghost", "ghost", Face { state, level }); }
+#[tauri::command]
+fn ghost_ready(app: AppHandle) { if let Some(c) = cover(&app, |c| c.ready = true) { let _ = app.emit_to("ghost", "ghost", Face { state: c.state, level: 0.0 }); } }
+#[tauri::command]
+fn ghost_open(app: AppHandle) { front(&app); }
+fn front(app: &AppHandle) { if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); } }
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, e| {
-            if e.state() == ShortcutState::Pressed { if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); } }
+            if e.state() == ShortcutState::Pressed { front(app); }
         }).build())
+        .manage(Ghost(Mutex::new(Capsule { front: true, ..Default::default() })))
+        .on_window_event(|w, e| if w.label() == "main" { match e {
+            WindowEvent::Focused(f) => { let f = *f; cover(w.app_handle(), |c| c.front = f); }
+            WindowEvent::Destroyed => w.app_handle().exit(0),   // sem a janela principal, a cápsula não fica sozinha
+            _ => {}
+        } })
         .setup(|app| {
             let saved = app.path().app_config_dir().ok().and_then(|d| fs::read(d.join("folders.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             app.manage(Folders(Mutex::new(saved)));
@@ -111,7 +146,7 @@ pub fn run() {
             if let Err(e) = app.global_shortcut().register("CmdOrCtrl+Shift+E") { eprintln!("atalho indisponível: {e}"); }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file])
+        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file, ghost, ghost_ready, ghost_open])
         .run(tauri::generate_context!())
         .expect("falha ao abrir o ELONEXT");
 }

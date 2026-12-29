@@ -2,23 +2,19 @@ import { blocks, spans } from './markdown.ts';
 import { secured } from '@nexus/core';
 import { identity, type RobotState } from '@nexus/design';
 import type { ComponentChildren } from 'preact';
+import { onSound } from './voice.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 const safe = secured(location.href); if (safe) location.replace(safe);   // quem digitou http:// não fica numa página sem cifra
 /** Ícone oficial quando houver; até lá, só o texto. */
 export const Icon = ({ name }: { name: string }) => identity.icons[name] ? <img src={identity.icons[name]} alt="" width={22} height={22} /> : null;
 export const Brand = ({ title }: { title: string }) => <h1>{identity.logo ? <img class="brand" src={identity.logo} alt={title} /> : title}</h1>;
-/** Lugar do robô oficial: imagem parada primeiro, 3D só quando a tela está livre, visível e com movimento permitido. */
-export function Robot({ state, label }: { state: RobotState; label: string }) {
-  const el = useRef<HTMLSpanElement>(null), box = useRef<HTMLDivElement>(null), text = useRef<HTMLSpanElement>(null), first = useRef(state),  live = useRef<{ state(s: RobotState): void; stop(): void } | null>(null), r = identity.robot;
-  useEffect(() => {
-    if (!r || matchMedia('(prefers-reduced-motion:reduce)').matches) return; let gone = false;
-    const seen = new IntersectionObserver((e) => { if (!e[0]?.isIntersecting) return; seen.disconnect(); setTimeout(() => void r.load().then((m) => { if (!gone && el.current) { live.current = m.mount(el.current); live.current.state(first.current); } }, () => {}), 500); }); seen.observe(el.current!);
-    return () => { gone = true; seen.disconnect(); live.current?.stop(); };
-  }, []);
+/** GHOST ONE: a cápsula do Android, com os mesmos quadros do robô original. O som chega por `sound`, de quem já está ouvindo ou falando. */
+export function Robot({ state }: { state: RobotState }) {
+  const el = useRef<HTMLCanvasElement>(null), first = useRef(state), live = useRef<{ state(s: RobotState): void; level(v: number): void; stop(): void } | null>(null), r = identity.robot;
+  useEffect(() => { let gone = false; void r?.load().then((m) => { if (!gone && el.current) { live.current = m.mount(el.current); live.current.state(first.current); } }, () => {}); const off = onSound((v) => live.current?.level(v)); return () => { gone = true; off(); live.current?.stop(); }; }, []);
   useEffect(() => { first.current = state; live.current?.state(state); }, [state]);
-  useLayoutEffect(() => { if (box.current) box.current.style.width = `${44 + (text.current?.offsetWidth ?? 0)}px`; }, [label]);
   /* O leitor de tela já ouve o resultado na conversa; repetir aqui seria ruído. */
-  return r ? <div class="robot" ref={box} data-state={state} aria-hidden="true"><span ref={el}><img src={r.poster} alt="" /></span>{label && <span ref={text}>{label}</span>}</div> : null;
+  return r ? <div class="robot" data-state={state} aria-hidden="true"><canvas ref={el} /></div> : null;
 }
 /** Aviso sempre à vista, com saída própria. Vazio, não ocupa lugar. */
 export const Notice = ({ text, tone = 'danger', onClose }: { text: string; tone?: 'danger' | 'warning' | 'accent'; onClose?(): void }) => text ? <div class="notice" role={tone === 'danger' ? 'alert' : 'status'}><span class={'grow ' + tone}>{text}</span>{onClose && <button type="button" class="plain" onClick={onClose}>Fechar</button>}</div> : null;

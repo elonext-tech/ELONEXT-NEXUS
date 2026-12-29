@@ -1,0 +1,57 @@
+# Código aprovado na main → testes → instalador do Windows → prova de instalação → central. A publicação passa pelo computador que assina.
+# Sem segredo: o Actions se identifica com uma credencial de curta duração, e só o segundo trabalho pode pedi-la.
+name: Versão para computador
+on:
+  push:
+    branches: [main]
+    paths: ['apps/desktop/**', 'apps/web/src/**', 'apps/web/*.html', 'packages/**', '.github/workflows/versao-computador.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: versao-computador-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NEXUS_SERVER: https://elonext-nexus.junhodorval649.workers.dev
+jobs:
+  compilar:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node scripts/versao-computador.ts saida
+      - run: npm run check
+      - run: npm run build
+      - run: cargo test --lib --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - run: npm run build -w apps/desktop -- --bundles nsis
+      - name: Instala, abre e remove
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/ELONEXT/*.exe" | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'não instalou' }
+          $p = Start-Process $exe.FullName -PassThru; Start-Sleep 15; $p.Refresh()
+          if ($p.HasExited) { throw "fechou sozinho, código $($p.ExitCode)" }
+          if ($p.MainWindowTitle -ne 'ELONEXT') { throw "sem janela: '$($p.MainWindowTitle)'" }
+          Stop-Process $p
+          Copy-Item $setup.FullName saida/ELONEXT-setup.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: instalador, path: saida/, retention-days: 7, if-no-files-found: error }
+  entregar:
+    needs: compilar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with: { name: instalador, path: saida }
+      - run: python3 scripts/entregar.py "$NEXUS_SERVER" saida/ELONEXT-setup.exe saida/versao.json

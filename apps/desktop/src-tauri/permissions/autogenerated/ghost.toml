@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ghost"
+description = "Enables the ghost command without any pre-configured scope."
+commands.allow = ["ghost"]
+
+[[permission]]
+identifier = "deny-ghost"
+description = "Denies the ghost command without any pre-configured scope."
+commands.deny = ["ghost"]

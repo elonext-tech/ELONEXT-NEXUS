@@ -4,12 +4,21 @@ type Rec = { lang: string; interimResults: boolean; start(): void; abort(): void
 const make = (): Rec | null => { const C = (globalThis as any).SpeechRecognition ?? (globalThis as any).webkitSpeechRecognition; return C ? new C() : null; };
 export const canListen = (): boolean => !!((globalThis as any).SpeechRecognition ?? (globalThis as any).webkitSpeechRecognition);
 export const canSpeak = (): boolean => 'speechSynthesis' in globalThis;
+type Heard = (level: number) => void;
+const ears = new Set<Heard>(); let talkers: ((on: boolean) => void)[] = [];
+/**
+ * O navegador não entrega o volume, e abrir outro microfone só para desenhar seria errado. O sinal que existe é cada palavra
+ * reconhecida ou falada: as barras sobem com ela e descem no silêncio.
+ */
+export const onSound = (f: Heard): (() => void) => { ears.add(f); return () => { ears.delete(f); }; };
+export const onTalk = (f: (on: boolean) => void): (() => void) => { talkers.push(f); return () => { talkers = talkers.filter((x) => x !== f); }; };
+const sound = (v: number): void => ears.forEach((f) => f(v)), talk = (on: boolean): void => talkers.forEach((f) => f(on));
 const WHY: Record<string, string> = { 'not-allowed': 'O microfone não foi autorizado.', 'service-not-allowed': 'O microfone não foi autorizado.', 'no-speech': 'Não ouvi nada.', network: 'O reconhecimento de voz precisa de internet.', 'audio-capture': 'Não encontrei um microfone.' };
 /** Devolve como parar. Só escuta depois de um toque, uma frase por vez. */
 export function listen(on: { text(t: string, final: boolean): void; end(problem?: string): void }): () => void {
   const r = make(); if (!r) { on.end('Este navegador não tem reconhecimento de voz.'); return () => {}; }
   let problem: string | undefined; r.lang = 'pt-BR'; r.interimResults = true;
-  r.onresult = (e) => { const last = e.results[e.results.length - 1]; on.text(last[0].transcript, last.isFinal); }; r.onerror = (e) => { if (e.error !== 'aborted') problem = WHY[e.error] ?? 'A voz não funcionou agora.'; }; r.onend = () => on.end(problem); r.start(); return () => r.abort();
+  r.onresult = (e) => { const last = e.results[e.results.length - 1]; sound(0.55 + last[0].transcript.length % 5 / 10); on.text(last[0].transcript, last.isFinal); }; r.onerror = (e) => { if (e.error !== 'aborted') problem = WHY[e.error] ?? 'A voz não funcionou agora.'; }; r.onend = () => on.end(problem); r.start(); return () => r.abort();
 }
-export function speak(text: string): void { if (!canSpeak()) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(plain(text).replace(/\[\d+\]/g, '')); u.lang = 'pt-BR'; const v = speechSynthesis.getVoices().find((x) => x.lang === 'pt-BR' && x.localService); if (v) u.voice = v; speechSynthesis.speak(u); }
-export const silence = (): void => { if (canSpeak()) speechSynthesis.cancel(); };
+export function speak(text: string): void { if (!canSpeak()) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(plain(text).replace(/\[\d+\]/g, '')); u.lang = 'pt-BR'; const v = speechSynthesis.getVoices().find((x) => x.lang === 'pt-BR' && x.localService); if (v) u.voice = v; u.onstart = () => talk(true); u.onend = u.onerror = () => talk(false); u.onboundary = (e) => sound(0.5 + (e.charLength || 4) % 6 / 10); speechSynthesis.speak(u); }
+export const silence = (): void => { if (canSpeak()) { speechSynthesis.cancel(); talk(false); } };

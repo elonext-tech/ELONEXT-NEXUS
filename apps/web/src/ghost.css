@@ -1,0 +1,5 @@
+/* Janela flutuante do computador: só a cápsula, sem fundo. */
+html, body { margin: 0; background: transparent; overflow: hidden; }
+button { all: unset; display: block; cursor: pointer; border-radius: 25px; }
+button:focus-visible { outline: 2px solid #A0CCEF; outline-offset: -3px; }
+canvas { display: block; width: 88px; height: 50px; }

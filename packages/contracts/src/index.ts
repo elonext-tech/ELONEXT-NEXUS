@@ -67,8 +67,12 @@ export const schemas: Record<string, Schema> = {
   AdminKnowledge: obj({ action: str(12, { enum: ['approve', 'reject', 'quarantine', 'edit', 'archive'] }), body: str(8000), reason: str(500) }, ['action']),
   AdminReview: obj({ action: str(5, { enum: ['right', 'wrong', 'fix'] }), text: str(4000) }, ['action']),
   AdminIngest: obj({ items: list(obj({ title: str(500, { minLength: 1 }), body: str(8000, { minLength: 1 }), url: str(2000), source: str(60, { minLength: 1 }), license: str(100, { minLength: 1 }), author: str(300), topic: str(40), language: str(5), published_at: str(30) }, ['title', 'body', 'source', 'license']), 50) }, ['items']),
-  AdminRelease: obj({ platform: str(10, { enum: ['android', 'windows', 'linux', 'macos'] }), channel: str(10, { enum: ['stable', 'beta'] }), size: int({ minimum: 1, maximum: 400 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), notes: str(4000), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$', description: 'Só para computador. No Android, a versão sai do APK.' }) }, ['platform', 'channel', 'size', 'sha256']),
-  AdminReleaseAction: obj({ action: str(10, { enum: ['publish', 'withdraw', 'discard'] }) }, ['action']),
+  AdminRelease: obj({ platform: str(10, { enum: ['android', 'windows', 'linux', 'macos'] }), channel: str(10, { enum: ['stable', 'beta'] }), size: int({ minimum: 1, maximum: 400 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), notes: str(4000), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$', description: 'Só para computador. No Android, a versão sai do APK.' }), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 200) }, ['platform', 'channel', 'size', 'sha256']),
+  AdminReleaseAction: obj({ action: str(10, { enum: ['publish', 'withdraw', 'discard', 'promote'] }) }, ['action']),
+  AdminPublisher: obj({ action: str(10, { enum: ['approve', 'revoke'] }), code: str(20), id: str(64) }, ['action']),
+  PublisherPair: obj({ name: str(40, { minLength: 1, pattern: '^[\\w À-ÿ.-]+$' }) }, ['name']),
+  PublisherAction: obj({ action: str(10, { enum: ['publish', 'discard'] }) }, ['action']),
+  Build: obj({ platform: str(10, { enum: ['android', 'windows'] }), version_code: int({ minimum: 1, maximum: 999_999_999 }), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$' }), size: int({ minimum: 1, maximum: 100 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 50), notes: str(4000), proof: str(4096, { minLength: 1, description: 'Declaração do GitHub com a soma deste arquivo. Quem assina confere por conta própria.' }) }, ['platform', 'version_code', 'version_name', 'size', 'sha256', 'hashes', 'proof']),
   AdminRestore: obj({ ndjson: str(1_400_000, { minLength: 1 }), sha256: str(64) }, ['ndjson']),
 };
 
@@ -76,7 +80,7 @@ export const ERRORS: Record<string, number> = {
   invalid_request: 400, unauthorized: 401, forbidden: 403, reauth_required: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
   rate_limited: 429, quota_exhausted: 429, internal: 500, unavailable: 503,
 };
-type Op = [method: string, path: string, summary: string, body: string | null, response: string, auth: 'none' | 'device' | 'admin'];
+type Op = [method: string, path: string, summary: string, body: string | null, response: string, auth: 'none' | 'device' | 'admin' | 'publisher' | 'github'];
 export const OPERATIONS: Op[] = [
   ['get', '/v1/health', 'Estado do serviço e do banco', null, 'Any', 'none'],
   ['get', '/v1/version', 'Versão do serviço e do contrato', null, 'Any', 'none'],
@@ -94,6 +98,17 @@ export const OPERATIONS: Op[] = [
   ['post', '/v1/sync', 'Envia e recebe mudanças da memória pessoal', 'SyncRequest', 'SyncResponse', 'device'],
   ['get', '/v1/updates', 'Versão mais nova que serve neste aparelho, ou null', null, 'UpdateResponse', 'device'],
   ['get', '/v1/updates/{id}', 'O arquivo da versão; aceita Range para continuar', null, 'File', 'device'],
+  ['get', '/v1/updates/{id}/pieces', 'Soma de cada pedaço da versão, para baixar só o que mudou', null, 'Any', 'none'],
+  ['get', '/v1/downloads', 'Versões oficiais publicadas, para a página de downloads', null, 'Any', 'none'],
+  ['get', '/v1/downloads/{id}', 'O arquivo oficial, sem conta; aceita Range para continuar', null, 'File', 'none'],
+  ['post', '/v1/publisher/pair', 'O computador que assina pede autorização e recebe um código para o dono aprovar', 'PublisherPair', 'Any', 'none'],
+  ['get', '/v1/publisher', 'Estado da autorização e compilações que esperam assinatura', null, 'Any', 'publisher'],
+  ['get', '/v1/publisher/builds/{id}', 'Um pedaço da compilação, pela soma', null, 'File', 'publisher'],
+  ['post', '/v1/publisher/releases', 'Começa o envio de uma versão assinada', 'AdminRelease', 'Any', 'publisher'],
+  ['put', '/v1/publisher/releases/{id}', 'Envia um pedaço (?part=0…)', null, 'Any', 'publisher'],
+  ['post', '/v1/publisher/releases/{id}', 'Confere o certificado e publica, ou descarta o envio', 'PublisherAction', 'Any', 'publisher'],
+  ['post', '/v1/builds', 'Anuncia uma compilação aprovada nos testes (só o GitHub Actions do projeto)', 'Build', 'Any', 'github'],
+  ['put', '/v1/builds/{id}', 'Envia um pedaço da compilação; o nome é a soma dele', null, 'Any', 'github'],
   ['get', '/v1/operations', 'Operações da conta que mudaram desde a revisão informada', null, 'OperationList', 'device'],
   ['post', '/v1/operations', 'Registra uma operação para este ou outro aparelho', 'OperationRequest', 'Operation', 'device'],
   ['post', '/v1/operations/{id}', 'Pega, atualiza, conclui, cancela ou tenta de novo', 'OperationChange', 'Operation', 'device'],
@@ -127,13 +142,15 @@ export const OPERATIONS: Op[] = [
   ['post', '/admin/v1/releases', 'Começa o envio de uma versão', 'AdminRelease', 'Any', 'admin'],
   ['put', '/admin/v1/releases/{id}', 'Envia um pedaço do arquivo (?part=0…)', null, 'Any', 'admin'],
   ['post', '/admin/v1/releases/{id}', 'Confere e publica, retira ou descarta', 'AdminReleaseAction', 'Any', 'admin'],
+  ['get', '/admin/v1/publishers', 'Computadores autorizados a assinar', null, 'Any', 'admin'],
+  ['post', '/admin/v1/publishers', 'Autoriza pelo código ou retira um assinador', 'AdminPublisher', 'Any', 'admin'],
   ['get', '/admin/v1/reports', 'Relatórios de diagnóstico enviados', null, 'Any', 'admin'],
   ['post', '/admin/v1/maintenance', 'Roda a manutenção agora', null, 'Any', 'admin'],
 ];
 
 const QUERY: Record<string, Array<[string, Schema]>> = {
   '/v1/updates': [['platform', str(10, { enum: ['android', 'windows', 'linux', 'macos'] })], ['package', str(200)], ['channel', str(10, { enum: ['stable', 'beta'] })], ['version_code', int()], ['sdk', int()], ['abi', str(100, { description: 'Separados por vírgula, na ordem de preferência.' })]],
-  '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]],
+  '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher': [['platform', str(10)]],
 };
 const problem = { description: 'Erro padronizado', content: { 'application/problem+json': { schema: ref('Problem') } } };
 export const openapi = {
@@ -143,13 +160,13 @@ export const openapi = {
     for (const [name, schema] of query) params.push({ name, in: 'query', required: false, schema });
     if (['/v1/ask', '/v1/sync', '/v1/feedback'].includes(path)) params.push({ name: 'Idempotency-Key', in: 'header', required: false, schema: str(64), description: 'Repetir com a mesma chave devolve a mesma resposta por 24 h.' });
     (p[path] ??= {})[method] = {
-      summary, ...(params.length ? { parameters: params } : {}), security: auth === 'none' ? [] : auth === 'admin' ? [{ admin: [] }] : [{ device: [] }, { cookie: [] }],
+      summary, ...(params.length ? { parameters: params } : {}), security: auth === 'none' ? [] : auth === 'publisher' || auth === 'github' ? [{ [auth]: [] }] : auth === 'admin' ? [{ admin: [] }] : [{ device: [] }, { cookie: [] }],
       ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: ref(body) } } } } : {}),
       responses: { 200: { description: 'OK', content: response === 'File' ? { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } : { [path.endsWith('/stream') ? 'text/event-stream' : 'application/json']: { schema: ref(response) } } }, default: problem },
     };
     return p;
   }, {}),
-  components: { schemas, securitySchemes: { device: { type: 'http', scheme: 'bearer' }, cookie: { type: 'apiKey', in: 'cookie', name: '__Host-nexus' }, admin: { type: 'apiKey', in: 'cookie', name: '__Host-nexus-admin' } } },
+  components: { schemas, securitySchemes: { device: { type: 'http', scheme: 'bearer' }, cookie: { type: 'apiKey', in: 'cookie', name: '__Host-nexus' }, admin: { type: 'apiKey', in: 'cookie', name: '__Host-nexus-admin' }, publisher: { type: 'http', scheme: 'bearer' }, github: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
 };
 
 /** Validador do subconjunto de JSON Schema usado acima. Devolve os problemas, com o caminho do campo. */

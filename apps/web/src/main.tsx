@@ -11,7 +11,7 @@ import { Store, agenda, type Item, type Outcome } from './store.ts';
 import { Brand, Edit, Field, Icon, Loading, Markdown, Notice, Picture, Robot, Source, Sure, formData, when } from './ui.tsx';
 import { mood } from './mood.ts';
 import { LABEL, Operations } from './operations.ts';
-import { canListen, canSpeak, listen, silence, speak } from './voice.ts';
+import { canListen, canSpeak, listen, onSound, onTalk, silence, speak } from './voice.ts';
 
 interface Turn { q: string; a?: Answer; text: string; status?: string; problem?: string; pending?: Command; /** Não existe aqui: pode ir para outro aparelho da conta. */ offer?: Command }
 type Attachment = NonNullable<Question['attachments']>[number];
@@ -63,7 +63,10 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   const last = (f: (t: Turn) => Turn) => setTurns((all) => { const n = [...all.slice(0, -1), f(all.at(-1)!)]; return n; });
   const finish = (t: Partial<Turn>) => setTurns((all) => { const { status: _, ...old } = all.at(-1)!, n = [...all.slice(0, -1), { ...old, ...t }]; void app.store.put('conversation', { turns: n.slice(-40).map(({ q, a, text }) => ({ q, text, ...(a ? { a: { ...a, steps: undefined } } : {}) })) }, id, !settings.sync_conversations); if (aloud.current && t.text) speak(t.text); return n; });
 
-  async function execute(c: Command): Promise<string> { return await perform(c) ?? 'Este comando não existe aqui. No Android, use o aplicativo ELONEXT.'; }
+  const [doing, setDoing] = useState(false), [talking, setTalking] = useState(false); useEffect(() => onTalk(setTalking), []);
+  const face = mood({ ears: !!ears, busy, doing, talking, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem });
+  const float = app.host.ghost; useEffect(() => { float?.show(face, 0); return float && onSound((v) => float.show(face, v)); }, [face]); useEffect(() => () => float?.show('idle', 0), []);
+  async function execute(c: Command): Promise<string> { setDoing(true); try { return await perform(c) ?? 'Este comando não existe aqui. No Android, use o aplicativo ELONEXT.'; } finally { setDoing(false); } }
   async function perform(c: Command): Promise<string | null> {
     const t = String(c.args.text ?? '');
     if (c.name === 'create_note') { const how = await app.store.keep({ text: t, ...(c.args.about ? { about: String(c.args.about) } : {}) }); return c.args.about ? `${how === 'changed' ? 'Atualizei' : 'Guardei'}. ${yours(t)}` : 'Anotado.'; }
@@ -96,7 +99,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   }
   const attach = async (e: Event) => { const i = e.currentTarget as HTMLInputElement; try { const next = await Promise.all([...i.files ?? []].slice(0, 4).map(readFile)); setFiles(next); setNote(''); } catch (x) { setNote(say(x)); } i.value = ''; };
   const hear = () => { if (ears) { ears(); setEars(null); return; } silence(); const off = listen({ text: (t, final) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p) => { setEars(null); if (p) setNote(p); } }); setEars(() => off); };
-  return <><main><div class="column" aria-live="polite" aria-busy={busy}><Robot {...mood({ ears: !!ears, busy, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem })} />{shared && <Shared app={app} me={mates.me} devices={mates.items} execute={(c) => OWN.includes(c.name) ? perform(c) : app.host.run(c)} onChange={changed} stamp={stamp} />}{!turns.length && <p class="soft">Pergunte algo, anote uma ideia ou peça uma conta.</p>}
+  return <><main><div class="column" aria-live="polite" aria-busy={busy}><Robot state={face} />{!turns.length && <Newer app={app} />}{shared && <Shared app={app} me={mates.me} devices={mates.items} execute={(c) => OWN.includes(c.name) ? perform(c) : app.host.run(c)} onChange={changed} stamp={stamp} />}{!turns.length && <p class="soft">Pergunte algo, anote uma ideia ou peça uma conta.</p>}
     {turns.map((t, i) => <><p class="me" key={'q' + i}>{t.q}</p><Reply key={'a' + i} t={t} app={app} others={others} onSend={async (d) => finish({ text: d ? await sendTo(t.offer!, d) : 'Cancelado.', offer: undefined as never })} onRun={async (yes) => finish({ text: yes ? await execute(t.pending!) : 'Cancelado.', pending: undefined as never })} /></>)}<div ref={end} /></div></main>
     <form class="composer" onSubmit={(e) => { e.preventDefault(); aloud.current = false; void send(text); }}>{note && <p class="warning" role="status">{note}</p>}{files.length > 0 && <div class="row soft">{files.map((f) => f.name).join(', ')}<button type="button" class="plain" onClick={() => setFiles([])}>Retirar</button></div>}
       <div class="row"><textarea class="grow" rows={1} aria-label="Mensagem" placeholder="Mensagem" value={text} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form!.requestSubmit(); } }} /></div>
@@ -147,6 +150,12 @@ function Memory({ app }: { app: App }) {
 }
 
 /** Só aparece o que já foi publicado de verdade no painel. */
+/** No computador: avisa da versão nova e leva à página oficial. Instalar continua sendo decisão da pessoa. */
+function Newer({ app }: { app: App }) {
+  const [name, setName] = useState(''), { host } = app;
+  useEffect(() => { if (host.version) void fetch(host.base + '/v1/downloads').then((r) => r.json()).then((d: { items: { platform: string; channel: string; version_name: string; version_code: number }[] }) => { const [a, b, c] = host.version!.split('.').map(Number) as [number, number, number], up = d.items.find((i) => i.platform === host.name && i.channel === 'stable'); if (up && up.version_code > a * 10_000 + b * 100 + c) setName(up.version_name); }).catch(() => { /* sem rede, sem aviso */ }); }, []);
+  return name ? <div class="card row" role="status"><span class="grow">ELONEXT {name} disponível</span><button onClick={() => void host.run({ name: 'open_site', args: { url: host.base + '/baixar' }, confirm: false } as Command)}>Ver e baixar</button></div> : null;
+}
 function Installers({ app }: { app: App }) {
   const [list, setList] = useState<Release[]>([]); useEffect(() => { void Promise.all((['android', 'windows', 'linux', 'macos'] as const).map((p) => app.client.update(p).catch(() => null))).then((l) => setList(l.filter((r) => r !== null))); }, []); if (!list.length || app.host.name !== 'web') return null;
   return <><h2>Aplicativos</h2>{list.map((r) => <div class="card" key={r.id}><div class="row"><span class="grow">{{ android: 'Android', windows: 'Windows', linux: 'Linux', macos: 'macOS' }[r.platform] ?? r.platform} {r.version_name}<span class="soft"> {(r.size / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB</span></span><a class="button" href={r.path} download>Baixar</a></div>{r.notes && <p class="soft">{r.notes}</p>}{!r.cert_sha256 && <p class="warning soft">Instalador sem assinatura: o sistema vai avisar antes de abrir.</p>}<details><summary class="soft">Conferir o arquivo</summary><p class="soft mono">SHA-256 {r.sha256}</p>{r.cert_sha256 && <p class="soft mono">Certificado {r.cert_sha256}</p>}</details></div>)}</>;
@@ -156,10 +165,12 @@ function Preferences({ app, settings, onSettings, onOut, onNew }: { app: App; se
   const [drop, undo] = useUndo(app.store), [code, setCode] = useState(''), [problem, setProblem] = useState(''), [sure, setSure] = useState(false), [devices, setDevices] = useState<Awaited<ReturnType<NexusClient['devices']>>>(), [login, setLogin] = useState(false);
   const load = () => app.client.devices().then(setDevices, (x) => setProblem(say(x))); useEffect(() => { void load(); if (app.host.name === 'web') app.client.config().then((c) => setLogin(!!c.firebase), () => {}); }, []);
   const set = async (k: keyof Settings, v: boolean) => { setProblem(''); try { onSettings((await app.client.settings({ [k]: v })).settings); } catch (x) { setProblem(say(x)); } };
+  const [floating, setFloating] = useState(() => !!app.host.ghost?.on());
   const option = (k: keyof Settings, label: string, help: string) => <label class="check"><input type="checkbox" checked={!!settings[k]} onChange={(e) => set(k, e.currentTarget.checked)} /><span>{label}<br /><span class="soft">{help}</span></span></label>;
   const save = async () => { try { const a = document.createElement('a'); a.href = URL.createObjectURL(await app.client.exportAccount()); a.download = 'elonext-dados.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch (x) { setProblem(say(x)); } };
   const erase = async () => { try { await app.client.deleteAccount(); await app.store.clear(); await app.offline.clear(); onOut(); } catch (x) { setProblem(say(x)); } };
-  return <main><div class="column"><Notice text={problem} onClose={() => setProblem('')} />
+  return <main><div class="column"><Newer app={app} /><Notice text={problem} onClose={() => setProblem('')} />
+    {app.host.ghost && <><h2>GHOST ONE</h2><label class="check"><input type="checkbox" checked={floating} onChange={(e) => { app.host.ghost!.set(e.currentTarget.checked); setFloating(e.currentTarget.checked); }} /><span>Cápsula sobre outros programas<br /><span class="soft">Aparece no alto da tela quando você sai do ELONEXT. Um clique volta para cá.</span></span></label></>}
     <h2>Privacidade</h2>{option('sync_conversations', 'Sincronizar conversas', 'Desligado, elas ficam só neste aparelho.')}{option('sync_operations', 'Operações entre aparelhos', 'Um aparelho seu pede, outro executa. O pedido fica na central por até 30 dias.')}{option('share_default', 'Contribuir com o conhecimento coletivo', 'Perguntas gerais, sem dado pessoal, podem ajudar outras pessoas.')}{option('allow_training_providers', 'Usar provedores que treinam com o conteúdo', 'Alguns modelos gratuitos usam o que recebem para melhorar. Dado pessoal nunca vai para eles.')}<p class="soft">Ao marcar Errada, a pergunta e a resposta vão para revisão, sem dizer de quem são. Com dado pessoal, não vão.</p><p class="soft">Ao usar Falar, alguns navegadores enviam o áudio ao fabricante para transcrever.</p>
     <h2>Conversas</h2><div class="row"><button onClick={() => onNew()}>Nova conversa</button></div>{app.store.list('conversation').slice(0, 20).map((c) => <div class="card row" key={c.id}><button class="plain grow left" onClick={() => onNew(c.id)}>{c.data.turns?.[0]?.q?.slice(0, 80) ?? 'Conversa'}</button><button class="plain danger" onClick={() => drop(c)}>Apagar</button></div>)}
     <h2>Aparelhos</h2>{!devices && !problem && <Loading />}{devices?.items.map((d) => <div class="card row" key={d.id}><span class="grow">{called(d)}{d.id === devices.current && <span class="soft"> (este)</span>}</span>{d.id !== devices.current && <Sure label="Retirar" ask="Retirar de vez" onYes={() => app.client.removeDevice(d.id).then(load, (x) => setProblem(say(x)))} />}</div>)}<div class="row"><button onClick={() => app.client.link().then((r) => setCode(r.code), (x) => setProblem(say(x)))}>Conectar outro aparelho</button>{code && <strong>{code}</strong>}</div>{code && <p class="soft">Vale por 10 minutos e uma vez só.</p>}

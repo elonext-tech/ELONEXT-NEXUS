@@ -1,0 +1,12 @@
+/** Escolhe a versão do instalador: a do tauri.conf.json ou, se ela já saiu, a seguinte. Uso: node scripts/versao-computador.ts PASTA_DE_SAIDA (com NEXUS_SERVER) */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+const root = new URL('../', import.meta.url), config = new URL('apps/desktop/src-tauri/tauri.conf.json', root), code = (v: number[]): number => v[0]! * 10_000 + v[1]! * 100 + v[2]!;
+export function next(now: string, used: number[]): number[] { const v = now.split('.').map(Number), top = Math.max(0, ...used); while (code(v) <= top) { v[2]!++; if (v[2]! > 99) { v[1]!++; v[2] = 0; } if (v[1]! > 99) { v[0]!++; v[1] = 0; } } return v; }
+/** As novidades ficam em apps/desktop/NOVIDADES.md, uma por linha, escritas para quem usa. */
+export async function main(out: string): Promise<void> {
+  const text = readFileSync(config, 'utf8'), now = (JSON.parse(text) as { version: string }).version, r = await fetch(process.env.NEXUS_SERVER + '/v1/downloads'); if (!r.ok) throw new Error('a central não respondeu: ' + r.status);
+  const used = ((await r.json()) as { items: { platform: string; version_code: number }[] }).items.filter((i) => i.platform === 'windows').map((i) => i.version_code), v = next(now, used), name = v.join('.');
+  writeFileSync(config, text.replace(`"version": "${now}"`, `"version": "${name}"`)); mkdirSync(out, { recursive: true });
+  const notes = readFileSync(new URL('apps/desktop/NOVIDADES.md', root), 'utf8').split('\n').filter((l) => l.startsWith('- ')).join('\n').slice(0, 3500); writeFileSync(out + '/versao.json', JSON.stringify({ platform: 'windows', version_code: code(v), version_name: name, notes })); console.log('versão', name, code(v));
+}
+if (import.meta.main) await main(process.argv[2]!);
