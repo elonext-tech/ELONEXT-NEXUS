@@ -6,6 +6,8 @@
 
 Neste computador, com servidor local: 472 testes simulados, 24 etapas em Chromium real (uma delas cobre o site: indexação, larguras de celular, demonstração sem rede e sem cookie), 11 etapas de login com o SDK real e o Google simulado, 10 etapas do aplicativo Linux e 8 regras nativas. O assinador passou num Windows real do Actions com uma chave de teste. Não provado ainda: assinatura com a chave oficial, instalador do Windows e atualização em aparelho físico.
 
+Identidade única, no mesmo dia: 476 testes, 24, 11 e 10 etapas. Medidas em [docs/ux/IDENTIDADE-2026-12-29.md](docs/ux/IDENTIDADE-2026-12-29.md).
+
 ## 1. Simulados (serviços externos falsos, servidor local)
 
 `npx vitest run`: 450 de 450, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.

@@ -1,3 +1,4 @@
+import '@nexus/design/site/fontes.css';
 import 'virtual:tokens.css';
 import './base.css';
 import { NexusClient, NexusError, type Answer, type Command, type Hit, type Release, type Question, type Settings } from '@nexus/sdk-js';
@@ -116,7 +117,7 @@ function Reply({ t, app, onRun, others, onSend }: { t: Turn; app: App; onRun(yes
     {a?.kind === 'answer' && t.text && DOUBT[a.notice ?? ''] && <p class="warning soft">{DOUBT[a.notice!]}</p>}
     {a?.citations?.some((c) => c.source === 'Wikimedia Commons') && <div class="pictures">{a.citations.map((c) => <figure key={c.n}><Picture url={c.url} title={c.title} /><figcaption class="soft">{c.author}. {c.license}</figcaption></figure>)}</div>}
     {!!a?.citations?.length && <details><summary class="soft">{a.verified ? 'Conferida em' : 'Fontes:'} {a.citations.map((c) => c.source).filter((s, i, l) => l.indexOf(s) === i).join(', ')}</summary>{a.citations.map((c) => <p class="soft">[{c.n}] <Source url={c.url}>{c.title}</Source>. {c.license}{c.date ? `. ${c.date}` : ''}</p>)}</details>}
-    {a && a.id !== 'local' && a.kind === 'answer' && !['clarify', 'ambiguous'].includes(a.notice ?? '') && !t.problem && <div class="row"><span class="grow soft" role="status">{lost && 'Não consegui registrar. Tente de novo.'}</span>{canSpeak() && <button class="plain" onClick={() => speak(t.text)}>Ouvir</button>}{rated ? <span class="soft">{rated === 'wrong' ? 'Obrigado. A pergunta e a resposta foram para revisão.' : 'Obrigado.'}</span> : <><button class="plain" onClick={() => rate('good')}>Correta</button><button class="plain" onClick={() => rate('wrong')}>Errada</button></>}</div>}</div>;
+    {a && a.id !== 'local' && a.kind === 'answer' && !['clarify', 'ambiguous'].includes(a.notice ?? '') && !t.problem && <div class="row quiet"><span class="grow soft" role="status">{lost && 'Não consegui registrar. Tente de novo.'}</span>{canSpeak() && <button class="plain" onClick={() => speak(t.text)}>Ouvir</button>}{rated ? <span class="soft">{rated === 'wrong' ? 'Obrigado. A pergunta e a resposta foram para revisão.' : 'Obrigado.'}</span> : <><button class="plain" onClick={() => rate('good')}>Correta</button><button class="plain" onClick={() => rate('wrong')}>Errada</button></>}</div>}</div>;
 }
 
 function Search({ app }: { app: App }) {

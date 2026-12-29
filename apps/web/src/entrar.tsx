@@ -1,3 +1,4 @@
+import '@nexus/design/site/fontes.css';
 import 'virtual:tokens.css';
 import './base.css';
 import { NexusClient, NexusError, type WebConfig } from '@nexus/sdk-js';

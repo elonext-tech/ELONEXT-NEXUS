@@ -1,5 +1,6 @@
 /** Gera docs/SETUP.md, apps/web/public/setup.html e setup.js a partir de apps/api/src/integrations.ts. Com um caminho, grava também a versão em arquivo único. */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { themes, type Theme } from '../packages/design/src/index.ts';
 import { INTEGRATIONS, SECRETS_PAGE } from '../apps/api/src/integrations.ts';
 const at = (p: string) => new URL('../' + p, import.meta.url), esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const REPO = 'https://github.com/elonext-tech/ELONEXT-NEXUS', PUBLISH = REPO + '/actions/workflows/publicar.yml', CREATE = 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/create', BUILD = 'npm ci && npm run build', DEPLOY = 'node scripts/deploy.ts --parcial', sql = readFileSync(at('infra/supabase/schema.sql'), 'utf8');
@@ -50,8 +51,9 @@ const card = (i: (typeof INTEGRATIONS)[number]) => `<details class="card" data-i
 ${i.id === 'supabase' ? `<button type="button" data-copy="${esc(sql)}">Copiar o script do banco</button>` : ''}
 ${i.secrets.map((s) => `<div class="secret"><code>${s}</code><button type="button" data-copy="${s}">Copiar nome</button><a href="${SECRETS_PAGE}" target="_blank" rel="noopener noreferrer">Gravar na Cloudflare</a></div>`).join('')}
 ${i.need === 'não usar' ? '' : '<label class="done"><input type="checkbox"> Feito</label>'}</details>`;
-const css = `:root{color-scheme:light dark;--bg:#F1F3F4;--surface:#FFF;--line:#D3D8DC;--text:#0C0F12;--soft:#4E565D;--accent:#1F6B55;--on:#FFF}@media(prefers-color-scheme:dark){:root{--bg:#0C0F12;--surface:#181D20;--line:#343940;--text:#DFE2E5;--soft:#9AA2A9;--accent:#55D6A2;--on:#0C0F12}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0C0F12;--surface:#181D20;--line:#343940;--text:#DFE2E5;--soft:#9AA2A9;--accent:#55D6A2;--on:#0C0F12}:root[data-theme=light]{color-scheme:light;--bg:#F1F3F4;--surface:#FFF;--line:#D3D8DC;--text:#0C0F12;--soft:#4E565D;--accent:#1F6B55;--on:#FFF}
+const tint = (t: Theme) => `--bg:${t.bg};--surface:${t.surface};--line:${t.line};--text:${t.text};--soft:${t.soft};--accent:${t.accent};--on:${t.onAccent}`;
+const css = `:root{color-scheme:light dark;${tint(themes.light)}}@media(prefers-color-scheme:dark){:root{${tint(themes.dark)}}}
+:root[data-theme=dark]{color-scheme:dark;${tint(themes.dark)}}:root[data-theme=light]{color-scheme:light;${tint(themes.light)}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}main{max-width:680px;margin:0 auto;padding:24px 16px 64px}h1{font-size:26px;line-height:1.2;margin:0 0 8px;text-wrap:balance}h2{font-size:20px;margin:32px 0 12px}p{margin:8px 0}.free,.note{color:var(--soft);font-size:15px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;margin:0 0 8px;padding:0 16px}.card[open]{padding-bottom:16px}summary{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:56px;cursor:pointer;font-weight:600}.state{color:var(--accent);font-weight:400;font-size:15px}
 a{color:var(--accent)}button,.button{display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text);font:inherit;cursor:pointer;text-decoration:none}.button{background:var(--accent);border-color:var(--accent);color:var(--on)}.links{display:flex;flex-wrap:wrap;gap:12px;align-items:center}

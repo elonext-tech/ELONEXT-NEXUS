@@ -1,21 +1,31 @@
 /**
- * Contrato entre as telas e o design oficial. As telas usam só estes nomes; quando o design aprovado chegar, muda-se este pacote
- * e nada mais (docs/DESIGN_HANDOFF.md). Os valores abaixo são os do sistema Titanium que já existe no ELONEXT AI ULTRA, sem invenção.
+ * Contrato entre as telas e o design. As telas usam só estes nomes (docs/DESIGN_HANDOFF.md). Os valores são os da identidade oficial que o
+ * Android usa: Palette.java, Ui.java e os ícones em res/drawable. Mude nos dois lugares.
  */
-export const COLORS = ['bg', 'surface', 'raised', 'line', 'text', 'soft', 'accent', 'onAccent', 'warning', 'danger'] as const;
+export const COLORS = ['bg', 'surface', 'raised', 'line', 'text', 'soft', 'accent', 'onAccent', 'success', 'warning', 'danger'] as const;
 export type Theme = Record<(typeof COLORS)[number], string>;
 export const themes: { dark: Theme; light: Theme } = {
-  dark: { bg: '#0C0F12', surface: '#181D20', raised: '#20262A', line: '#343940', text: '#DFE2E5', soft: '#9AA2A9', accent: '#55D6A2', onAccent: '#0C0F12', warning: '#E3A64B', danger: '#E8846E' },
-  light: { bg: '#F1F3F4', surface: '#FFFFFF', raised: '#FFFFFF', line: '#D3D8DC', text: '#0C0F12', soft: '#4E565D', accent: '#1F6B55', onAccent: '#FFFFFF', warning: '#8A5A12', danger: '#A8432E' },
+  dark: { bg: '#101514', surface: '#161C1B', raised: '#1D2422', line: '#2B3431', text: '#F2F4F1', soft: '#A3AFA9', accent: '#FF973F', onAccent: '#191B18', success: '#9ED0B1', warning: '#FF973F', danger: '#F19986' },
+  light: { bg: '#F2F4F1', surface: '#FFFFFF', raised: '#EAE7E0', line: '#D3CFC6', text: '#101514', soft: '#50545A', accent: '#A64B00', onAccent: '#FFFFFF', success: '#256B3C', warning: '#A64B00', danger: '#B3261E' },
 };
-export const scale = { 'text-xl': '26px', 'text-l': '20px', 'text-m': '16px', 'text-s': '15px', 'text-xs': '12.5px', 'radius-card': '14px', 'radius-control': '10px', target: '48px', gap: '8px', font: 'system-ui, sans-serif', 'motion-touch': '120ms', 'motion-move': '240ms', 'motion-panel': '300ms' };
+export const scale = { 'text-xl': '26px', 'text-l': '20px', 'text-m': '16px', 'text-s': '15px', 'text-xs': '12.5px', 'radius-card': '22px', 'radius-control': '13px', target: '48px', gap: '8px', font: 'Inter, system-ui, sans-serif', title: 'Manrope, system-ui, sans-serif', 'motion-touch': '120ms', 'motion-move': '240ms', 'motion-panel': '300ms', ease: 'cubic-bezier(.2,.8,.2,1)' };
 /** Peças que só o design oficial pode preencher. Vazias, as telas usam texto e o espaço não aparece. */
-export interface Identity { status: 'provisório' | 'oficial'; /** Logotipo A */ logo: string | null; /** Família de ícones C, por nome de ação */ icons: Record<string, string>; /** Robô original, em quadros: carregado só depois da tela; com movimento reduzido, fica parado em cada estado */ robot: { load(): Promise<{ mount(el: HTMLCanvasElement): { state(s: RobotState): void; level(v: number): void; stop(): void } }> } | null }
+export interface Identity { status: 'provisório' | 'oficial'; /** Logotipo A */ logo: string | null; /** Ícones do Android em traços de 24 x 24. O segundo traço é o detalhe que acende na aba aberta. */ icons: Record<string, readonly [string, string?]>; /** Robô original, em quadros: carregado só depois da tela; com movimento reduzido, fica parado em cada estado */ robot: { load(): Promise<{ mount(el: HTMLCanvasElement): { state(s: RobotState): void; level(v: number): void; stop(): void } }> } | null }
 export type RobotState = 'idle' | 'listening' | 'thinking' | 'executing' | 'speaking' | 'error' | 'confirm' | 'done' | 'offline';
-export const identity: Identity = { status: 'provisório', logo: null, icons: {}, robot: { load: () => import('./ghost.ts') } };
+export const identity: Identity = { status: 'oficial', logo: '/logo.svg', icons: {
+  conversa: ['M12 3.5C17.2 3.5 21 7 21 11.5C21 16 17.2 19.5 12 19.5H10L4.5 22L6 17.2C4 15.8 3 14 3 11.5C3 7 6.8 3.5 12 3.5Z', 'M7.5 11.5H8 M11.8 11.5H12.3 M16 11.5H16.5'],
+  pesquisa: ['M4 10.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0', 'M15.3 15.3l5.2 5.2'],
+  memoria: ['M4 8Q4 4.2 12 4.2Q20 4.2 20 8Q20 11.8 12 11.8Q4 11.8 4 8Z M4 12.5Q4 16.3 12 16.3Q20 16.3 20 12.5', 'M4 17Q4 20.8 12 20.8Q20 20.8 20 17'],
+  ajustes: ['M3.5 8H8.5 M14.7 8H20.5 M3.5 16H13 M19.2 16H20.5', 'M8.5 8A3.1 3.1 0 1 0 14.7 8A3.1 3.1 0 1 0 8.5 8 M13 16A3.1 3.1 0 1 0 19.2 16A3.1 3.1 0 1 0 13 16'],
+  attach: ['M16.5 7.5l-7.6 7.6a2 2 0 0 0 2.8 2.8l7.8-7.8a4 4 0 0 0-5.7-5.7l-7.8 7.8a6 6 0 0 0 8.5 8.5l6.4-6.4'],
+  mic: ['M8.7 6A3.3 3.3 0 0 1 15.3 6V12A3.3 3.3 0 0 1 8.7 12Z M4.8 11.5A7.2 7.2 0 0 0 19.2 11.5', 'M12 18.7V21 M9.5 21H14.5'],
+  send: ['M20.5 3.5l-17 7l7 3l3 7z M20.5 3.5l-10 10'],
+}, robot: { load: () => import('./ghost.ts') } };
 
 const vars = (o: Record<string, string>): string => Object.entries(o).map(([k, v]) => `--${k}:${v}`).join(';');
-export const css = (): string => `:root{color-scheme:dark;${vars(themes.dark)};${vars(scale)}}
+/** O logotipo é um molde: as letras têm a cor do texto e o X, de 70,6% a 86% da largura, é sempre laranja. */
+const logo = `linear-gradient(90deg,var(--text) 70.6%,${themes.dark.accent} 0 86%,var(--text) 0)`;
+export const css = (): string => `:root{color-scheme:dark;${vars(themes.dark)};${vars(scale)};--logo:${logo}}
 @media(prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;${vars(themes.light)}}}
 :root[data-theme=light]{color-scheme:light;${vars(themes.light)}}
 @media(prefers-reduced-motion:reduce){:root{--motion-touch:0ms;--motion-move:0ms;--motion-panel:0ms}}

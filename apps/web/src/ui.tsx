@@ -5,9 +5,9 @@ import type { ComponentChildren } from 'preact';
 import { onSound } from './voice.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 const safe = secured(location.href); if (safe) location.replace(safe);   // quem digitou http:// não fica numa página sem cifra
-/** Ícone oficial quando houver; até lá, só o texto. */
-export const Icon = ({ name }: { name: string }) => identity.icons[name] ? <img src={identity.icons[name]} alt="" width={22} height={22} /> : null;
-export const Brand = ({ title }: { title: string }) => <h1>{identity.logo ? <img class="brand" src={identity.logo} alt={title} /> : title}</h1>;
+/** Ícone do Android. O nome está sempre escrito ao lado, então o leitor de tela pula o desenho. */
+export const Icon = ({ name }: { name: string }) => { const i = identity.icons[name]; return i ? <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={i[0]} />{i[1] && <path d={i[1]} />}</svg> : null; };
+export const Brand = ({ title }: { title: string }) => <h1>{identity.logo && title === 'ELONEXT' ? <span class="brand" role="img" aria-label={title} /> : title}</h1>;
 /** GHOST ONE: a cápsula do Android, com os mesmos quadros do robô original. O som chega por `sound`, de quem já está ouvindo ou falando. */
 export function Robot({ state }: { state: RobotState }) {
   const el = useRef<HTMLCanvasElement>(null), first = useRef(state), live = useRef<{ state(s: RobotState): void; level(v: number): void; stop(): void } | null>(null), r = identity.robot;
@@ -17,7 +17,7 @@ export function Robot({ state }: { state: RobotState }) {
   return r ? <div class="robot" data-state={state} aria-hidden="true"><canvas ref={el} /></div> : null;
 }
 /** Aviso sempre à vista, com saída própria. Vazio, não ocupa lugar. */
-export const Notice = ({ text, tone = 'danger', onClose }: { text: string; tone?: 'danger' | 'warning' | 'accent'; onClose?(): void }) => text ? <div class="notice" role={tone === 'danger' ? 'alert' : 'status'}><span class={'grow ' + tone}>{text}</span>{onClose && <button type="button" class="plain" onClick={onClose}>Fechar</button>}</div> : null;
+export const Notice = ({ text, tone = 'danger', onClose }: { text: string; tone?: 'danger' | 'warning' | 'success'; onClose?(): void }) => text ? <div class="notice" role={tone === 'danger' ? 'alert' : 'status'}><span class={'grow ' + tone}>{text}</span>{onClose && <button type="button" class="plain" onClick={onClose}>Fechar</button>}</div> : null;
 export const Loading = ({ children = 'Carregando…' }: { children?: string }) => <p class="soft loading" role="status">{children}</p>;
 /** O que não tem volta pede um segundo toque no mesmo lugar. */
 export function Sure({ label, ask, onYes }: { label: string; ask: string; onYes(): void }) {
