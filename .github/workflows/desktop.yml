@@ -30,7 +30,25 @@ jobs:
           NEXUS_SERVER: ${{ inputs.servidor }}
       - name: Soma de verificação dos instaladores
         shell: bash
-        run: cd apps/desktop/src-tauri/target/release/bundle && find . -type f \( -name '*.deb' -o -name '*.exe' -o -name '*.dmg' \) -print0 | xargs -0 shasum -a 256 | tee SHA256SUMS
+        run: cd apps/desktop/src-tauri/target/release/bundle && find . -type f \( -name '*.deb' -o -name '*.exe' -o -name '*.dmg' \) -print0 | xargs -0 $(command -v sha256sum || echo shasum -a 256) | tee SHA256SUMS
+      - name: Instala e abre no Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/ELONEXT/*.exe" | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'não instalou' }
+          $p = Start-Process $exe.FullName -PassThru; Start-Sleep 15; $p.Refresh()
+          if ($p.HasExited) { throw "fechou sozinho, código $($p.ExitCode)" }
+          if ($p.MainWindowTitle -ne 'ELONEXT') { throw "sem janela: '$($p.MainWindowTitle)'" }
+          "Instalado e aberto: $($exe.FullName), janela '$($p.MainWindowTitle)'"
+          Stop-Process $p
+      - name: Instala e abre no Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb xdotool ./apps/desktop/src-tauri/target/release/bundle/deb/*.deb > /dev/null
+          xvfb-run -a bash -c 'elonext-desktop & sleep 15; kill -0 $! && xdotool search --name "^ELONEXT$" && echo "Instalado e aberto"; r=$?; kill $!; exit $r'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: elonext-${{ runner.os }}
