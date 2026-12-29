@@ -1,9 +1,10 @@
 # Código aprovado na main → testes → instalador do Windows → prova de instalação → central. A publicação passa pelo computador que assina.
+# main vira Estável; homologacao vira Beta, quando a central aceitar esse ramo (SOURCES, em apps/api/src/builds.ts).
 # Sem segredo: o Actions se identifica com uma credencial de curta duração, e só o segundo trabalho pode pedi-la.
 name: Versão para computador
 on:
   push:
-    branches: [main]
+    branches: [main, homologacao]
     paths: ['apps/desktop/**', 'apps/web/src/**', 'apps/web/*.html', 'packages/**', '.github/workflows/versao-computador.yml']
   workflow_dispatch:
 permissions:
@@ -38,17 +39,12 @@ jobs:
       - run: npm run build
       - run: cargo test --lib --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
       - run: npm run build -w apps/desktop -- --bundles nsis
-      - name: Instala, abre e remove
+      - name: Instala, usa, atualiza e remove
         shell: pwsh
+        timeout-minutes: 10
         run: |
           $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
-          Start-Process $setup.FullName -ArgumentList '/S' -Wait
-          $exe = Get-ChildItem "$env:LOCALAPPDATA/ELONEXT/*.exe" | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1
-          if (-not $exe) { throw 'não instalou' }
-          $p = Start-Process $exe.FullName -PassThru; Start-Sleep 15; $p.Refresh()
-          if ($p.HasExited) { throw "fechou sozinho, código $($p.ExitCode)" }
-          if ($p.MainWindowTitle -ne 'ELONEXT') { throw "sem janela: '$($p.MainWindowTitle)'" }
-          Stop-Process $p
+          ./apps/desktop/windows.ps1 $setup.FullName
           Copy-Item $setup.FullName saida/ELONEXT-setup.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: instalador, path: saida/, retention-days: 7, if-no-files-found: error }
