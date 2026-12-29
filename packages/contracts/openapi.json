@@ -405,6 +405,259 @@
     }
    }
   },
+  "/v1/transcribe": {
+   "post": {
+    "summary": "Voz em texto, em português: WAV PCM de 16 bits, mono, 16 kHz, até 15 segundos. Nada é guardado",
+    "parameters": [
+     {
+      "name": "x-nexus-names",
+      "in": "header",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 2000
+      },
+      "description": "Até 10 nomes que podem ser ditos, separados por vírgula e codificados com percent-encoding. Só ajudam a grafia."
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "audio/wav": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      },
+      "audio/L16;rate=16000": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TranscribeResponse"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/packs": {
+   "get": {
+    "summary": "Pacotes opcionais do aplicativo (vozes), com tamanho",
+    "parameters": [
+     {
+      "name": "channel",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 10,
+       "enum": [
+        "stable",
+        "beta"
+       ]
+      }
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PackList"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/packs/{name}": {
+   "get": {
+    "summary": "O arquivo do pacote; aceita Range, If-Range e If-None-Match",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "channel",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 10,
+       "enum": [
+        "stable",
+        "beta"
+       ]
+      }
+     },
+     {
+      "name": "sha256",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 64,
+       "pattern": "^[0-9a-f]{64}$",
+       "description": "Exatamente este arquivo."
+      }
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/octet-stream": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/packs/{name}/pieces": {
+   "get": {
+    "summary": "Soma de cada pedaço do pacote, para conferir e continuar",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "channel",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 10,
+       "enum": [
+        "stable",
+        "beta"
+       ]
+      }
+     },
+     {
+      "name": "sha256",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 64,
+       "pattern": "^[0-9a-f]{64}$",
+       "description": "Exatamente este arquivo."
+      }
+     }
+    ],
+    "security": [
+     {
+      "device": []
+     },
+     {
+      "cookie": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/v1/search": {
    "post": {
     "summary": "Pesquisa no conhecimento guardado",
@@ -1033,6 +1286,158 @@
    },
    "post": {
     "summary": "Confere o certificado e publica, ou descarta o envio",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "part",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    ],
+    "security": [
+     {
+      "publisher": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PublisherAction"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/publisher/packs": {
+   "post": {
+    "summary": "Começa o envio de um pacote de dados (assinador, ou o GitHub Actions do projeto no canal do próprio ramo)",
+    "security": [
+     {
+      "publisher": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PublisherPack"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/v1/publisher/packs/{id}": {
+   "put": {
+    "summary": "Envia um pedaço do pacote (?part=0…)",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "part",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    ],
+    "security": [
+     {
+      "publisher": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Publica ou descarta o pacote",
     "parameters": [
      {
       "name": "id",
@@ -2682,6 +3087,90 @@
     }
    }
   },
+  "/admin/v1/packs": {
+   "get": {
+    "summary": "Pacotes de dados e leituras de hoje",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/packs/{id}": {
+   "post": {
+    "summary": "Retira ou apaga um pacote",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminPackAction"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/admin/v1/publishers": {
    "get": {
     "summary": "Computadores autorizados a assinar",
@@ -3486,6 +3975,112 @@
     ],
     "additionalProperties": true
    },
+   "TranscribeResponse": {
+    "type": "object",
+    "properties": {
+     "text": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "language": {
+      "type": "string",
+      "maxLength": 5
+     },
+     "seconds": {
+      "type": "number"
+     },
+     "notice": {
+      "type": "string",
+      "maxLength": 20,
+      "enum": [
+       "no_speech"
+      ],
+      "description": "Não havia fala: o texto vem vazio."
+     },
+     "latency_ms": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "text",
+     "language",
+     "seconds",
+     "latency_ms"
+    ],
+    "additionalProperties": true,
+    "description": "O áudio e o texto não são guardados."
+   },
+   "Pack": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "version": {
+      "type": "integer"
+     },
+     "channel": {
+      "type": "string",
+      "maxLength": 10
+     },
+     "size": {
+      "type": "integer"
+     },
+     "sha256": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "license": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "notes": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "published_at": {
+      "type": "integer"
+     },
+     "path": {
+      "type": "string",
+      "maxLength": 200
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "version",
+     "size",
+     "sha256",
+     "path"
+    ],
+    "additionalProperties": true
+   },
+   "PackList": {
+    "type": "object",
+    "properties": {
+     "part_size": {
+      "type": "integer"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/Pack"
+      },
+      "maxItems": 100
+     }
+    },
+    "required": [
+     "part_size",
+     "items"
+    ],
+    "additionalProperties": true
+   },
    "UpdateResponse": {
     "type": "object",
     "properties": {
@@ -4201,6 +4796,23 @@
     ],
     "additionalProperties": false
    },
+   "AdminPackAction": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "withdraw",
+       "discard"
+      ]
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   },
    "AdminPublisher": {
     "type": "object",
     "properties": {
@@ -4317,6 +4929,67 @@
      "sha256",
      "hashes",
      "proof"
+    ],
+    "additionalProperties": false
+   },
+   "PublisherPack": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+     },
+     "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 999999999
+     },
+     "channel": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "stable",
+       "beta"
+      ]
+     },
+     "size": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 262144000
+     },
+     "sha256": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+     },
+     "license": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1
+     },
+     "notes": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "hashes": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 64,
+       "pattern": "^[0-9a-f]{64}$"
+      },
+      "maxItems": 125
+     }
+    },
+    "required": [
+     "name",
+     "version",
+     "channel",
+     "size",
+     "sha256",
+     "license",
+     "hashes"
     ],
     "additionalProperties": false
    },

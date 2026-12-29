@@ -3,6 +3,8 @@ import { clip, secured } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
+import { transcribe } from './transcribe.ts';
+import { beginPack, changePack, downloadPack, listPacks, ownerPacks, packPieces, packer, putPackPart } from './packs.ts';
 import { ask, checkFiles, instant, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
@@ -100,6 +102,10 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/devices/:id': { DELETE: device(async (c, who) => { if (!(await db.all(c.e, 'DELETE FROM devices WHERE id=? AND account_id=? RETURNING id', c.id, who.accountId)).length) throw new ApiError('not_found'); return json({ ok: true }); }) },
   '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f); return once(c, who, raw, async () => { return traced(c, who, () => ask(c.e, f, who, body)); }, instant(body)); }) },
   '/v1/ask/stream': { POST: askStream },
+  '/v1/transcribe': { POST: device(async (c, who) => { const t = (who.trace = new Trace(c.e, who.accountId, who.platform)), end = t.hop('nexus'); let ok = false; try { const x = await transcribe(c.e, await flags(c.e), who, c.r); ok = true; return json(x); } finally { end(ok); if (t.hops.some((h) => h.node === 'voice')) c.ctx.waitUntil(t.end('voice', ok).then(() => settle(c.e))); } }) },
+  '/v1/packs': { GET: device(async (c) => json(await listPacks(c.e, c.url.searchParams))) },
+  '/v1/packs/:id': { GET: device((c, who) => downloadPack(c.e, who.accountId, c.id, c.url.searchParams, c.r)) },
+  '/v1/packs/:id/pieces': { GET: device(async (c) => json(await packPieces(c.e, c.id, c.url.searchParams))) },
   '/v1/search': { POST: device(async (c, who) => {
     const { body: b } = await readBody<{ query: string; limit?: number; topic?: string; cursor?: string }>(c.r, 'SearchRequest', 8 * KB), f = await flags(c.e); await allowAsk(c, who, f);
     const limit = b.limit ?? 10, at = Number(b.cursor) || 0, hits = await search(c.e, f, b.query, limit, { offset: at, after: 'any', ...(b.topic ? { topic: b.topic } : {}) });
@@ -118,6 +124,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/publisher/builds/:id': { GET: signer((c) => buildPart(c.e, c.id)) },
   '/v1/publisher/releases': { POST: signer(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 40 * KB)).body))) },
   '/v1/publisher/releases/:id': { PUT: signer(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: signer(async (c, who) => { const { action } = (await readBody<any>(c.r, 'PublisherAction', KB)).body; if (action === 'publish') await attested(c.e, c.id); return json(await changeRelease(c.e, c.id, action, 'assinador ' + who)); }) },
+  '/v1/publisher/packs': { POST: async (c) => { const by = await packer(c.e, c.r); return json(await beginPack(c.e, by, (await readBody<any>(c.r, 'PublisherPack', 24 * KB)).body)); } },
+  '/v1/publisher/packs/:id': { PUT: async (c) => json(await putPackPart(c.e, await packer(c.e, c.r), c.id, c.url.searchParams.get('part'), c.r)), POST: async (c) => { const by = await packer(c.e, c.r); return json(await changePack(c.e, by, c.id, (await readBody<any>(c.r, 'PublisherAction', KB)).body.action)); } },
   '/v1/builds': { POST: async (c) => { const from = await origin(c.e, c.r), { body } = await readBody<Build>(c.r, 'Build', 16 * KB); return json(await announce(c.e, from, body)); } },
   '/v1/builds/:id': { PUT: async (c) => { await origin(c.e, c.r); return json(await putBuildPart(c.e, c.id, c.r)); } },
   '/v1/operations': { GET: device(async (c, who) => json(await listOperations(c.e, who, Number(c.url.searchParams.get('since') ?? 0)))), POST: device(async (c, who) => json(await createOperation(c.e, who, (await readBody<any>(c.r, 'OperationRequest', 16 * KB)).body))) },
@@ -155,6 +163,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e, true), c.id))) },
   '/admin/v1/releases': { GET: owner(async (c) => json(await listReleases(c.e))), POST: sensitive(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 40 * KB)).body))) },
   '/admin/v1/releases/:id': { GET: owner(async (c) => download(c.e, null, c.id, c.r)), PUT: owner(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: sensitive(async (c) => json(await changeRelease(c.e, c.id, (await readBody<any>(c.r, 'AdminReleaseAction', KB)).body.action))) },
+  '/admin/v1/packs': { GET: owner(async (c) => json(await ownerPacks(c.e))) },
+  '/admin/v1/packs/:id': { POST: sensitive(async (c) => json(await changePack(c.e, { actor: 'administrador', channel: null }, c.id, (await readBody<any>(c.r, 'AdminPackAction', KB)).body.action))) },
   '/admin/v1/publishers': { GET: owner(async (c) => json({ items: await publishers(c.e) })), POST: sensitive(async (c) => json(await changePublisher(c.e, (await readBody<any>(c.r, 'AdminPublisher', KB)).body))) },
   '/admin/v1/reports': { GET: owner(async (c) => json(await listReports(c.e))) },
   '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
@@ -177,7 +187,7 @@ export default {
     const e = await withDatabase(env);
     const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
     const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};
-    if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, range, if-range', 'access-control-max-age': '86400' } : {}) } });
+    if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, range, if-range, if-none-match, x-nexus-names', 'access-control-max-age': '86400' } : {}) } });
     let res: Response; const ip = r.headers.get('cf-connecting-ip');
     try {
       if (ip && !burst('i' + network(ip), 300)) throw new ApiError('rate_limited', '', 60);

@@ -28,7 +28,8 @@ const RULES: Array<[PrivateKind, RegExp, ((s: string) => boolean)?]> = [
   ['key', /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi],
   ['location', /-?\d{1,2}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}/g],
 ];
-const PERSONAL = /\b(?:meu|minha|meus|minhas|eu (?:sou|estou|tenho|moro|trabalho|fui|vou|tomo|devo|ganho)|estou|moro|me chamo|meu nome|nosso|nossa|my|i am|i'm|i have|mi|mis)\b/;
+/** Em português a pessoa quase nunca diz "eu": "sou diabética e tomo metformina" fala dela do mesmo jeito. */
+const PERSONAL = /\b(?:sou|tenho|tomo(?! \d)|sofro|me sinto|fui (?:demitid|diagnosticad|assaltad|internad)[oa]|engravidei|meu|minha|meus|minhas|eu (?:sou|estou|tenho|moro|trabalho|fui|vou|tomo|devo|ganho)|estou|moro|me chamo|meu nome|nosso|nossa|my|i am|i'm|i have|mi|mis)\b/;
 
 export function scan(text: string): Scan {
   const kinds = new Set<PrivateKind>(), spans: Array<[number, number]> = [];

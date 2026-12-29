@@ -26,7 +26,7 @@ public final class NexusClient {
     private final AnswerCache cache;
     private final LongSupplier clock;
     private volatile int connectMs = 3000, readMs = 25_000;
-    private volatile long restUntil;
+    private volatile long restUntil, voiceRestUntil;
     private int failures;
     private volatile java.util.function.Supplier<String> proof;
 
@@ -118,29 +118,43 @@ public final class NexusClient {
      * Baixa para {@code target}, continuando de onde parou, e só devolve o arquivo com o tamanho e a soma certos. O parcial leva a soma no nome,
      * para uma versão nunca continuar a outra. Falso quando {@code progress} mandou parar.
      */
-    public boolean download(NexusUpdate u, File target, Progress progress) throws IOException {
-        File part = new File(target.getParentFile(), target.getName() + "." + u.sha256.substring(0, 16) + ".part");
+    public boolean download(NexusUpdate u, File target, Progress progress) throws IOException { return download(u.path, u.sha256, u.size, target, progress, true); }
+    /** Os pacotes opcionais publicados (vozes): name, version, size, sha256, license e notes. */
+    public List<Map<String, Object>> packs(String channel) throws IOException {
+        List<Map<String, Object>> out = new ArrayList<>(); Object l = json("GET", "/v1/packs?channel=" + enc(channel), null, null, null).get("items");
+        if (l instanceof List) for (Object o : (List<?>) l) if (o instanceof Map) out.add(MiniJson.map(o)); return out;
+    }
+    /**
+     * Baixa um pacote, com as mesmas garantias de {@link #download}. A soma e o tamanho são os que o aplicativo já traz no próprio código, nunca os que a lista
+     * informou: assim nem a central consegue trocar o arquivo. Cota esgotada (429) não põe o resto da central em descanso.
+     */
+    public boolean downloadPack(String name, String channel, String sha256, long size, File target, Progress progress) throws IOException {
+        if (!sha256.matches("[0-9a-f]{64}")) throw new IllegalArgumentException("soma inválida");
+        return download("/v1/packs/" + enc(name) + "?channel=" + enc(channel) + "&sha256=" + sha256, sha256, size, target, progress, false);
+    }
+    private boolean download(String path, String sha256, long size, File target, Progress progress, boolean rests) throws IOException {
+        File part = new File(target.getParentFile(), target.getName() + "." + sha256.substring(0, 16) + ".part");
         for (boolean again = true; ; again = false) {
-            if (part.length() > u.size) Files.delete(part.toPath());
-            if (part.length() < u.size && !fetch(u, part, progress)) return false;
-            if (part.length() != u.size) throw new EOFException("o download parou antes do fim");
-            if (u.sha256.equals(sum(part))) break;
+            if (part.length() > size) Files.delete(part.toPath());
+            if (part.length() < size && !fetch(path, sha256, size, part, progress, rests)) return false;
+            if (part.length() != size) throw new EOFException("o download parou antes do fim");
+            if (sha256.equals(sum(part))) break;
             Files.delete(part.toPath());   // corrompido ou adulterado: não sobra nada para instalar
             if (!again) throw new IOException("o arquivo baixado não confere com a versão oficial");
         }
         Files.move(part.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING); return true;
     }
-    private boolean fetch(NexusUpdate u, File part, Progress progress) throws IOException {
+    private boolean fetch(String path, String sha256, long size, File part, Progress progress, boolean rests) throws IOException {
         HttpURLConnection c = null; long have = part.length();
         try {
-            c = open("GET", u.path, null, null, null, "*/*"); if (have > 0) { c.setRequestProperty("Range", "bytes=" + have + "-"); c.setRequestProperty("If-Range", "\"" + u.sha256 + "\""); }
+            c = open("GET", path, null, null, null, "*/*"); if (have > 0) { c.setRequestProperty("Range", "bytes=" + have + "-"); c.setRequestProperty("If-Range", "\"" + sha256 + "\""); }
             check(c); boolean resumed = c.getResponseCode() == 206; if (!resumed) have = 0;
             try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part, resumed)) {
                 byte[] b = new byte[64 << 10];
-                for (int n; (n = in.read(b)) > 0; ) { if ((have += n) > u.size) throw new IOException("o arquivo veio maior que o anunciado"); out.write(b, 0, n); if (progress != null && !progress.at(have, u.size)) return false; }
+                for (int n; (n = in.read(b)) > 0; ) { if ((have += n) > size) throw new IOException("o arquivo veio maior que o anunciado"); out.write(b, 0, n); if (progress != null && !progress.at(have, size)) return false; }
             }
             worked(); return true;
-        } catch (IOException e) { failed(e, null); throw e; }
+        } catch (IOException e) { if (rests || !quota(e)) failed(e, null); throw e; }
         finally { if (c != null) c.disconnect(); }
     }
     private static String sum(File f) throws IOException {
@@ -148,6 +162,26 @@ public final class NexusClient {
             java.security.MessageDigest d = java.security.MessageDigest.getInstance("SHA-256"); byte[] b = new byte[64 << 10]; for (int n; (n = in.read(b)) > 0; ) d.update(b, 0, n);
             StringBuilder s = new StringBuilder(64); for (byte x : d.digest()) s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16)); return s.toString();
         } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
+    }
+    private static boolean quota(IOException e) { return e instanceof NexusException && ((NexusException) e).status == 429; }
+    /** Falso enquanto a cota de voz descansa. O reconhecimento do aparelho não depende disto. */
+    public boolean voiceReady() { return ready() && clock.getAsLong() >= voiceRestUntil; }
+    /**
+     * Voz em texto, em português. {@code wav}: PCM de 16 bits, mono, 16 kHz, até 15 s. {@code names}: até 10 nomes que ajudam a grafia, ou null. Só chame depois de a
+     * pessoa autorizar o envio da voz. Devolve "" quando não havia fala. Sem cota (429) ou sem o modelo (503), só a voz descansa; as perguntas continuam.
+     */
+    public String transcribe(byte[] wav, List<String> names) throws IOException {
+        requireReady(); if (clock.getAsLong() < voiceRestUntil) throw new NexusException(429, "quota_exhausted", "A transcrição pela central está em descanso.", 0);
+        HttpURLConnection c = null;
+        try {
+            c = open("POST", "/v1/transcribe", null, null, null, "application/json"); c.setDoOutput(true); c.setRequestProperty("Content-Type", "audio/wav"); c.setFixedLengthStreamingMode(wav.length);
+            if (names != null && !names.isEmpty()) c.setRequestProperty("X-Nexus-Names", enc(String.join(",", names)).replace("+", "%20"));
+            try (OutputStream o = c.getOutputStream()) { o.write(wav); }
+            check(c); String text = MiniJson.text(MiniJson.object(all(c.getInputStream())).get("text")); worked(); return text;
+        } catch (NexusException e) {
+            if (e.status == 429 || e.status == 503) voiceRestUntil = clock.getAsLong() + Math.min(24 * 3_600_000L, Math.max(e.status == 503 ? REST_MS : 1000L, e.retryAfter * 1000L)); else failed(e, null); throw e;
+        } catch (IOException e) { failed(e, null); throw e; }
+        finally { if (c != null) c.disconnect(); }
     }
     private static String enc(String s) throws IOException { return URLEncoder.encode(s, "UTF-8"); }
 

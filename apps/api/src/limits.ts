@@ -35,6 +35,8 @@ export const DEFAULT_FLAGS: Record<string, string> = {
   'limits.ask_per_minute': '20', 'limits.ask_per_day': '300',
   // Medido em scripts/carga.ts: até 19 linhas gravadas no D1 por pergunta, e o plano gratuito dá 100 mil por dia.
   'limits.accounts_per_day': '50', 'limits.global_per_day': '4500', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
+  // Voz: tetos próprios em neurônios (4 por comando de cinco segundos), dentro da mesma cota da conta.
+  'voice.enabled': 'on', 'limits.voice_neurons_per_day': '2500', 'limits.voice_neurons_per_account': '240', 'limits.voice_per_minute': '10',
 };
 const FLAG_KEYS = /^(?:ask|research|models|vectors)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
 let cache: { at: number; for: Env; v: Record<string, string> } | undefined;

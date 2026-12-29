@@ -13,7 +13,7 @@ export const providersView = (e: Env, f: Record<string, string>) => PROVIDERS.ma
 /** Capability Agent: o que existe e está ligado agora, sem prometer o que falta. */
 export const capabilities = (e: Env, f: Record<string, string>) => ({
   contract: '1.0.0', agents: AGENTS.map(({ n, id, status, note }) => ({ n, id, status, ...(note ? { note } : {}) })), sources: CONNECTORS,
-  features: { ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && modelOf(f, p)?.caps.includes('image')), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
+  features: { transcribe: !!e.AI && f['voice.enabled'] === 'on', packs: !!e.HOT, ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && modelOf(f, p)?.caps.includes('image')), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
   platforms: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('feature.')).map(([k, v]) => [k.slice(8), v])), limits: { ask_per_minute: limitOf(f, 'ask_per_minute'), ask_per_day: limitOf(f, 'ask_per_day') },
 });
 export async function knowledgeStatus(e: Env) {

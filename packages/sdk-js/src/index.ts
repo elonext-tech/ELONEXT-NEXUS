@@ -6,6 +6,8 @@ export interface Question { question: string; language?: 'pt' | 'en' | 'es'; his
 /** Operação que um aparelho pede e outro da mesma conta executa ou acompanha. */
 export interface Operation { id: string; title: string; command: { name: string; args: Record<string, unknown> }; origin: string; target?: string; executor?: string; state: 'queued' | 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'canceled' | 'expired'; code?: string; progress?: number; result?: string; attempts: number; rev: number; created_at: number; updated_at: number; lease?: string }
 export interface Release { id: string; platform: string; package: string; channel: string; version_code: number; version_name: string; size: number; sha256: string; cert_sha256: string; notes: string; published_at: number; path: string }
+export interface Transcript { text: string; language: string; seconds: number; /** no_speech: não havia fala. */ notice?: 'no_speech'; latency_ms: number }
+export interface Pack { id: string; name: string; version: number; channel: string; size: number; sha256: string; license: string; notes: string; published_at: number; path: string }
 export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
 export interface Change { collection: string; id: string; base_rev: number; deleted?: boolean; data?: Record<string, unknown> }
 export interface SyncItem { collection: string; id: string; rev: number; deleted: boolean; data?: Record<string, any>; updated_at: number }
@@ -31,7 +33,7 @@ export class NexusClient {
     const token = await this.o.token?.load(); let r: Response;
     try {
       r = await (this.o.fetch ?? fetch)((this.o.base ?? '') + path, { method, credentials: this.o.token ? 'omit' : 'same-origin', ...(signal ? { signal } : {}),
-        headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+        headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers }, ...(body === undefined ? {} : { body: body instanceof Blob ? body : JSON.stringify(body) }) });
     } catch { throw signal?.aborted ? new NexusError(0, 'cancelled', 'Cancelado.') : new NexusError(0, 'offline', 'Sem conexão. Confira a internet e tente de novo.'); }
     if (r.ok) return r;
     const p = await r.json().catch(() => ({})) as { code?: string; title?: string; detail?: string; retry_after?: number };
@@ -61,6 +63,9 @@ export class NexusClient {
     const key = crypto.randomUUID(), run = () => this.json<SyncResult>('POST', '/v1/sync', { since, ...(changes.length ? { changes } : {}) }, undefined, { 'idempotency-key': key });
     try { return await run(); } catch (x) { if (x instanceof NexusError && (x.status === 0 || x.status >= 500)) return run(); throw x; }   // mesma chave: não repete o efeito
   }
+  /** Voz em texto, em português: WAV PCM de 16 bits, mono, 16 kHz, até 15 s. O áudio não é guardado. `names`: até 10 nomes que ajudam a grafia. */
+  transcribe = async (wav: Uint8Array | ArrayBuffer | Blob, names: string[] = [], signal?: AbortSignal): Promise<Transcript> => (await this.send('POST', '/v1/transcribe', wav instanceof Blob ? wav : new Blob([wav as BlobPart]), signal, { 'content-type': 'audio/wav', ...(names.length ? { 'x-nexus-names': encodeURIComponent(names.join(',')) } : {}) })).json() as Promise<Transcript>;
+  packs = () => this.json<{ part_size: number; items: Pack[] }>('GET', '/v1/packs');
   search = (query: string, cursor?: string) => this.json<{ items: Hit[]; next_cursor?: string }>('POST', '/v1/search', { query, ...(cursor ? { cursor } : {}) });
   feedback = (answer_id: string, verdict: 'good' | 'wrong' | 'outdated' | 'unsafe', comment?: string, asked?: { question: string; text: string }) => this.json('POST', '/v1/feedback', { answer_id, verdict, ...(comment ? { comment } : {}), ...(asked ? { question: asked.question.slice(0, 4000), text: asked.text.slice(0, 20_000) } : {}) });
   config = () => this.json<WebConfig>('GET', '/v1/config');
