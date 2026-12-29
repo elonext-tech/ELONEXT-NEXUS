@@ -6,8 +6,9 @@ import { verifyJwt } from './jwt.ts';
 import { audit, burst, count, flags, incident, limitOf, take } from './limits.ts';
 
 export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
+import type { Tail } from './ledger.ts';
 import type { Trace } from './live.ts';
-export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean; /** O trajeto do pedido atual, para o painel ao vivo. */ trace?: Trace }
+export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean; /** O trajeto do pedido atual, para o painel ao vivo. */ trace?: Trace; /** O que este pedido ainda vai gravar, num lote só. */ tail?: Tail[] }
 export const COOKIE = '__Host-nexus', ADMIN_COOKIE = '__Host-nexus-admin';
 export const DESKTOP_ORIGINS = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']);
 export const cookie = (r: Request, name: string): string => (r.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';

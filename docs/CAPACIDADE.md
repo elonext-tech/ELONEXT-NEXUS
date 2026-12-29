@@ -1,10 +1,53 @@
 # Capacidade da central
 
-Medido em 29/12/2026 com `node scripts/carga.ts`, sobre o commit `197c770`.
+Medido em 29/12/2026 com `node scripts/carga.ts`. A primeira seção é a medida mais nova; as tabelas de "Resultados" em diante são a primeira medição, do commit `197c770`, salvo quando dizem outra coisa.
 
 **O que está demonstrado:** num computador, a central respondeu a 1.000 pedidos simultâneos sem erro HTTP, com espera de 8 a 14 segundos nos tipos comuns e de quase 2 minutos em pesquisa nova. **O que não está:** nenhuma medição foi feita na Cloudflare, com IA real, na rede ou em celular, e 1 milhão de usuários é conta feita no papel. No plano gratuito, a central atende centenas de pessoas ativas por dia, não 1 milhão.
 
-## Depois das correções (mesmo dia, nível 100)
+## Menos idas ao banco (medida mais nova)
+
+Antes é o commit `8857507`; depois, este. As duas versões rodaram em seguida, na mesma máquina, com a mesma carga. As contagens não dependem da máquina; os tempos, sim.
+
+| Por pedido, um de cada vez | Idas ao D1 | Linhas gravadas | Linhas lidas |
+|---|---|---|---|
+| Conta ou comando | 8 → **3** | 14,1 → 10,1 | 18 → 27 |
+| Resposta pronta | 9 → **5** | 16,1 → 13,1 | 22 → 32 |
+| Conhecimento guardado | 12 → **6** | 21,1 → 18,1 | 25 → 35 |
+| Texto pela IA | 13,3 → **5,3** | 27,1 → 22,3 | 39 → 64 |
+| Pesquisa nova + IA | 20,2 → **10,2** | 59,2 → 55,0 | 101 → 129 |
+| Mistura | 10,0 → **4,3** | 19,6 → 15,7 | 27 → 39 |
+
+| 100 ao mesmo tempo | Idas ao D1 | Linhas gravadas | p50, ms | p95, ms | Pedidos por segundo |
+|---|---|---|---|---|---|
+| Conta ou comando | 8 → 2,1 | 14,0 → 7,2 | 634 → 219 | 711 → 401 | 167 → 380 |
+| Resposta pronta | 8,4 → 3,4 | 14,7 → 8,6 | 523 → 407 | 697 → 532 | 185 → 246 |
+| Conhecimento guardado | 12 → 5,1 | 21,0 → 14,2 | 702 → 463 | 760 → 534 | 143 → 224 |
+| Texto pela IA | 13,3 → 5,0 | 25,0 → 19,3 | 1.190 → 1.049 | 2.694 → 2.173 | 52 → 54 |
+| Pesquisa nova + IA | 20,2 → 10,0 | 57,8 → 52,3 | 1.826 → 1.506 | 3.272 → 2.847 | 34 → 42 |
+| Mistura | 9,8 → 3,4 | 18,9 → 12,7 | 483 → 242 | 1.872 → 1.701 | 65 → 88 |
+
+No nível 10 as contagens ficam entre as duas tabelas, e os tempos não mudaram de forma clara. Processador por pedido na mistura, nível 100: 6,6 → 4,0 ms.
+
+- **Entrada numa transação:** minuto e dia da conta, total do dia e chave de repetição são conferidos e somados juntos, tudo ou nada. Pedido recusado não conta em nenhum deles.
+- **Conta e comando:** a resposta é calculada antes e entra já pronta com a chave. São duas idas antes da resposta, em vez de seis.
+- **Saída:** o que foi aprendido, a vez de quem espera e a chave de repetição vão num lote só. Falhar em aprender não derruba mais a resposta.
+- **Depois da resposta:** trajeto e medidas vão juntos, e quem termina na mesma hora divide a ida. Por isso o ganho cresce com o movimento. Com pouco movimento, vale a primeira tabela.
+- **Custo da troca:** mais linhas lidas. A cota de leitura ainda cobre 20 vezes mais pedidos que a de gravação. O que mais grava continua sendo a pesquisa nova, que guarda até seis artigos.
+- No dia da publicação, a contagem diária de cada conta recomeça uma vez, porque mudou de linha. O total do dia não recomeça.
+
+**Não medido:** o ganho em tempo na Cloudflare. Cada ida a menos poupa a distância até o banco, que aqui é quase zero.
+
+### Provedor que recusa ou falha
+
+| Caso, pedidos ao mesmo tempo | Chamadas ao provedor que recusa | p50 | p95 |
+|---|---|---|---|
+| 429, 10 | 10 → **2** | 1.368 → 930 ms | 2.040 → 1.738 ms |
+| 429, 100 | 100 → **2** | 2.406 → 1.246 ms | 3.518 → 2.661 ms |
+| 429, 1.000 | 1 → 2 | 22,7 → 4,5 s | 25,5 → 5,4 s |
+
+Os tempos de antes foram colhidos com a máquina mais ocupada e exageram o ganho; as chamadas, não. Todos os pedidos foram atendidos pela IA seguinte. O limite de duas chamadas vale por instância da central: com várias instâncias, cada uma pode fazer as suas duas até a pausa chegar ao banco. Com 2% de falhas na IA e 1.000 pedidos juntos, os 3.000 foram respondidos.
+
+## Depois das primeiras correções (mesmo dia, nível 100)
 
 | Medida | Antes | Depois |
 |---|---|---|
@@ -16,7 +59,7 @@ Medido em 29/12/2026 com `node scripts/carga.ts`, sobre o commit `197c770`.
 | Remoções no KV por resposta guardada | 1 | 0, salvo se ela tinha subido |
 | Linhas gravadas por pedido, na mistura | 16,8 | 18,9 |
 
-A gravação subiu porque cada pedido agora deixa um trajeto para o painel ao vivo. Por isso o teto global padrão caiu de 7.000 para 4.500 perguntas por dia, dentro das 100 mil linhas gratuitas. As tabelas abaixo são da medição anterior às correções. Juntar as gravações de cada pedido em menos idas continua pendente.
+A gravação subiu porque cada pedido agora deixa um trajeto para o painel ao vivo. Por isso o teto global padrão caiu de 7.000 para 4.500 perguntas por dia, dentro das 100 mil linhas gratuitas. Com as 15,7 linhas de agora, 4.500 gastam 71 mil por dia; o teto não foi mexido. As tabelas abaixo são da medição anterior às correções.
 
 ## Como foi medido
 
@@ -78,8 +121,6 @@ A pesquisa externa quase sempre foi uma só (exceção: 10 e 3 com a IA lenta). 
 
 Com os tetos reais e 1.000 textos pela IA: **234 respondidos**, 758 recusados por cota e 8 por falha. A central reserva cerca de 33 neurônios por texto e para em 8 mil por dia.
 
-Provedor recusando com 429: no pior caso, 10 de 10 pedidos ainda o chamaram antes de ele ser pausado; nos demais níveis, 1 ou 2. Todos foram atendidos pela IA seguinte.
-
 Onde o dia gratuito acaba, na mistura acima:
 
 | Cota gratuita por dia | Pedidos por dia | Ativos com 5 pedidos | Ativos com 15 |
@@ -87,11 +128,10 @@ Onde o dia gratuito acaba, na mistura acima:
 | D1, 5 milhões de linhas lidas, com 10 mil itens, **sem** a correção | 890 | 178 | 59 |
 | Workers AI, 8 mil neurônios (teto da central) | 2.300 | 460 | 153 |
 | D1, linhas lidas, com 2 mil itens, sem a correção | 4.300 | 860 | 287 |
-| KV, 1 mil remoções | 5.000 | 1.000 | 333 |
-| D1, 100 mil linhas gravadas | 5.950 | 1.190 | 397 |
-| Teto global da central | 7.000 | 1.400 | 467 |
+| D1, 100 mil linhas gravadas, com 15,7 por pedido | 6.370 | 1.270 | 425 |
+| Teto global da central | 4.500 | 900 | 300 |
 | Worker, 100 mil pedidos (só perguntas) | 100.000 | 20.000 | 6.667 |
-| D1, linhas lidas, **com** a correção | 227.000 | 45.000 | 15.000 |
+| D1, linhas lidas, com a correção e 39 por pedido | 128.000 | 25.600 | 8.500 |
 | KV, 100 mil leituras | 312.000 | 62.000 | 21.000 |
 
 As gravações no KV têm teto próprio de 800 por dia. Groq (90 por dia) e OpenRouter (40) somam só 130 respostas; esses limites vêm de `FREE_TIER_MATRIX.md` e não foram conferidos de novo. Quando os neurônios acabam, contas, comandos e respostas guardadas continuam.
@@ -100,24 +140,26 @@ As gravações no KV têm teto próprio de 800 por dia. Groq (90 por dia) e Open
 
 ## Projeção para 1 milhão de cadastrados
 
-Supõe a mistura acima, a leitura já corrigida, 30 dias, pico de 10% do dia em uma hora e 10 ms de processador por pedido. O custo da IA usa a reserva máxima, então tende a ser menor.
+Supõe a mistura acima, 15,7 linhas gravadas por pedido (sem contar com o ganho do movimento), 30 dias, pico de 10% do dia em uma hora e 10 ms de processador por pedido. O custo da IA usa a reserva máxima, então tende a ser menor.
 
-| Ativos por dia | Pedidos por pessoa | Pedidos por dia | Pico por segundo | Custo mensal sem IA | Com Workers AI |
+| Ativos por dia | Pedidos por pessoa | Pedidos por dia | Pico por segundo | Custo mensal sem IA, antes → agora | Com Workers AI |
 |---|---|---|---|---|---|
-| 1% (10 mil) | 5 | 50 mil | 1,4 | US$ 5 | US$ 59 |
-| 1% | 15 | 150 mil | 4,2 | US$ 31 | US$ 201 |
-| 5% (50 mil) | 5 | 250 mil | 6,9 | US$ 84 | US$ 370 |
-| 5% | 15 | 750 mil | 21 | US$ 358 | US$ 1.221 |
-| 20% (200 mil) | 5 | 1 milhão | 28 | US$ 495 | US$ 1.647 |
-| 20% | 15 | 3 milhões | 83 | US$ 1.603 | US$ 5.064 |
+| 1% (10 mil) | 5 | 50 mil | 1,4 | US$ 5 → 5 | US$ 59 |
+| 1% | 15 | 150 mil | 4,2 | US$ 44 → 26 | US$ 196 |
+| 5% (50 mil) | 5 | 250 mil | 6,9 | US$ 103 → 74 | US$ 360 |
+| 5% | 15 | 750 mil | 21 | US$ 404 → 316 | US$ 1.179 |
+| 20% (200 mil) | 5 | 1 milhão | 28 | US$ 554 → 437 | US$ 1.589 |
+| 20% | 15 | 3 milhões | 83 | US$ 1.770 → 1.419 | US$ 4.880 |
+
+**Um milhão de contas não cabe no plano gratuito.** Nem o menor cenário: 50 mil pedidos por dia gravam 785 mil linhas, quase 8 vezes a cota, e pedem 20 vezes os neurônios. O que muda agora é a conta de quem pagar, não esse limite.
 
 Todos os cenários passam do plano gratuito. O armazenamento extra (US$ 0,75 por GB) fica de fora. Sem a correção e com 50 mil itens, só a leitura do D1 custaria de US$ 17 a US$ 2.497 por mês. O código atual impede gasto pago com IA: chegar a esses volumes exige decisão do proprietário e mudança revisada.
 
-**Vazão do D1.** Um banco faz uma consulta por vez. Com 8,8 idas por pedido, o teto teórico é de 114 pedidos por segundo se cada ida levar 1 ms, e de 23 se levar 5 ms. O tempo real na Cloudflare não foi medido. Portanto, um banco só pode não aguentar a partir de 5% de ativos com 15 pedidos.
+**Vazão do D1.** Um banco faz uma consulta por vez. Com 4,3 idas por pedido, o teto teórico é de 230 pedidos por segundo se cada ida levar 1 ms, e de 46 se levar 5 ms; com as 10 de antes, eram 100 e 20. Um lote ocupa o banco por mais tempo que uma consulta simples, então o ganho real é menor. O tempo na Cloudflare não foi medido. No caso lento, um banco só pode não aguentar 20% de ativos com 15 pedidos.
 
 ## O que precisa crescer, em ordem
 
-1. **Sem custo:** corrigir a leitura ao gravar pesquisas; juntar as gravações de cada pedido em menos idas (cada linha a menos por pedido poupa cerca de US$ 90 por mês no maior cenário); fazer a escrita pela IA também esperar o primeiro pedido; só remover do KV o que foi gravado nele.
+1. **Sem custo, feito:** leitura ao gravar pesquisas; menos idas e linhas por pedido (cada linha a menos poupa cerca de US$ 90 por mês no maior cenário); escrita pela IA esperando o primeiro pedido; KV só remove o que gravou. **A fazer:** guardar menos artigos por pesquisa. Ela grava 37 linhas a mais que uma pergunta já respondida pelo acervo, e boa parte vem deles.
 2. **Perto de 2 mil pedidos por dia:** a IA gratuita acaba. Workers pago, US$ 5 por mês no mínimo, mais US$ 0,011 por mil neurônios.
 3. **Perto de 6 mil pedidos por dia:** as gravações do D1 acabam. O mesmo plano inclui 50 milhões por mês e cobra US$ 1 por milhão extra.
 4. **Pico acima de 20 pedidos por segundo ou banco perto de 5 GB:** dividir o D1.

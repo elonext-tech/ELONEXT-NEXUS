@@ -1,12 +1,15 @@
-import { db, now, takeWritten, today, type Env } from './env.ts';
+import { db, now, takeWritten, today, type Env, type Statement } from './env.ts';
 import { ApiError } from './http.ts';
 import { isPaidSwitch } from './registry.ts';
 
 /** Budget Agent: reserva antes de gastar. A soma e o teto são conferidos na mesma instrução, então pedidos simultâneos não passam do limite. */
 export async function take(e: Env, bucket: string, limit: number, amount = 1, windowSec = 86_400): Promise<boolean> {
-  if (amount > limit) return false;
+  return amount <= limit && (await takeStatement(e, bucket, limit, amount, windowSec).all()).results.length > 0;
+}
+/** A mesma reserva, para ir num lote. Só com {@code amount} dentro do limite. */
+export function takeStatement(e: Env, bucket: string, limit: number, amount = 1, windowSec = 86_400): Statement {
   const win = Math.floor(now() / windowSec);
-  return (await db.all(e, `INSERT INTO quota(bucket,win,used,expires_at) VALUES(?1,?2,?3,?4) ON CONFLICT(bucket,win) DO UPDATE SET used=used+?3 WHERE used+?3<=?5 RETURNING used`, bucket, win, amount, (win + 2) * windowSec, limit)).length > 0;
+  return db.st(e, `INSERT INTO quota(bucket,win,used,expires_at) VALUES(?1,?2,?3,?4) ON CONFLICT(bucket,win) DO UPDATE SET used=used+?3 WHERE used+?3<=?5 RETURNING used`, bucket, win, amount, (win + 2) * windowSec, limit);
 }
 /** Freio de rajada na memória desta instância, antes de tocar no banco. É aproximado, porque cada instância conta a sua; os tetos exatos são os de take(). */
 let minute = 0; const seen = new Map<string, number>();

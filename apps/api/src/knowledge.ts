@@ -1,7 +1,8 @@
-import { clip, detectLanguage, fits, fold, isAbout, namesake, normalize, scan, singular, stripInjection, suspicious, tokens } from '@nexus/core';
+import { clip, detectLanguage, fits, fold, isAbout, namesake, normalize, singular, stripInjection, suspicious, tokens } from '@nexus/core';
 import { db, now, type Env, type Param } from './env.ts';
 import { incident, limitOf, take } from './limits.ts';
 import { sha256 } from './crypto.ts';
+import { exposed, redact } from './privacy.ts';
 import { licenseOk, trust } from './sources.ts';
 
 export interface Item {
@@ -31,7 +32,7 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
     const body = i.body.replace(/\s+/g, ' ').trim();
     if (!licenseOk(i.license)) { rejected.push({ title: i.title, reason: 'licença não aceita para reaproveitamento' }); continue; }
     if (body.length < 8) { rejected.push({ title: i.title, reason: 'texto vazio' }); continue; }
-    const private_ = scan(body).kinds.length > 0, order = suspicious(i.title + '. ' + body);
+    const private_ = exposed(i.title + '. ' + body), order = suspicious(i.title + '. ' + body);
     rows.push({ hash: await identity(i), title: clip(i.title.trim(), 300), body: clip(body, 4000), lang: i.language ?? detectLanguage(body), topic: i.topic ?? topicOf(i.title + ' ' + body), source: i.source, url: i.url ?? '', license: i.license,
       author: i.author ?? null, published_at: i.published_at ?? null, confidence: trust(i.source), status: order || private_ ? 'quarantine' : 'active', reason: order ? 'texto com ordem embutida' : private_ ? 'possível dado pessoal' : null, expires_at: i.ttl ? t + i.ttl : null, edge: i.edge ?? null });
   }
@@ -52,7 +53,7 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
   ]);
   await forget(e, r[1]!.results.map((x: any) => x.key));
   const saved = r[4]!.results as Item[];
-  const bad = rows.filter((x) => x.status === 'quarantine'); if (bad.length) await incident(e, 'quarentena', bad.map((x) => `${x.title}: ${x.reason}`).join('; '));
+  const bad = rows.filter((x) => x.status === 'quarantine'); if (bad.length) await incident(e, 'quarentena', bad.map((x) => `${redact(String(x.title), true)}: ${x.reason}`).join('; '));
   await indexVectors(e, saved.filter((x) => x.status === 'active'));
   return { added: saved.length, rejected, items: saved };
 }
