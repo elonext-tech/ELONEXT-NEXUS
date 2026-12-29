@@ -8,7 +8,7 @@
     "withGlobalTauri": true,
     "windows": [{ "label": "main", "url": "app.html", "title": "ELONEXT", "width": 1080, "height": 760, "minWidth": 360, "minHeight": 480 },
       { "label": "ghost", "url": "ghost.html", "title": "GHOST ONE", "width": 88, "height": 50, "minWidth": 88, "minHeight": 50, "maxWidth": 88, "maxHeight": 50, "decorations": false, "transparent": true, "shadow": false, "alwaysOnTop": true, "skipTaskbar": true, "focus": false, "visible": false }],
-    "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src ipc: http://ipc.localhost http://localhost:8787; base-uri 'none'; form-action 'none'", "freezePrototype": true }
+    "security": { "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src ipc: http://ipc.localhost http://localhost:8787; base-uri 'none'; form-action 'none'", "freezePrototype": true }
   },
   "bundle": { "active": true, "targets": ["deb", "nsis", "dmg"], "icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"] }
 }

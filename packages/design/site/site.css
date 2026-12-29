@@ -1,7 +1,5 @@
+@import './fontes.css';
 /* Site público. Mesmas cores, letras, logotipo e robô do aplicativo (Palette.java, identidade oficial 1.0). */
-@font-face{font-family:Manrope;src:url(./manrope-bold.woff2) format('woff2');font-weight:700;font-display:swap}
-@font-face{font-family:Inter;src:url(./inter-regular.woff2) format('woff2');font-weight:400;font-display:swap}
-@font-face{font-family:Inter;src:url(./inter-bold.woff2) format('woff2');font-weight:700;font-display:swap}
 :root{color-scheme:dark;--ink:#101514;--graphite:#161C1B;--raised:#1D2422;--rule:#2B3431;--ivory:#F2F4F1;--muted:#A3AFA9;--orange:#FF973F;--blue:#A0CCEF;--on-orange:#191B18;--side:clamp(20px,5vw,72px);--soft-out:cubic-bezier(.2,.7,.2,1)}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:88px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--ink);color:var(--ivory);font:400 17px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -35,7 +33,7 @@ p{margin:0;max-width:62ch;text-wrap:pretty}a{color:inherit;text-decoration-color
 .faixa{background:var(--graphite);padding:clamp(72px,11vh,132px) var(--side);display:grid;gap:40px}
 .duas{display:grid;grid-template-columns:1.25fr 1fr;gap:clamp(32px,6vw,96px)}.versao{display:grid;gap:16px;align-content:start;justify-items:start}.versao h2,.versao h3{font-size:clamp(26px,2.4vw,34px)}
 dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 20px;margin:0;font-size:16px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.pagina{padding:clamp(40px,8vh,96px) var(--side) 96px;display:grid;gap:56px;max-width:1280px}.pagina h1{font-size:clamp(38px,5vw,68px)}.pagina>header{display:grid;gap:20px}.pagina>header p{font-size:20px;color:#D5DAD6}
+.pagina{min-height:calc(100svh - 68px);align-content:start;padding:clamp(40px,8vh,96px) var(--side) 96px;display:grid;gap:56px;max-width:1280px}.pagina h1{font-size:clamp(38px,5vw,68px)}.pagina>header{display:grid;gap:20px}.pagina>header p{font-size:20px;color:#D5DAD6}
 .prosa{display:grid;gap:40px}.prosa section{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:12px 48px;padding-top:28px;border-top:1px solid var(--rule)}.prosa section>div{display:grid;gap:14px}.prosa ul{margin:0;padding-left:20px;display:grid;gap:8px;max-width:62ch}.prosa li::marker{color:var(--orange)}
 ol.passos{margin:0;padding-left:26px;display:grid;gap:12px;max-width:60ch}ol.passos li::marker{color:var(--orange);font-weight:700}
 details{border-bottom:1px solid var(--rule)}summary{cursor:pointer;min-height:60px;padding:16px 0;font:700 20px/1.4 Manrope,system-ui,sans-serif;touch-action:manipulation}details>div{padding:0 0 22px;display:grid;gap:12px}
@@ -50,5 +48,7 @@ details{border-bottom:1px solid var(--rule)}summary{cursor:pointer;min-height:60
   .palco.companhia .robo{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:104px;z-index:4;pointer-events:none;animation:chega .3s var(--soft-out)}
   .duas,.prosa section{grid-template-columns:minmax(0,1fr)}.linha .botao{flex:1 1 200px}dl{grid-template-columns:minmax(0,1fr);gap:0}dd{margin-bottom:10px}
 }
+/* O que vem depois das versões espera por elas, no máximo 1 s, para não pular na mão de quem lê. Sem script, aparece sozinho. */
+[data-espera]~*{animation:espera 0s 1s both}@keyframes espera{from{visibility:hidden}to{visibility:visible}}
 @keyframes chega{from{transform:scale(.6);opacity:0}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before{animation:none!important;transition:none!important}}

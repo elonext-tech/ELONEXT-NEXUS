@@ -43,9 +43,10 @@ const link = (r: Release, text: string, cls: string): HTMLAnchorElement => { con
 const spots = [...document.querySelectorAll<HTMLElement>('[data-baixar]')], past = $('#historico'), news = $('#novidades');
 if (spots.length || past || news) void (async () => {
   let all: Release[] | null = null; try { const r = await fetch('/v1/downloads'); if (r.ok) all = (await r.json() as { items: Release[] }).items; } catch { /* sem rede */ }
+  document.querySelector('[data-espera]')?.removeAttribute('data-espera');
   for (const s of spots) {
     const os = s.dataset.baixar!, mine = (all ?? []).filter((r) => r.platform === os), best = mine.find((r) => r.channel === 'stable') ?? mine[0], beta = mine.find((r) => r.channel === 'beta' && best && r.version_code > best.version_code);
-    s.append(el(s.closest('.pagina') ? 'h2' : 'h3', OS[os]!)); if (!best) { s.append(el('p', all ? 'A primeira versão oficial está em preparação. Ela aparece aqui assim que for assinada e conferida.' : 'Não consegui consultar as versões. Confira a internet e recarregue a página.', 'quieto')); continue; }
+    s.replaceChildren(el(s.closest('.pagina') ? 'h2' : 'h3', OS[os]!)); if (!best) { s.append(el('p', all ? 'A primeira versão oficial está em preparação. Ela aparece aqui assim que for assinada e conferida.' : 'Não consegui consultar as versões. Confira a internet e recarregue a página.', 'quieto')); continue; }
     s.append(link(best, `Baixar para ${OS[os]}`, 'botao forte'), 'completo' in s.dataset ? facts(best) : el('p', `Versão ${full(best)}, ${mb(best.size)}.`, 'quieto')); if (best.channel === 'beta') s.append(el('p', 'Versão Beta: em uso, ainda com testes em andamento.', 'quieto')); if (beta) s.append(link(beta, `Baixar a ${full(beta)}`, 'botao'));
   }
   const top = $('[data-atual]'), a = all?.find((r) => r.platform === 'android'); if (top && a) top.textContent = `Versão ${full(a)} para Android, ${mb(a.size)}. ${top.textContent}`;

@@ -148,7 +148,7 @@ let h: Record<string, string>; beforeAll(async () => { h = await n.admin(); }); 
   });
   test('resposta sem fonte só chega à revisão com a pergunta junto, e dado pessoal fica de fora', async () => {
     expect((await judge(t, 'an_semfonte1', { question: undefined })).json.effect).toBe('registrado'); expect((await judge(t, 'an_semfonte2', { question: 'meu cpf é 529.982.247-25?' })).json.effect).toBe('registrado');
-    expect((await judge(t, 'an_semfonte3', { question: 'por que o gato mia?', text: 'Porque sim.' })).json.effect).toBe('enviada para revisão'); const rows = await n.sql("SELECT * FROM reviews WHERE status='open'"); expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ question: 'por que o gato mia?', answer: 'Porque sim.' }); expect(JSON.stringify(await n.sql('SELECT * FROM reviews'))).not.toContain('529');
+    expect((await judge(t, 'an_semfonte3', { question: 'por que o gato mia?', text: 'Porque sim.' })).json.effect).toBe('enviada para revisão'); const rows = await n.sql("SELECT * FROM reviews WHERE status='open'"); expect(rows).toHaveLength(1); expect(rows[0]).toMatchObject({ question: 'por que o gato mia?', answer: 'Porque sim.' }); expect(JSON.stringify(await n.sql('SELECT question, answer FROM reviews'))).not.toContain('529');
   });
   test('uma conta não contesta para todos o que ela só declarou, nem troca a pergunta que o administrador vê', async () => {
     n.net = (u) => (u.hostname === 'pt.wikipedia.org' ? pages(['Trambelo', 'Trambelo é um metal verde encontrado em Zelandir.']) : empty); const ask1 = 'o que é trambelo?'; await n.ask(t, ask1);

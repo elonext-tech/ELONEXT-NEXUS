@@ -1,0 +1,4 @@
+/* Letras da identidade, as mesmas do Android: Manrope nos títulos, Inter no resto. */
+@font-face{font-family:Manrope;src:url(./manrope-bold.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:Inter;src:url(./inter-regular.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Inter;src:url(./inter-bold.woff2) format('woff2');font-weight:700;font-display:swap}

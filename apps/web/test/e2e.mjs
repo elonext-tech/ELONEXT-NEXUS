@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { totp } from '../../../scripts/nexus.ts';
+import { themes } from '../../../packages/design/src/index.ts';
 import { apk, sha } from '../../../packages/core/test/apk-build.ts';
 const RELEASE_CERT = Buffer.from('certificado-oficial-de-teste');
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -78,7 +79,7 @@ try {
   await step('com rede de novo, a tarefa chega ao outro aparelho', async () => { await a.c.setOffline(false); await go(a.p, 'Memória'); await a.p.getByText('pagar a luz').waitFor(); await a.p.evaluate(() => dispatchEvent(new Event('online'))); for (let i = 0; ; i++) { await b.p.reload(); try { await b.p.getByText('pagar a luz').waitFor({ timeout: 1500 }); break; } catch (x) { if (i > 4) throw x; } } await shot(a.p, 'memoria'); });
   await step('nada pessoal no cache público', async () => { const urls = await a.p.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat()); assert.ok(urls.length > 3 && !urls.some((u) => /v1|admin/.test(u)), urls.join()); });
   await step('interface: apagar é vermelho e tem volta, arquivo pelo teclado, título por tela, erro à vista', async () => {
-    const titled = (p, t) => p.waitForFunction((x) => document.title === x, t), color = (l) => l.evaluate((e) => getComputedStyle(e).color), red = 'rgb(232, 132, 110)';
+    const titled = (p, t) => p.waitForFunction((x) => document.title === x, t), color = (l) => l.evaluate((e) => getComputedStyle(e).color), red = `rgb(${[1, 3, 5].map((i) => parseInt(themes.dark.danger.slice(i, i + 2), 16)).join(', ')})`;
     await go(a.p, 'Memória'); await titled(a.p, 'Memória | ELONEXT'); await a.p.getByRole('textbox', { name: 'Tarefa' }).fill('regar as plantas'); await a.p.locator('form', { has: a.p.getByRole('textbox', { name: 'Tarefa' }) }).getByRole('button').click();
     const card = a.p.locator('.card', { hasText: 'regar as plantas' }), del = card.getByRole('button', { name: 'Apagar' }); assert.equal(await color(del), red); await del.click(); await card.waitFor({ state: 'detached' }); await a.p.getByRole('button', { name: 'Desfazer' }).click(); await card.waitFor(); await a.p.getByRole('button', { name: 'Desfazer' }).waitFor({ state: 'detached' });
     await card.getByRole('button', { name: 'Editar' }).click(); assert.equal(await a.p.evaluate(() => document.activeElement?.getAttribute('name')), 'text'); await a.p.getByRole('button', { name: 'Salvar' }).click(); await shot(a.p, 'memoria-volta');
