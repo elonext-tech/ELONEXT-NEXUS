@@ -2,6 +2,7 @@ import { randomId, sha256 } from './crypto.ts';
 import { db, now, today, type Env } from './env.ts';
 import { ApiError } from './http.ts';
 import { audit, limitOf, percentile } from './limits.ts';
+import { trail } from './ledger.ts';
 import { modelOf, usable } from './providers.ts';
 import { PROVIDERS } from './registry.ts';
 
@@ -28,8 +29,9 @@ export class Trace {
     return (ok = true) => { if (h.state !== 'running') return; h.ms = Date.now() - this.at - h.at; h.state = ok ? 'done' : 'failed'; };
   }
   async run<T>(node: string, what: () => Promise<T>, good: (x: T) => boolean = () => true): Promise<T> { const end = this.hop(node); try { const r = await what(); end(good(r)); return r; } catch (x) { end(false); throw x; } }
-  end(route: string | null, ok: boolean): Promise<unknown> { for (const h of this.hops) if (h.state === 'running') { h.ms = Date.now() - this.at - h.at; h.state = 'failed'; }
-    if (ok) this.hops.push({ node: 'user', at: Date.now() - this.at, ms: 0, state: 'done' });   // entregue
+  /** {@code at}: quando a resposta saiu. O que é gravado depois dela não conta como espera. */
+  end(route: string | null, ok: boolean, at = Date.now()): Promise<unknown> { for (const h of this.hops) if (h.state === 'running') { h.ms = Date.now() - this.at - h.at; h.state = 'failed'; }
+    if (ok) this.hops.push({ node: 'user', at: at - this.at, ms: 0, state: 'done' });   // entregue
     return this.push(ok ? 'done' : 'failed', route); }
   /** Uma gravação por vez, na ordem, sem atrasar a resposta. Falhar aqui nunca derruba o pedido. */
   private push(state: HopState, route: string | null): Promise<unknown> {
@@ -38,6 +40,7 @@ export class Trace {
       if (state === 'running' && !(await watching(this.e))) return;
       const next = '(SELECT COALESCE(MAX(seq),0)+1 FROM traces)';
       if (this.seq) this.seq = (await db.one<{ seq: number }>(this.e, `UPDATE traces SET seq=${next},ended=?,route=?,state=?,hops=? WHERE seq=? RETURNING seq`, ended, route, state, hops, this.seq))?.seq ?? 0;
+      else if (state !== 'running') trail(this.e, { id: this.id, at: this.at, ended, platform: this.platform, route, state, hops, who: await this.who });   // vai com as medidas
       else this.seq = (await db.one<{ seq: number }>(this.e, `INSERT INTO traces(seq,id,at,ended,platform,route,state,hops,who) VALUES(${next},?,?,?,?,?,?,?,?) RETURNING seq`, this.id, this.at, ended, this.platform, route, state, hops, await this.who))?.seq ?? 0;
     }).catch(() => {}));
   }

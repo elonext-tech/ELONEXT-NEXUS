@@ -1,12 +1,12 @@
-import { db, now, type Env } from './env.ts';
+import { db, now, type Env, type Statement } from './env.ts';
 import { forget } from './knowledge.ts';
 import { ApiError } from './http.ts';
 import { audit, take } from './limits.ts';
 import { note, shareable } from './privacy.ts';
 /** Revisão: uma contestação nunca promove nem apaga conhecimento sozinha. A resposta sai do cache, passa a aparecer como contestada e espera uma pessoa. */
 export interface Dispute { open: boolean; /** Trechos que não servem para esta pergunta: descartados na revisão ou contestados por esta conta. */ mine: number[]; fixed: string | null }
-export async function disputed(e: Env, key: string, account: string): Promise<Dispute> {
-  const r = await db.one<{ status: string; excluded: string; sources: string; fixed: string | null; mine: string }>(e, `SELECT status,excluded,fixed,sources,(SELECT json_group_array(k.knowledge_id) FROM json_each(reviews.sources) j JOIN knowledge_reports k ON k.knowledge_id=j.value AND k.account_id=?2) mine FROM reviews WHERE key=?1`, key, account);
+export const disputeOf = (e: Env, key: string, account: string): Statement => db.st(e, `SELECT status,excluded,fixed,sources,(SELECT json_group_array(k.knowledge_id) FROM json_each(reviews.sources) j JOIN knowledge_reports k ON k.knowledge_id=j.value AND k.account_id=?2) mine FROM reviews WHERE key=?1`, key, account);
+export function readDispute(r: { status: string; excluded: string; sources: string; fixed: string | null; mine: string } | undefined): Dispute {
   // Sem fontes, a contestação veio só da palavra do aplicativo: entra na fila, mas não marca a resposta para as outras pessoas.
   return r ? { open: r.status === 'open' && r.sources !== '[]' && r.fixed === null, mine: [...JSON.parse(r.excluded), ...(r.status === 'open' ? JSON.parse(r.mine) : [])], fixed: r.fixed } : { open: false, mine: [], fixed: null };
 }

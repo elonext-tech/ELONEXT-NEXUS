@@ -1,12 +1,13 @@
 import { calculate, clip, comparison, detectIntent, detectLanguage, fits, fold, formatNumber, isAbout, normalize, plain, recall, sentences, signature, smallTalk, subjectOf, tokens, ttlSeconds, volatility, yours, type Command, type Intent, type Volatility } from '@nexus/core';
-import { db, now, type Env } from './env.ts';
+import { db, now, type Env, type Statement } from './env.ts';
+import { flush, later, note, settle } from './ledger.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { ApiError } from './http.ts';
 import { generate, type Message, type NoModel } from './providers.ts';
 import { forget, safeBody, search, type Hit, type Item } from './knowledge.ts';
-import { fromGraph, imageSubject, lookUp, pictures, relation, research, terms } from './research.ts';
-import { count, limitOf, take } from './limits.ts';
-import { disputed } from './review.ts';
+import { graphOf, imageSubject, lookUp, pictures, relation, research, terms } from './research.ts';
+import { limitOf, take, takeStatement } from './limits.ts';
+import { disputeOf, readDispute } from './review.ts';
 import { publishable, redact, scan, shareable } from './privacy.ts';
 import { attribute, unknownNames, verify } from './verify.ts';
 import type { Principal } from './auth.ts';
@@ -78,12 +79,17 @@ export const lead = (body: string): string => { const s = sentences(tidy(body));
 export const questionKey = (question: string, lang: string): Promise<string> => cacheKey(signature(question), lang);
 const cacheKey = (sig: string, lang: string): Promise<string> => sha256(`v2|${lang}|${sig}`);
 
+/** Cálculo, conversa curta e comando não leem nem gravam nada: a resposta sai antes de tocar no banco. */
+export const instant = (req: AskRequest): boolean => !req.attachments?.length && splitQuestions(req.question).length === 1 && /^(?:command|math|logic|chat|clarify)$/.test(detectIntent(req.question, !!req.history?.length).type);
 export async function ask(e: Env, f: Record<string, string>, who: Principal, req: AskRequest, s?: Stream): Promise<Answer> {
+  try { return await answer(e, f, who, req, s); } finally { if (!who.tail) await flush(e); }   // sem dono para gravar as medidas depois
+}
+async function answer(e: Env, f: Record<string, string>, who: Principal, req: AskRequest, s?: Stream): Promise<Answer> {
   // O aplicativo Android mostra e fala texto simples; as telas da Web desenham Markdown.
   const t0 = Date.now(), language = req.language ?? detectLanguage(req.question), done = (a: Omit<Answer, 'latency_ms' | 'language'>): Answer => ({ ...a, ...(who.platform === 'android' ? { text: plain(a.text) } : {}), language, latency_ms: Date.now() - t0 });
   const parts = req.attachments?.length ? [req.question] : splitQuestions(req.question);
   if (parts.length === 1) return one(e, f, who, { ...req, language }, done, s);
-  const answers: Answer[] = []; for (const q of parts) answers.push(await one(e, f, who, { ...req, question: q, language }, done, s && { ...s, delta: () => {}, reset: () => {} }));
+  const answers: Answer[] = []; for (const q of parts) { answers.push(await one(e, f, who, { ...req, question: q, language }, done, s && { ...s, delta: () => {}, reset: () => {} })); await settle(e, who); }
   const citations: Citation[] = [], texts = answers.map((a) => { const shift = citations.length; citations.push(...a.citations.map((c) => ({ ...c, n: c.n + shift }))); return a.text.replace(/\[(\d+)\]/g, (_, n) => `[${Number(n) + shift}]`); });
   const good = answers.filter((a) => a.kind === 'answer'), text = texts.join('\n\n'); s?.delta(text);
   return done({ id: randomId('an_'), kind: good.length ? 'answer' : 'unavailable', text, route: good[0]?.route ?? 'none', confidence: Math.min(...answers.map((a) => a.confidence)), verified: answers.every((a) => a.verified), direct: false, citations: citations.slice(0, 10), learned: false, steps: [`plan:${parts.length} perguntas`] });
@@ -110,35 +116,36 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   // 4-5. Cache exato e por equivalência de sentido.
   const sig = signature(question), key = await cacheKey(sig, lang), words = (await sha256(normalize(question))).slice(0, 16);
   const step = <T>(node: string, run: () => Promise<T>, good?: (x: T) => boolean): Promise<T> => (who.trace ? who.trace.run(node, run, good) : run());
-  const cached = await step('cache', () => lookup(e, key, words)); if (cached) { steps.push('cache:achou'); s?.delta(cached.text); return done({ ...cached, learned: false, steps }); }
+  // Na mesma ida: a resposta pronta, se ela está contestada e a relação já conhecida.
+  const rel = relation(question), { kept: cached, more } = await step('cache', () => lookup(e, who, key, words, [disputeOf(e, key, who.accountId), ...(rel ? [graphOf(e, rel)] : [])])); if (cached) { steps.push('cache:achou'); s?.delta(cached.text); return done({ ...cached, learned: false, steps }); }
   const subject = imageSubject(question); if (subject) {
     let found: Item[] = [], why = 'not_found';
     if (req.mode !== 'stored_only' && f['research.enabled'] !== 'off') { if (await take(e, 'research', limitOf(f, 'research_per_day'))) { s?.status('procurando imagens'); try { found = await pictures(e, subject, s?.signal); } catch (x) { if (s?.signal?.aborted) throw x; why = 'provider_failed'; } } else why = 'quota_exhausted'; }
     steps.push('commons:' + found.length); const text = found.length ? `Encontrei ${found.length === 1 ? 'uma imagem' : found.length + ' imagens'} de ${subject}.` : 'Não encontrei uma imagem com licença aberta.'; s?.delta(text);
     if (!found.length) return done({ id, kind: 'unavailable', text, route: 'none', confidence: 0, verified: false, direct: false, citations: [], learned: false, steps, notice: why });
     const out: Omit<Answer, 'latency_ms' | 'language'> = { id, kind: 'answer', text, route: 'research', confidence: 0.8, verified: false, direct: true, citations: found.map((i, n) => cite(i, n + 1)), learned: true, steps };
-    await save(e, key, out, found.map((i) => i.id), v, clean, !!req.share); return done(out);
+    await save(e, who, key, out, found.map((i) => i.id), v, clean, !!req.share); return done(out);
   }
   // 6-7. Banco principal e atualidade. Uma resposta contestada não sai do mesmo trecho para quem a contestou.
-  const dispute = await disputed(e, key, who.accountId), allowed = <T extends Item>(l: T[]): T[] => l.filter((i) => !dispute.mine.includes(i.id)), saveAs = dispute.open ? null : key; if (dispute.open) steps.push('revisao:aberta');
+  const dispute = readDispute(more[0]?.[0]), allowed = <T extends Item>(l: T[]): T[] => l.filter((i) => !dispute.mine.includes(i.id)), saveAs = dispute.open ? null : key; if (dispute.open) steps.push('revisao:aberta');
   const last: Done = (x) => done(dispute.open && x.kind === 'answer' ? { ...x, verified: false, confidence: Math.min(0.5, x.confidence), learned: false, notice: 'under_review' } : x);
   if (dispute.fixed) { s?.delta(dispute.fixed); return last({ id, kind: 'answer', text: dispute.fixed, route: 'knowledge', confidence: 0.95, verified: true, direct: true, citations: [{ n: 1, title: 'Resposta revisada', excerpt: clip(dispute.fixed, 1500), url: '', source: 'Proprietário', license: 'Autorizado pelo proprietário' }], learned: false, steps }); }
-  const rel = relation(question), known = rel && await fromGraph(e, rel), pair = known ? null : comparison(question);
+  const known = more[1]?.[0] as Item | undefined, pair = known ? null : comparison(question);
   let hits: Hit[] = pair ? [] : allowed(known ? [{ ...known, score: 1, coverage: 1, stale: false }] : await step('knowledge', () => search(e, f, question, 4))); steps.push(`conhecimento:${hits.length}`);
   let fresh = hits.filter((h) => !h.stale), found = known && fresh[0] ? { one: fresh[0] } : pick(question, fresh);
   const direct = { key: saveAs, id, v, steps, req, question: clean, lang, f, who };
   const reused = (c: Answer): Answer => { s?.delta(c.text); return done({ ...c, learned: false, steps: [...steps, 'fila:aproveitou'] }); };
   if (found.one) {
     // Escrever com o modelo também é uma vez só por assunto; quem chega junto aproveita.
-    const turn = saveAs && writes(found.one, f) ? await queue(e, key, words, s) : null; if (turn?.kept) return reused(turn.kept);
-    try { return await finish(e, { ...direct, route: 'knowledge', item: found.one }, last, s); } finally { if (turn?.mine) await release(e, key, turn.mine); }
+    const turn = saveAs && writes(found.one, f) ? await queue(e, who, key, words, s) : null; if (turn?.kept) return reused(turn.kept);
+    try { return await finish(e, { ...direct, route: 'knowledge', item: found.one }, last, s); } finally { if (turn?.mine) await release(e, who, key, turn.mine); }
   }
   if (found.many) return senses(found.many, terms(question), id, steps, last, s);
   const stored = req.mode === 'stored_only';
   // 8. Pesquisa externa, uma só por assunto: quem chega junto espera o resultado do primeiro.
   let failed = false, researched = false, seen = '';
   if (!stored && v !== 'realtime' && f['research.enabled'] !== 'off') {
-    const turn = await queue(e, key, words, s); if (turn.kept) return reused(turn.kept);
+    const turn = await queue(e, who, key, words, s); if (turn.kept) return reused(turn.kept);
     try {
       if (await take(e, 'research', limitOf(f, 'research_per_day'))) {
         s?.status('pesquisando');
@@ -155,7 +162,7 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
       } else steps.push('pesquisa:cota');
       // 9-10. O modelo escreve usando só as fontes, e a escrita é conferida.
       return await write(e, f, who, { req, question: clean, isPrivate, evidence: fresh.length ? fresh : [], stale: hits.filter((h) => h.stale), v, id, steps, intent, lang, key: saveAs, failed, researched, seen }, last, s);
-    } finally { if (turn.mine) await release(e, key, turn.mine); }
+    } finally { if (turn.mine) await release(e, who, key, turn.mine); }
   }
   return write(e, f, who, { req, question: clean, isPrivate, evidence: fresh, stale: hits.filter((h) => h.stale), v, id, steps, intent, lang, key: saveAs, stored }, last, s);
 }
@@ -175,7 +182,7 @@ interface Finishing { route: Route; item: Item; key: string | null; id: string; 
 async function finish(e: Env, a: Finishing, done: Done, s?: Stream): Promise<Answer> {
   const stale = a.notice === 'stale', partial = !!a.partial, told = stale || partial ? null : await retell(e, a, s), text = told?.text ?? (partial ? `Não encontrei uma resposta completa. Sobre ${subjectOf(a.item.title)}: ` : '') + lead(safeBody(a.item));
   const out: Omit<Answer, 'latency_ms' | 'language'> = { id: a.id, kind: 'answer', text, route: a.route, confidence: Math.min(partial ? 0.3 : stale ? 0.4 : 1, a.item.confidence), verified: !stale && !partial, direct: !partial, citations: [cite(a.item, 1)], learned: a.route === 'research', steps: a.steps, ...(told ? { model: told.model } : {}), ...(a.notice ? { notice: a.notice } : {}) };
-  s?.delta(out.text); if (a.key && !stale && !partial) { const kept = a.who.trace?.hop('d1'); await save(e, a.key, out, [a.item.id], a.v, a.question, !!a.req.share); kept?.(); }
+  s?.delta(out.text); if (a.key && !stale && !partial) await save(e, a.who, a.key, out, [a.item.id], a.v, a.question, !!a.req.share);
   return done(out);
 }
 const writes = (i: Item, f: Record<string, string>): boolean => i.source === 'Wikipédia' && f['models.enabled'] !== 'off';
@@ -223,54 +230,52 @@ async function write(e: Env, f: Record<string, string>, who: Principal, w: Writi
     ...(s ? { signal: s.signal, onReset: s.reset, ...(grounded ? {} : { onDelta: s.delta }) } : {}) });
   if (typeof g === 'string') { w.steps.push('modelo:' + g); return fallback(knowledge && g === 'no_provider' && w.researched && !w.failed ? 'not_found' : g); }
   w.steps.push('modelo:' + g.provider, ...(g.tokens ? ['tokens:' + g.tokens] : []));
-  const judged = (r: string): Promise<void> => count(e, [`provider.${g.provider}.answer.${r}`]).catch(() => {});
+  const judged = (r: string): void => note(e, [`provider.${g.provider}.answer.${r}`]);
   // Sem trechos enviados, um "[1]" aponta para uma fonte que não existe.
-  if (!grounded) { await judged(knowledge ? 'unsourced' : 'free'); const text = knowledge ? g.text.replace(/ \[\d{1,2}\](?=[\s.,;:!?]|$)/g, '') : g.text; if (text !== g.text) { s?.reset(); s?.delta(text); }
+  if (!grounded) { judged(knowledge ? 'unsourced' : 'free'); const text = knowledge ? g.text.replace(/ \[\d{1,2}\](?=[\s.,;:!?]|$)/g, '') : g.text; if (text !== g.text) { s?.reset(); s?.delta(text); }
     return done({ id: w.id, kind: 'answer', text, route: 'model', confidence: knowledge ? 0.4 : 0.7, verified: false, direct: false, citations: [], learned: false, model: g.model, steps: w.steps, ...(knowledge ? { notice: 'unsourced' } : {}) }); }
   // Trechos que não respondem não podem travar uma pergunta comum: outra tentativa, sem eles e marcada como sem fonte.
-  if (/NAO_ENCONTRADO/.test(g.text)) { await judged('declined'); w.steps.push('verificacao:sem resposta nas fontes'); return knowledge && !w.pair ? write(e, f, who, { ...w, open: true }, done, s) : fallback('not_found'); }
-  const checked = who.trace?.hop('verify'), texts = ev.map((x) => `${x.title} ${safeBody(x)}`), text = attribute(g.text, texts), check = verify(text, texts, w.question); w.steps.push('verificacao:' + (check.ok ? 'ok' : check.reason)); await judged(check.ok ? 'verified' : 'rejected');
+  if (/NAO_ENCONTRADO/.test(g.text)) { judged('declined'); w.steps.push('verificacao:sem resposta nas fontes'); return knowledge && !w.pair ? write(e, f, who, { ...w, open: true }, done, s) : fallback('not_found'); }
+  const checked = who.trace?.hop('verify'), texts = ev.map((x) => `${x.title} ${safeBody(x)}`), text = attribute(g.text, texts), check = verify(text, texts, w.question); w.steps.push('verificacao:' + (check.ok ? 'ok' : check.reason)); judged(check.ok ? 'verified' : 'rejected');
   checked?.(check.ok); if (!check.ok) return fallback('not_found');
   const out: Omit<Answer, 'latency_ms' | 'language'> = { id: w.id, kind: 'answer', text, route: 'model', confidence: Math.min(...check.cited.map((n) => ev[n - 1]!.confidence)) * 0.95, verified: true, direct: false, citations: ev.map((x, i) => cite(x, i + 1)).filter((c) => check.cited.includes(c.n)), model: g.model, learned: false, steps: w.steps };
   s?.delta(out.text);
   // 12. Só entra no coletivo o que a licença do modelo e das fontes permite, conferido e sem dado pessoal.
-  if (w.key && g.reusable && publishable(text)) { const kept = who.trace?.hop('d1'); await save(e, w.key, out, check.cited.map((n) => ev[n - 1]!.id), w.v, w.question, !!w.req.share); kept?.(); out.learned = true; }
+  if (w.key && g.reusable && publishable(text)) { await save(e, who, w.key, out, check.cited.map((n) => ev[n - 1]!.id), w.v, w.question, !!w.req.share); out.learned = true; }
   return done(out);
 }
 
 const HOT_AFTER = 4;
-/** {@code words} é o resumo da frase: igual ao guardado é repetição; diferente, é outra forma de perguntar o mesmo. */
-async function lookup(e: Env, key: string, words: string): Promise<Answer | null> {
+/** {@code words} é o resumo da frase: igual ao guardado é repetição; diferente, é outra forma de perguntar o mesmo. {@code more} vai na mesma ida ao banco. */
+async function lookup(e: Env, who: Principal, key: string, words: string, more: Statement[] = []): Promise<{ kept: Answer | null; more: any[][] }> {
   const open = ({ words: w, ...a }: Answer & { words?: string }): Answer => ({ ...a, route: w === words ? 'cache' : 'semantic_cache' });
-  if (e.HOT) { const h = await e.HOT.get('a:' + key); if (h) { const a = JSON.parse(h); if (a.until > now()) return open(a.answer); } }
-  const r = await db.one<{ response: string; hits: number; expires_at: number }>(e, 'UPDATE answers SET hits=hits+1 WHERE key=? AND expires_at>? RETURNING response,hits,expires_at', key, now()); if (!r) return null;
+  if (e.HOT) { const h = await e.HOT.get('a:' + key); if (h) { const a = JSON.parse(h); if (a.until > now()) return { kept: open(a.answer), more: [] }; } }
+  const [hit, ...rest] = (await e.DB.batch<any>([db.st(e, 'UPDATE answers SET hits=hits+1 WHERE key=? AND expires_at>? RETURNING response,hits,expires_at', key, now()), ...more])).map((r) => r.results);
+  const r = hit![0] as { response: string; hits: number; expires_at: number } | undefined; if (!r) return { kept: null, more: rest };
   const answer = JSON.parse(r.response) as Answer;
-  // O KV gratuito aceita só mil gravações por dia: sobe apenas o que já provou ser pedido muitas vezes.
-  if (e.HOT && r.hits === HOT_AFTER && await take(e, 'kv', 800)) await e.HOT.put('a:' + key, JSON.stringify({ until: r.expires_at, answer }), { expirationTtl: Math.min(86_400, Math.max(60, r.expires_at - now())) });
-  return open(answer);
+  // O KV gratuito aceita só mil gravações por dia: sobe apenas o que já provou ser pedido muitas vezes, e volta a subir se a cópia venceu e a procura continua.
+  if (e.HOT && r.hits % 50 === HOT_AFTER) await later(e, who, { st: [takeStatement(e, 'kv', 800)], then: async ([got]) => { if (got!.length) await e.HOT!.put('a:' + key, JSON.stringify({ until: r.expires_at, answer }), { expirationTtl: Math.min(86_400, Math.max(60, r.expires_at - now())) }); } });
+  return { kept: open(answer), more: rest };
 }
-async function save(e: Env, key: string, a: Omit<Answer, 'latency_ms' | 'language'>, refs: number[], v: Volatility, question: string, share: boolean): Promise<void> {
+async function save(e: Env, who: Principal, key: string, a: Omit<Answer, 'latency_ms' | 'language'>, refs: number[], v: Volatility, question: string, share: boolean): Promise<void> {
   const ttl = Math.min(ttlSeconds(v), 30 * 86_400); if (!ttl) return;
-  const t = now(), { steps: _, ...keep } = a;
-  const [old] = await e.DB.batch<{ hits: number }>([
+  const t = now(), { steps: _, ...keep } = a, kept = who.trace?.hop('d1'), words = (await sha256(normalize(question))).slice(0, 16);
+  await later(e, who, { ...(kept ? { done: kept } : {}), st: [
     db.st(e, 'SELECT hits FROM answers WHERE key=?', key),
-    db.st(e, 'INSERT INTO answers(key,id,response,question,created_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(key) DO UPDATE SET id=?2,response=?3,hits=0,created_at=?5,expires_at=?6', key, a.id, JSON.stringify({ ...keep, words: (await sha256(normalize(question))).slice(0, 16) }), share && shareable(question) ? question : null, t, t + ttl),
+    db.st(e, 'INSERT INTO answers(key,id,response,question,created_at,expires_at) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(key) DO UPDATE SET id=?2,response=?3,hits=0,created_at=?5,expires_at=?6', key, a.id, JSON.stringify({ ...keep, words }), share && shareable(question) ? question : null, t, t + ttl),
     db.st(e, 'INSERT OR IGNORE INTO answer_refs(answer_id,knowledge_id) SELECT ?, value FROM json_each(?)', a.id, JSON.stringify(refs)),
-  ]);
-  if ((old!.results[0]?.hits ?? 0) >= HOT_AFTER) await forget(e, [key]);   // só o que subiu para o KV precisa sair de lá
+  ], then: async ([old]) => { if ((old![0]?.hits ?? 0) >= HOT_AFTER) await forget(e, [key]); } });   // só o que subiu para o KV precisa sair de lá
 }
-/** Até quando vale a vez, ou zero se é de outro. */
-async function lease(e: Env, key: string): Promise<number> {
-  const until = now() + 20; return (await db.all(e, 'INSERT INTO leases(key,until) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET until=?2 WHERE until<?3 RETURNING key', key, until, now())).length ? until : 0;
-}
-/** Só solta a própria vez: se ela venceu e outro assumiu, a trava já é dele. */
-const release = (e: Env, key: string, until: number): Promise<number> => db.run(e, 'DELETE FROM leases WHERE key=? AND until=?', key, until);
+/** A vez de quem vai pesquisar. Havendo resposta pronta, ninguém precisa dela. */
+const lease = (e: Env, key: string, until: number): Statement => db.st(e, 'INSERT INTO leases(key,until) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM answers WHERE key=?1 AND expires_at>?3) ON CONFLICT(key) DO UPDATE SET until=?2 WHERE until<?3 RETURNING key', key, until, now());
+/** Só solta a própria vez: se ela venceu e outro assumiu, a trava já é dele. Vai no mesmo lote da resposta guardada, para quem espera achar uma e outra juntas. */
+const release = (e: Env, who: Principal, key: string, until: number): Promise<void> => later(e, who, { must: true, st: [db.st(e, 'DELETE FROM leases WHERE key=? AND until=?', key, until)] });
 /** Um por assunto. Quem chega depois espera a resposta do primeiro; se ele terminar sem guardar nada, o próximo assume. */
-async function queue(e: Env, key: string, words: string, s?: Stream): Promise<{ mine: number; kept?: Answer }> {
-  let mine = await lease(e, key); if (mine) return { mine }; s?.status('aguardando a mesma pesquisa');
+async function queue(e: Env, who: Principal, key: string, words: string, s?: Stream): Promise<{ mine: number; kept?: Answer }> {
+  let until = now() + 20; if ((await lease(e, key, until).all()).results.length) return { mine: until }; s?.status('aguardando a mesma pesquisa');
   for (let waited = 0; waited < 18_000;) {
-    if (s?.signal.aborted) break; const rest = waited < 3000 ? 250 : 1000; await new Promise((ok) => setTimeout(ok, rest)); waited += rest;
-    const kept = await lookup(e, key, words); if (kept) return { mine: 0, kept }; if ((mine = await lease(e, key))) return { mine };
+    if (s?.signal.aborted) break; const rest = !waited ? 0 : waited < 3000 ? 250 : 1000; await new Promise((ok) => setTimeout(ok, rest)); waited += rest || 1;
+    until = now() + 20; const { kept, more: [got] } = await lookup(e, who, key, words, [lease(e, key, until)]); if (kept) return { mine: 0, kept }; if (got?.length) return { mine: until };
   }
   return { mine: 0 };
 }

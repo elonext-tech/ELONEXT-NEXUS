@@ -3,15 +3,16 @@ import { clip, secured } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
-import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
+import { ask, checkFiles, instant, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, metered, now, type Ctx, type Env } from './env.ts';
+import { admit, flush, note, settle } from './ledger.ts';
 import { listReviews, resolveReview } from './review.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
-import { audit, burst, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
+import { audit, burst, count, flags, latencyBucket, setFlag, take } from './limits.ts';
 import { diagnose, diagnostics } from './diagnostics.ts';
 import { advance, homologation, homologationOpen } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
@@ -28,35 +29,48 @@ interface Call { e: Env; r: Request; ctx: Ctx; url: URL; id: string }
 type Handler = (c: Call) => Promise<Response>;
 const VERSION = '0.1.0', KB = 1024, SESSION = 180 * 86_400;
 
-async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Promise<void> {
+async function gate(c: Call, who: Principal, f: Record<string, string>): Promise<void> {
   if (f['ask.enabled'] === 'off') throw new ApiError('unavailable', 'As perguntas estão desligadas no momento. Tente mais tarde.');
   if (who.platform !== 'web') await appCheck(c.e, f, c.r, who.platform);
-  if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
-  if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
 }
-const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : [])]).catch(() => {}));
-
-/** Acompanha o pedido do começo ao fim. A gravação do trajeto fica para depois da resposta. */
-async function traced(c: Call, who: Principal, run: () => Promise<Answer>): Promise<Answer> {
-  const t = (who.trace = new Trace(c.e, who.accountId, who.platform)), end = t.hop('nexus');
-  try { const a = await run(); end(); c.ctx.waitUntil(t.end(a.route, true)); measure(c, a); return a; } catch (x) { end(false); c.ctx.waitUntil(t.end(null, false)); throw x; }
-}
+const repeatKey = (c: Call, who: Principal): string | null => { const k = c.r.headers.get('idempotency-key'); if (k && !/^[\w-]{1,64}$/.test(k)) throw new ApiError('invalid_request', 'Idempotency-Key inválida.'); return k && `${who.accountId}|${c.url.pathname}|${k}`; };
 /** Mesma chave, mesma resposta por 24 horas. A chave é da conta, e um corpo diferente com a mesma chave é erro do cliente. */
+function replay(old: { body_hash: string; response: string | null } | null, hash: string): Response {
+  if (old?.body_hash !== hash) throw new ApiError('conflict', 'Esta chave já foi usada com outro conteúdo.'); if (!old.response) throw new ApiError('conflict', 'O pedido original ainda está em andamento.', 2);
+  return new Response(old.response, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', 'idempotent-replay': 'true' } });
+}
 async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>): Promise<Response> {
-  const k = c.r.headers.get('idempotency-key'); if (!k) return json(await run());
-  if (!/^[\w-]{1,64}$/.test(k)) throw new ApiError('invalid_request', 'Idempotency-Key inválida.');
-  const key = `${who.accountId}|${c.url.pathname}|${k}`, hash = await sha256(raw);
-  if (!(await db.all(c.e, 'INSERT INTO idempotency(key,body_hash,expires_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body_hash=?2,response=NULL,expires_at=?3 WHERE expires_at<?4 RETURNING key', key, hash, now() + 86_400, now())).length) {
-    const old = await db.one<{ body_hash: string; response: string | null }>(c.e, 'SELECT body_hash,response FROM idempotency WHERE key=?', key);
-    if (old?.body_hash !== hash) throw new ApiError('conflict', 'Esta chave já foi usada com outro conteúdo.'); if (!old.response) throw new ApiError('conflict', 'O pedido original ainda está em andamento.', 2);
-    return new Response(old.response, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', 'idempotent-replay': 'true' } });
-  }
-  try { const text = JSON.stringify(await run()); await db.run(c.e, 'UPDATE idempotency SET response=? WHERE key=?', text, key); return new Response(text, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8' } }); }
+  const key = repeatKey(c, who); if (!key) return json(await run()); const hash = await sha256(raw);
+  if (!(await db.all(c.e, 'INSERT INTO idempotency(key,body_hash,expires_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body_hash=?2,response=NULL,expires_at=?3 WHERE expires_at<?4 RETURNING key', key, hash, now() + 86_400, now())).length) return replay(await db.one(c.e, 'SELECT body_hash,response FROM idempotency WHERE key=?', key), hash);
+  try { const text = JSON.stringify(await run()); await db.run(c.e, 'UPDATE idempotency SET response=? WHERE key=?', text, key); return reply(text); }
   catch (x) { await db.run(c.e, 'DELETE FROM idempotency WHERE key=?', key); throw x; }
 }
+const reply = (text: string): Response => new Response(text, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8' } });
 
+/**
+ * Acompanha o pedido do começo ao fim. Antes da resposta fica só o que ela promete: a chave de repetição ({@code keep}).
+ * O que foi aprendido vai no mesmo lote; trajeto e medidas vão depois, sem atrasar ninguém.
+ */
+async function traced(c: Call, who: Principal, run: () => Promise<Answer>, keep?: (a: Answer) => Promise<unknown>): Promise<Answer> {
+  const t = (who.trace = new Trace(c.e, who.accountId, who.platform)), end = t.hop('nexus'); who.tail = [];
+  const finish = (saved: Promise<unknown>, route: string | null, ok: boolean, names: string[]): void => { const at = Date.now(); c.ctx.waitUntil(saved.catch(() => {}).then(() => t.end(route, ok, at)).then(() => { note(c.e, names); return flush(c.e); }).catch(() => {})); };
+  try {
+    const a = await run(), saved = keep ? undefined : settle(c.e, who); if (keep) await keep(a); end();
+    finish(saved ?? Promise.resolve(), a.route, true, ['route.' + a.route, 'ms.' + latencyBucket(Math.max(a.latency_ms, Date.now() - t.at)), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : [])]); return a;
+  } catch (x) { end(false); finish(settle(c.e, who), null, false, []); throw x; }
+}
+async function askOnce(c: Call): Promise<Response> {
+  const [who, f] = await Promise.all([principal(c.e, c.r), flags(c.e)]), { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB); checkFiles(body.attachments); await gate(c, who, f);
+  const key = repeatKey(c, who), work = (): Promise<Answer> => ask(c.e, f, who, body); if (!key) { await admit(c.e, f, who.accountId); return json(await traced(c, who, work)); }
+  const hash = await sha256(raw), quick = instant(body); let old: Awaited<ReturnType<typeof admit>> = null, text = '';
+  // Conta e comando não dependem do banco: a resposta já entra junto com a chave, e o pedido inteiro custa uma ida depois do login.
+  if (quick) { const a = await work(); text = JSON.stringify(a); old = await admit(c.e, f, who.accountId, { key, hash, response: text }); if (!old) await traced(c, who, async () => a); return old ? replay(old, hash) : reply(text); }
+  if ((old = await admit(c.e, f, who.accountId, { key, hash, response: null }))) return replay(old, hash);
+  try { await traced(c, who, work, (a) => settle(c.e, who, [db.st(c.e, 'UPDATE idempotency SET response=? WHERE key=?', text = JSON.stringify(a), key)])); return reply(text); }
+  catch (x) { await db.run(c.e, 'DELETE FROM idempotency WHERE key=?', key); throw x; }
+}
 async function askStream(c: Call): Promise<Response> {
-  const who = await principal(c.e, c.r), { body } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f);
+  const [who, f] = await Promise.all([principal(c.e, c.r), flags(c.e)]), { body } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB); checkFiles(body.attachments); await gate(c, who, f); await admit(c.e, f, who.accountId);
   const stop = new AbortController(), enc = new TextEncoder(); let open = true;
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
@@ -93,10 +107,10 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/devices/link': { POST: device(async (c, who) => json(await linkCode(c.e, who))) },
   '/v1/devices': { GET: device(async (c, who) => json({ current: who.deviceId, items: await db.all(c.e, 'SELECT id,platform,app_version,name,created_at FROM devices WHERE account_id=?', who.accountId) })) },
   '/v1/devices/:id': { DELETE: device(async (c, who) => { if (!(await db.all(c.e, 'DELETE FROM devices WHERE id=? AND account_id=? RETURNING id', c.id, who.accountId)).length) throw new ApiError('not_found'); return json({ ok: true }); }) },
-  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f); return once(c, who, raw, async () => { return traced(c, who, () => ask(c.e, f, who, body)); }); }) },
+  '/v1/ask': { POST: askOnce },
   '/v1/ask/stream': { POST: askStream },
   '/v1/search': { POST: device(async (c, who) => {
-    const { body: b } = await readBody<{ query: string; limit?: number; topic?: string; cursor?: string }>(c.r, 'SearchRequest', 8 * KB), f = await flags(c.e); await allowAsk(c, who, f);
+    const { body: b } = await readBody<{ query: string; limit?: number; topic?: string; cursor?: string }>(c.r, 'SearchRequest', 8 * KB), f = await flags(c.e); await gate(c, who, f); await admit(c.e, f, who.accountId);
     const limit = b.limit ?? 10, at = Number(b.cursor) || 0, hits = await search(c.e, f, b.query, limit, { offset: at, after: 'any', ...(b.topic ? { topic: b.topic } : {}) });
     return json({ items: hits.map((h) => ({ id: h.id, title: h.title, excerpt: clip(safeBody(h), 1000), url: h.url, source: h.source, license: h.license, topic: h.topic, confidence: h.stale ? Math.min(0.4, h.confidence) : h.confidence, verified_at: h.verified_at })), ...(hits.length === limit ? { next_cursor: String(at + limit) } : {}) });
   }) },
