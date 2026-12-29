@@ -1850,6 +1850,186 @@
     }
    }
   },
+  "/admin/v1/live": {
+   "get": {
+    "summary": "O que a central está fazendo agora: componentes, trajetos reais sem conteúdo, totais e alertas de cota",
+    "parameters": [
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/live/{id}": {
+   "get": {
+    "summary": "Um componente: estado, cota, histórico de 14 dias e últimos trajetos",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/accounts": {
+   "get": {
+    "summary": "Contas, sem nome nem e-mail",
+    "parameters": [
+     {
+      "name": "cursor",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 64
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/accounts/{id}": {
+   "post": {
+    "summary": "Bloqueia, desbloqueia ou desconecta os aparelhos de uma conta",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminAccount"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/admin/v1/knowledge": {
    "get": {
     "summary": "Lista o conhecimento por estado",
@@ -3995,6 +4175,24 @@
        "withdraw",
        "discard",
        "promote"
+      ]
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   },
+   "AdminAccount": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "block",
+       "unblock",
+       "revoke"
       ]
      }
     },

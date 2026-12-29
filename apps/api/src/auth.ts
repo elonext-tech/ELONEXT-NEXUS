@@ -6,7 +6,8 @@ import { verifyJwt } from './jwt.ts';
 import { audit, burst, count, flags, incident, limitOf, take } from './limits.ts';
 
 export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
-export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean }
+import type { Trace } from './live.ts';
+export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean; /** O trajeto do pedido atual, para o painel ao vivo. */ trace?: Trace }
 export const COOKIE = '__Host-nexus', ADMIN_COOKIE = '__Host-nexus-admin';
 export const DESKTOP_ORIGINS = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']);
 export const cookie = (r: Request, name: string): string => (r.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
@@ -27,8 +28,11 @@ export async function principal(e: Env, r: Request): Promise<Principal> {
   if (!h) { token = cookie(r, COOKIE); if (token) sameOrigin(r); }
   if (!/^nxd_[\w-]{40,60}$/.test(token)) throw new ApiError('unauthorized');
   const hash = await sha256(token); if (!burst('d' + hash, 120)) throw new ApiError('rate_limited', '', 60);
-  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; google: number }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid IS NOT NULL google FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
+  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; google: number; blocked_at: number | null }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid IS NOT NULL google,a.blocked_at FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
   if (!d || d.last_seen_day < today() - IDLE_DAYS) throw new ApiError('unauthorized');
+  // Mesmo suspensa, a pessoa continua podendo ver, levar e apagar o que é dela.
+  const own = /^\/v1\/account(?:\/export)?$/.test(new URL(r.url).pathname) && (r.method === 'GET' || r.method === 'DELETE');
+  if (d.blocked_at != null && !own) throw new ApiError('forbidden', 'O acesso desta conta está suspenso. Fale com o suporte.');
   if (d.last_seen_day !== today()) await db.run(e, 'UPDATE devices SET last_seen_day=? WHERE id=?', today(), d.id);
   return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings), google: !!d.google };
 }

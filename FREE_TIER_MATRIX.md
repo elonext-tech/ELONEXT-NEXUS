@@ -18,17 +18,19 @@ Consultado em 28/12/2026 na documentação dos fornecedores, por busca e pelo Co
 | Turso | Reserva | 100 bancos, 5 GB, 500 mi de leituras e 10 mi de gravações/mês | Bloqueio com excedente desligado | Não | Não confirmado | Dados seus | Permitido |
 | Neon | Não usado | 100 projetos, 1 GB | | | | | |
 | Upstash | Não usado | 500 mil comandos/mês, 250 MB | | | | | |
-| Claude, OpenAI, xAI | Registrados e bloqueados | Sem franquia de API considerada | Não existe código que os chame | | | | |
+| Claude, OpenAI, xAI, DeepSeek | Registrados e bloqueados | Sem franquia de API considerada | Não existe código que os chame | | | | |
 
 "Permitido" resume o que as páginas de preço indicam. Não é parecer jurídico.
 
 ## Modelos autorizados
 
-Só estes nomes exatos, em `apps/api/src/registry.ts`, com data e fonte: `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `google/gemma-4-26b-a4b-it:free`, `gemini-3.5-flash-lite`. O painel não aceita outro nome, nem teto acima do gratuito.
+Só estes nomes exatos, em `apps/api/src/registry.ts`, com data e fonte: `@cf/google/gemma-4-26b-a4b-it` (texto e imagem), `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, `@cf/mistralai/mistral-small-3.1-24b-instruct`, `@cf/qwen/qwen3.8-27b`, `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `google/gemma-4-26b-a4b-it:free`, `gemini-3.5-flash-lite`. O painel não aceita outro nome, nem teto acima do gratuito.
+
+Os quatro primeiros rodam na própria Cloudflare e dividem a mesma cota de neurônios. Foram conferidos por chamada real, em português, em 29/12/2026. O Qwen gasta cerca de sete vezes mais que o Gemma e por isso fica por último.
 
 ## Quanto cabe por dia
 
-O teto global é de 7.000 perguntas por dia. Contas, comandos e respostas já guardadas no aparelho não gastam nada.
+O teto global é de 4.500 perguntas por dia. Contas, comandos e respostas já guardadas no aparelho não gastam nada.
 
 ## Fontes
 

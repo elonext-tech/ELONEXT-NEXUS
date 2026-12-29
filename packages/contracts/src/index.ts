@@ -69,6 +69,7 @@ export const schemas: Record<string, Schema> = {
   AdminIngest: obj({ items: list(obj({ title: str(500, { minLength: 1 }), body: str(8000, { minLength: 1 }), url: str(2000), source: str(60, { minLength: 1 }), license: str(100, { minLength: 1 }), author: str(300), topic: str(40), language: str(5), published_at: str(30) }, ['title', 'body', 'source', 'license']), 50) }, ['items']),
   AdminRelease: obj({ platform: str(10, { enum: ['android', 'windows', 'linux', 'macos'] }), channel: str(10, { enum: ['stable', 'beta'] }), size: int({ minimum: 1, maximum: 640 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), notes: str(4000), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$', description: 'Só para computador. No Android, a versão sai do APK.' }), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 200) }, ['platform', 'channel', 'size', 'sha256']),
   AdminReleaseAction: obj({ action: str(10, { enum: ['publish', 'withdraw', 'discard', 'promote'] }) }, ['action']),
+  AdminAccount: obj({ action: str(10, { enum: ['block', 'unblock', 'revoke'] }) }, ['action']),
   AdminPublisher: obj({ action: str(10, { enum: ['approve', 'revoke'] }), code: str(20), id: str(64) }, ['action']),
   PublisherPair: obj({ name: str(40, { minLength: 1, pattern: '^[\\w À-ÿ.-]+$' }) }, ['name']),
   PublisherAction: obj({ action: str(10, { enum: ['publish', 'discard'] }) }, ['action']),
@@ -126,6 +127,10 @@ export const OPERATIONS: Op[] = [
   ['post', '/admin/v1/confirm', 'Repete o código de 6 dígitos para liberar ações sensíveis por cinco minutos', 'AdminConfirm', 'Any', 'admin'],
   ['delete', '/admin/v1/sessions', 'Encerra todas as sessões do painel', null, 'Any', 'admin'],
   ['get', '/admin/v1/overview', 'Indicadores, cotas, provedores, agentes, incidentes', null, 'Any', 'admin'],
+  ['get', '/admin/v1/live', 'O que a central está fazendo agora: componentes, trajetos reais sem conteúdo, totais e alertas de cota', null, 'Any', 'admin'],
+  ['get', '/admin/v1/live/{id}', 'Um componente: estado, cota, histórico de 14 dias e últimos trajetos', null, 'Any', 'admin'],
+  ['get', '/admin/v1/accounts', 'Contas, sem nome nem e-mail', null, 'Any', 'admin'],
+  ['post', '/admin/v1/accounts/{id}', 'Bloqueia, desbloqueia ou desconecta os aparelhos de uma conta', 'AdminAccount', 'Any', 'admin'],
   ['get', '/admin/v1/knowledge', 'Lista o conhecimento por estado', null, 'Any', 'admin'],
   ['post', '/admin/v1/knowledge', 'Inclui conhecimento com fonte e licença', 'AdminIngest', 'Any', 'admin'],
   ['get', '/admin/v1/knowledge/{id}', 'Item e histórico', null, 'Any', 'admin'],
@@ -150,7 +155,7 @@ export const OPERATIONS: Op[] = [
 
 const QUERY: Record<string, Array<[string, Schema]>> = {
   '/v1/updates': [['platform', str(10, { enum: ['android', 'windows', 'linux', 'macos'] })], ['package', str(200)], ['channel', str(10, { enum: ['stable', 'beta'] })], ['version_code', int()], ['sdk', int()], ['abi', str(100, { description: 'Separados por vírgula, na ordem de preferência.' })]],
-  '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher': [['platform', str(10)]],
+  '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/live': [['after', int({ minimum: 0 })]], '/admin/v1/accounts': [['cursor', str(64)]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher': [['platform', str(10)]],
 };
 const problem = { description: 'Erro padronizado', content: { 'application/problem+json': { schema: ref('Problem') } } };
 export const openapi = {

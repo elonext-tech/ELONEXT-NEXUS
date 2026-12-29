@@ -37,17 +37,18 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
   }
   if (!rows.length) return { added: 0, rejected, items: [] };
   const j = JSON.stringify(rows), F = (k: string) => `json_extract(value,'$.${k}')`;
+  // CROSS JOIN fixa a ordem: do que chegou para o acervo, pela chave. Sem isso, o SQLite percorria todo o conhecimento a cada pesquisa.
   const r = await e.DB.batch<any>([
     // Texto diferente: guarda a versão anterior, sobe a versão e invalida respostas prontas que usavam o texto velho.
-    db.st(e, `INSERT INTO knowledge_history(knowledge_id,version,body,status,actor,reason,at) SELECT k.id,k.version,k.body,k.status,?2,'texto novo na fonte',?3 FROM json_each(?1) JOIN knowledge k ON k.hash=${F('hash')} WHERE k.body<>${F('body')} AND k.status IN ('active','archived')`, j, actor, t),
-    db.st(e, `DELETE FROM answers WHERE id IN (SELECT a.answer_id FROM json_each(?1) JOIN knowledge k ON k.hash=${F('hash')} JOIN answer_refs a ON a.knowledge_id=k.id WHERE k.body<>${F('body')}) RETURNING key`, j),
+    db.st(e, `INSERT INTO knowledge_history(knowledge_id,version,body,status,actor,reason,at) SELECT k.id,k.version,k.body,k.status,?2,'texto novo na fonte',?3 FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} WHERE k.body<>${F('body')} AND k.status IN ('active','archived')`, j, actor, t),
+    db.st(e, `DELETE FROM answers WHERE id IN (SELECT a.answer_id FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} JOIN answer_refs a ON a.knowledge_id=k.id WHERE k.body<>${F('body')}) RETURNING key`, j),
     db.st(e, `INSERT INTO knowledge(hash,title,body,lang,topic,source,url,license,author,published_at,confidence,status,reason,verified_at,expires_at,created_at)
       SELECT ${['hash', 'title', 'body', 'lang', 'topic', 'source', 'url', 'license', 'author', 'published_at', 'confidence', 'status', 'reason'].map(F).join(',')},?2,${F('expires_at')},?2 FROM json_each(?1) WHERE true
       ON CONFLICT(hash) DO UPDATE SET version=version+(body<>excluded.body), title=excluded.title, body=excluded.body, published_at=excluded.published_at, verified_at=excluded.verified_at, expires_at=excluded.expires_at, status=excluded.status, reason=excluded.reason
       WHERE knowledge.status IN ('active','archived')`, j, t),   // o que o administrador rejeitou ou isolou não volta sozinho
-    db.st(e, `INSERT INTO edges(subject,predicate,object,knowledge_id) SELECT json_extract(value,'$.edge.subject'),json_extract(value,'$.edge.predicate'),json_extract(value,'$.edge.object'),k.id FROM json_each(?1) JOIN knowledge k ON k.hash=${F('hash')} WHERE ${F('edge')} IS NOT NULL
+    db.st(e, `INSERT INTO edges(subject,predicate,object,knowledge_id) SELECT json_extract(value,'$.edge.subject'),json_extract(value,'$.edge.predicate'),json_extract(value,'$.edge.object'),k.id FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} WHERE ${F('edge')} IS NOT NULL
       ON CONFLICT(subject,predicate) DO UPDATE SET object=excluded.object, knowledge_id=excluded.knowledge_id`, j),
-    db.st(e, `SELECT k.* FROM json_each(?1) JOIN knowledge k ON k.hash=${F('hash')} ORDER BY json_each.key`, j),
+    db.st(e, `SELECT k.* FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} ORDER BY json_each.key`, j),
   ]);
   await forget(e, r[1]!.results.map((x: any) => x.key));
   const saved = r[4]!.results as Item[];
@@ -56,7 +57,11 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
   return { added: saved.length, rejected, items: saved };
 }
 /** Tira do cache rápido as respostas que deixaram de valer. */
-export const forget = async (e: Env, keys: string[]): Promise<void> => { if (e.HOT) await Promise.all(keys.slice(0, 40).map((k) => e.HOT!.delete('a:' + k))); };
+/** O KV gratuito aceita mil remoções por dia. Falhar aqui não pode derrubar uma resposta pronta: fica registrado, e a cópia vence sozinha em até um dia. */
+export const forget = async (e: Env, keys: string[]): Promise<void> => {
+  if (!e.HOT) return; const gone = await Promise.allSettled(keys.slice(0, 40).map((k) => e.HOT!.delete('a:' + k))), bad = gone.filter((x) => x.status === 'rejected').length;
+  if (bad) await incident(e, 'cache', `${bad} cópia(s) rápida(s) não puderam ser removidas e valem até vencer`).catch(() => {});
+};
 export async function invalidate(e: Env, knowledgeId: number): Promise<void> {
   await forget(e, (await db.all<{ key: string }>(e, 'DELETE FROM answers WHERE id IN (SELECT answer_id FROM answer_refs WHERE knowledge_id=?) RETURNING key', knowledgeId)).map((x) => x.key));
 }

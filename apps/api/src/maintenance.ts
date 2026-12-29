@@ -5,6 +5,7 @@ import { IDLE_DAYS } from './auth.ts';
 import { audit, incident } from './limits.ts';
 import { dropAbandoned } from './releases.ts';
 import { REPORT_DAYS } from './reports.ts';
+import { dropTraces } from './live.ts';
 import { licenseOk } from './sources.ts';
 
 const FIELDS = ['hash', 'title', 'body', 'lang', 'topic', 'source', 'url', 'license', 'author', 'published_at', 'confidence', 'status', 'reason', 'version', 'verified_at', 'expires_at', 'created_at'] as const;
@@ -43,7 +44,7 @@ export async function maintain(e: Env): Promise<Record<string, number | string>>
     ...['sync_items', 'feedback', 'knowledge_reports', 'operations', 'client_reports'].map((x) => db.st(e, `DELETE FROM ${x} WHERE account_id NOT IN (SELECT id FROM accounts) RETURNING 1`)),
   ]), names = ['cotas', 'repeticoes', 'filas', 'codigos', 'sessoes', 'respostas', 'metricas', 'arquivados', 'referencias', 'incidentes', 'aparelhos', 'contas', 'operacoes', 'relatorios', 'memorias', 'avaliacoes', 'avisos', 'operacoes_soltas', 'relatorios_soltos'];
   const out: Record<string, number | string> = Object.fromEntries(names.map((n, i) => [n, r[i]!.results.length]));
-  out.envios = await dropAbandoned(e); out.copia = await backup(e); return out;
+  out.trajetos = await dropTraces(e); out.envios = await dropAbandoned(e); out.copia = await backup(e); return out;
 }
 /** Chave nova (sb_secret_) não é JWT e vai só em apikey; a antiga precisa ir também em Authorization. O endereço vale mesmo colado com barra ou /rest/v1. */
 export function supabase(e: Env, path: string, init: RequestInit = {}): Promise<Response> {

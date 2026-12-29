@@ -5,7 +5,7 @@ import { Nexus, empty, wiki } from './harness.ts';
 /** Protocolo HTTP do Turso (v2/pipeline) sobre SQLite de verdade: o SQL roda, só a rede é simulada. */
 class Hrana {
   db = new DatabaseSync(':memory:'); auth: string[] = []; down = false;
-  constructor() { for (const f of ['0001_init', '0002_checks', '0003_homologation', '0004_security', '0005_review']) this.db.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), 'utf8')); }
+  constructor() { for (const f of ['0001_init', '0002_checks', '0003_homologation', '0004_security', '0005_review', '0008_live']) this.db.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), 'utf8')); }
   private run(stmt: any) {
     const p = this.db.prepare(stmt.sql), args = (stmt.args ?? []).map((a: any) => a.type === 'null' ? null : a.type === 'integer' ? BigInt(a.value) : a.value), before = Number(this.db.prepare('SELECT total_changes() n').get()!.n);
     const cols = p.columns(), rows = p.all(...args) as any[], changes = Number(this.db.prepare('SELECT total_changes() n').get()!.n) - before;
