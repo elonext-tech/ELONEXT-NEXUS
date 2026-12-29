@@ -27,7 +27,7 @@ let cache: { at: number; for: Env; v: Record<string, string> } | undefined;
 /** {@code fresh}: o painel lê direto do banco; com a cópia de 30 segundos, um ajuste recém-salvo parecia desfeito. */
 export async function flags(e: Env, fresh = false): Promise<Record<string, string>> {
   if (!fresh && cache && cache.for === e && Date.now() - cache.at < Number(e.FLAGS_TTL_MS ?? 30_000)) return cache.v;
-  const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, 'SELECT key,value FROM flags')) v[r.key] = r.value;
+  const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, "SELECT key,value FROM flags WHERE key NOT LIKE 'publisher.%'")) v[r.key] = r.value;
   cache = { at: Date.now(), for: e, v }; return v;
 }
 export async function setFlag(e: Env, key: string, value: string): Promise<void> {

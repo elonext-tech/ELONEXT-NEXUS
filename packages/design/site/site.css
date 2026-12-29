@@ -1,0 +1,54 @@
+/* Site público. Mesmas cores, letras, logotipo e robô do aplicativo (Palette.java, identidade oficial 1.0). */
+@font-face{font-family:Manrope;src:url(./manrope-bold.woff2) format('woff2');font-weight:700;font-display:swap}
+@font-face{font-family:Inter;src:url(./inter-regular.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:Inter;src:url(./inter-bold.woff2) format('woff2');font-weight:700;font-display:swap}
+:root{color-scheme:dark;--ink:#101514;--graphite:#161C1B;--raised:#1D2422;--rule:#2B3431;--ivory:#F2F4F1;--muted:#A3AFA9;--orange:#FF973F;--blue:#A0CCEF;--on-orange:#191B18;--side:clamp(20px,5vw,72px);--soft-out:cubic-bezier(.2,.7,.2,1)}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:88px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ink);color:var(--ivory);font:400 17px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Manrope,system-ui,sans-serif;font-weight:700;line-height:1.08;letter-spacing:-.025em;text-wrap:balance;margin:0}
+h1{font-size:clamp(42px,6.1vw,88px)}h2{font-size:clamp(32px,3.9vw,56px)}h3{font-size:22px;line-height:1.25;letter-spacing:-.01em}
+p{margin:0;max-width:62ch;text-wrap:pretty}a{color:inherit;text-decoration-color:var(--orange);text-underline-offset:4px;text-decoration-thickness:2px}a:hover{color:var(--orange)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:6px}.quieto{color:var(--muted)}
+.pular{position:fixed;left:12px;top:-60px;z-index:9;background:var(--ivory);color:var(--ink);padding:12px 16px;border-radius:10px}.pular:focus{top:12px}
+
+.topo{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px 28px;min-height:68px;padding:0 var(--side);background:var(--ink)}
+.topo .marca{display:flex;align-items:center;min-height:48px;margin-right:auto}.topo img{display:block;width:132px;height:24px}
+.topo a{text-decoration:none;color:var(--muted);font-size:16px;display:inline-flex;align-items:center;min-height:48px}.topo a:hover,.topo a[aria-current]{color:var(--ivory)}.topo nav{display:flex;gap:28px}
+.botao{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 24px;border-radius:14px;border:1px solid var(--rule);background:var(--raised);color:var(--ivory);font:700 17px/1.2 Inter,system-ui,sans-serif;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:background-color .16s,border-color .16s}
+.botao:hover{border-color:var(--muted);color:var(--ivory)}.botao:active{transform:scale(.985)}.botao.forte{background:var(--orange);border-color:var(--orange);color:var(--on-orange)}.botao.forte:hover{background:#FFAC66;color:var(--on-orange)}.botao[disabled],.botao[aria-disabled=true]{opacity:.55;cursor:default}
+.linha{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+
+/* A história: texto à esquerda e um só robô, que acompanha a página e muda de expressão. */
+.historia{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.92fr);padding:0 var(--side);column-gap:clamp(24px,4vw,72px)}
+.texto{grid-column:1;grid-row:1}.palco{grid-column:2;grid-row:1;justify-items:center;position:sticky;top:68px;height:calc(100svh - 68px);display:grid;place-items:center;align-self:start}
+.robo{position:relative;width:min(116%,calc(100svh - 96px),800px);aspect-ratio:1}.robo::before{content:'';position:absolute;inset:14% 6% 0;border-radius:50%;background:radial-gradient(closest-side,rgba(255,151,63,.13),transparent)}
+.robo img,.robo canvas{position:absolute;inset:0;width:100%;height:100%;transition:opacity .4s}.robo canvas{opacity:0}.robo.vivo canvas{opacity:1}.robo.vivo img{opacity:0}
+.cena{grid-template-columns:minmax(0,1fr);padding:clamp(72px,12vh,148px) 0;display:grid;gap:24px;align-content:center}.cena.abre{min-height:calc(100svh - 68px);padding:32px 0 72px}
+.cena>p{font-size:clamp(18px,1.35vw,21px);color:#D5DAD6}.cena .fato{font-size:16px;color:var(--muted)}
+
+/* Pedidos: cada frase é tocável e responde ali mesmo. */
+.pedido{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.pedido form{display:flex;gap:8px}.pedido input{flex:1;min-width:0;min-height:56px;padding:0 18px;border-radius:14px;border:1px solid #3B4B42;background:var(--graphite);color:var(--ivory);font:inherit}.pedido input::placeholder{color:var(--muted);opacity:1}
+.resposta{min-height:88px;padding:16px 0 0;font:700 clamp(20px,1.9vw,26px)/1.35 Manrope,system-ui,sans-serif;letter-spacing:-.01em}.resposta small{display:block;font:400 16px/1.5 Inter,system-ui,sans-serif;letter-spacing:0;color:var(--muted);margin-bottom:6px}
+.frases{list-style:none;margin:0;padding:0;border-top:1px solid var(--rule)}.frases li{border-bottom:1px solid var(--rule)}.frases button{display:block;width:100%;min-height:60px;padding:14px 0;border:0;background:none;color:var(--ivory);font:700 clamp(19px,1.7vw,24px)/1.35 Manrope,system-ui,sans-serif;letter-spacing:-.01em;text-align:left;cursor:pointer;touch-action:manipulation;transition:color .16s}.frases button:hover,.frases button[aria-pressed=true]{color:var(--orange)}
+.lista{margin:0;padding:0;list-style:none;display:grid;gap:14px}.lista li{padding-left:26px;position:relative;max-width:58ch}.lista li::before{content:'';position:absolute;left:0;top:.55em;width:10px;height:10px;border-radius:50%;background:#9ED0B1}.lista.beta li::before{background:none;border:2px solid var(--orange)}
+
+.faixa{background:var(--graphite);padding:clamp(72px,11vh,132px) var(--side);display:grid;gap:40px}
+.duas{display:grid;grid-template-columns:1.25fr 1fr;gap:clamp(32px,6vw,96px)}.versao{display:grid;gap:16px;align-content:start;justify-items:start}.versao h2,.versao h3{font-size:clamp(26px,2.4vw,34px)}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 20px;margin:0;font-size:16px}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pagina{padding:clamp(40px,8vh,96px) var(--side) 96px;display:grid;gap:56px;max-width:1280px}.pagina h1{font-size:clamp(38px,5vw,68px)}.pagina>header{display:grid;gap:20px}.pagina>header p{font-size:20px;color:#D5DAD6}
+.prosa{display:grid;gap:40px}.prosa section{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:12px 48px;padding-top:28px;border-top:1px solid var(--rule)}.prosa section>div{display:grid;gap:14px}.prosa ul{margin:0;padding-left:20px;display:grid;gap:8px;max-width:62ch}.prosa li::marker{color:var(--orange)}
+ol.passos{margin:0;padding-left:26px;display:grid;gap:12px;max-width:60ch}ol.passos li::marker{color:var(--orange);font-weight:700}
+details{border-bottom:1px solid var(--rule)}summary{cursor:pointer;min-height:60px;padding:16px 0;font:700 20px/1.4 Manrope,system-ui,sans-serif;touch-action:manipulation}details>div{padding:0 0 22px;display:grid;gap:12px}
+.novidade{display:grid;gap:12px}.novidade ul{margin:0;padding-left:20px;display:grid;gap:8px;max-width:64ch}
+.rodape{border-top:1px solid var(--rule);padding:48px var(--side) max(48px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center;color:var(--muted);font-size:16px}.rodape a{color:var(--muted);text-decoration:none;min-height:44px;display:inline-flex;align-items:center}.rodape a:hover{color:var(--ivory)}.rodape p{margin-right:auto}
+
+@media(max-width:860px){
+  .topo{min-height:60px}.topo nav{gap:22px}.topo nav a:nth-child(-n+2){display:none}
+  .historia{display:flex;flex-direction:column}.palco{order:-1;align-self:stretch;position:relative;top:0;height:min(80vw,38svh,380px)}.robo{width:min(92vw,43svh,430px)}
+  .cena{padding:56px 0}.cena.abre{min-height:0;padding:0 0 56px}
+  /* Depois da abertura, o robô vira companhia no canto. */
+  .palco.companhia .robo{position:fixed;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));width:104px;z-index:4;pointer-events:none;animation:chega .3s var(--soft-out)}
+  .duas,.prosa section{grid-template-columns:minmax(0,1fr)}.linha .botao{flex:1 1 200px}dl{grid-template-columns:minmax(0,1fr);gap:0}dd{margin-bottom:10px}
+}
+@keyframes chega{from{transform:scale(.6);opacity:0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before{animation:none!important;transition:none!important}}

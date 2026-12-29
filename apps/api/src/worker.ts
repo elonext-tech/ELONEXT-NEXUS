@@ -4,7 +4,7 @@ import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnow
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
 import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
-import { ADMIN_COOKIE, COOKIE, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
+import { ADMIN_COOKIE, COOKIE, address, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Ctx, type Env } from './env.ts';
 import { listReviews, resolveReview } from './review.ts';
@@ -16,7 +16,9 @@ import { diagnose, diagnostics } from './diagnostics.ts';
 import { advance, homologation, homologationOpen } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
 import { changeOperation, createOperation, listOperations } from './operations.ts';
-import { begin, changeRelease, download, latest, listReleases, putPart } from './releases.ts';
+import { begin, changeRelease, download, latest, listReleases, pieces, published, putPart } from './releases.ts';
+import { announce, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
+import { changePublisher, pair, publisher, publishers } from './publisher.ts';
 import { listReports, saveReport } from './reports.ts';
 import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
@@ -66,9 +68,10 @@ const device = (h: (c: Call, who: Principal) => Promise<Response>): Handler => a
 const owner = (h: Handler): Handler => async (c) => { await admin(c.e, c.r); return h(c); };
 /** Ação sensível do painel: além de entrar, o código de 6 dígitos precisa ser recente. */
 const sensitive = (h: Handler): Handler => async (c) => { await confirmed(c.e, c.r); return h(c); };
+const signer = (h: (c: Call, name: string) => Promise<Response>): Handler => async (c) => h(c, (await publisher(c.e, c.r)).name);
 const itemId = (c: Call): number => { const n = Number(c.id); if (!Number.isSafeInteger(n) || n < 1) throw new ApiError('not_found'); return n; };
 
-const isPublic = ([k]: [string, unknown]): boolean => !/^\/admin|^Admin/.test(k), PUBLIC_API = { ...openapi, paths: Object.fromEntries(Object.entries(openapi.paths).filter(isPublic)), components: { ...openapi.components, schemas: Object.fromEntries(Object.entries(openapi.components.schemas).filter(isPublic)) } };
+const isPublic = ([k]: [string, unknown]): boolean => !/^\/admin|^Admin|^\/v1\/(?:publisher|builds)|^Publisher|^Build$/.test(k), PUBLIC_API = { ...openapi, paths: Object.fromEntries(Object.entries(openapi.paths).filter(isPublic)), components: { ...openapi.components, schemas: Object.fromEntries(Object.entries(openapi.components.schemas).filter(isPublic)) } };
 const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/health': { GET: async (c) => { let ok = false; try { ok = !!(await db.one(c.e, 'SELECT 1')); } catch { /* informado abaixo */ } return json({ status: ok ? 'ok' : 'degraded', database: ok ? 'ok' : 'indisponível', time: now() }); } },
   '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
@@ -94,7 +97,18 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/feedback': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'FeedbackRequest', 100 * KB); if (!(await take(c.e, 'fb:' + who.accountId, 100))) throw new ApiError('rate_limited', '', 3600); return once(c, who, raw, () => feedback(c.e, who, body)); }) },
   '/v1/sync': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'SyncRequest', 1000 * KB); if (!(await take(c.e, 'sync:' + who.accountId, 60, 1, 60))) throw new ApiError('rate_limited', '', 60); return once(c, who, raw, () => sync(c.e, who, body)); }) },
   '/v1/updates': { GET: device(async (c) => json(await latest(c.e, c.url.searchParams))) },
-  '/v1/updates/:id': { GET: device((c, who) => download(c.e, who, c.id, c.r)) },
+  '/v1/updates/:id': { GET: device((c, who) => download(c.e, who.accountId, c.id, c.r)) },
+  // Página oficial: lista e arquivo sem conta. O limite por endereço e o total do dia protegem a cota gratuita de leitura.
+  '/v1/updates/:id/pieces': { GET: async (c) => json(await pieces(c.e, c.id)) },
+  '/v1/downloads': { GET: async (c) => json(await published(c.e)) },
+  '/v1/downloads/:id': { GET: async (c) => { if (!(await take(c.e, 'dl-all', 3000))) throw new ApiError('quota_exhausted', 'O limite gratuito de downloads de hoje acabou.', 86_400 - (now() % 86_400)); return download(c.e, await address(c.r), c.id, c.r); } },
+  '/v1/publisher/pair': { POST: async (c) => { const { body } = await readBody<{ name: string }>(c.r, 'PublisherPair', KB); return json(await pair(c.e, c.r, body.name)); } },
+  '/v1/publisher': { GET: async (c) => { const p = await publisher(c.e, c.r, true); return json({ ...p, ...(p.state === 'on' ? await pending(c.e, c.url.searchParams.get('platform') ?? 'android') : {}) }); } },
+  '/v1/publisher/builds/:id': { GET: signer((c) => buildPart(c.e, c.id)) },
+  '/v1/publisher/releases': { POST: signer(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 40 * KB)).body))) },
+  '/v1/publisher/releases/:id': { PUT: signer(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: signer(async (c, who) => json(await changeRelease(c.e, c.id, (await readBody<any>(c.r, 'PublisherAction', KB)).body.action, 'assinador ' + who))) },
+  '/v1/builds': { POST: async (c) => { const from = await origin(c.e, c.r), { body } = await readBody<Build>(c.r, 'Build', 16 * KB); return json(await announce(c.e, from, body)); } },
+  '/v1/builds/:id': { PUT: async (c) => { await origin(c.e, c.r); return json(await putBuildPart(c.e, c.id, c.r)); } },
   '/v1/operations': { GET: device(async (c, who) => json(await listOperations(c.e, who, Number(c.url.searchParams.get('since') ?? 0)))), POST: device(async (c, who) => json(await createOperation(c.e, who, (await readBody<any>(c.r, 'OperationRequest', 16 * KB)).body))) },
   '/v1/operations/:id': { POST: device(async (c, who) => json(await changeOperation(c.e, who, c.id, (await readBody<any>(c.r, 'OperationChange', 8 * KB)).body))) },
   '/v1/diagnostics': { POST: device(async (c, who) => json(await saveReport(c.e, who, (await readBody<any>(c.r, 'DiagnosticReport', 60 * KB)).body))) },
@@ -124,14 +138,15 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/restore': { POST: sensitive(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
   '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e, true)))) },
   '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e, true), c.id))) },
-  '/admin/v1/releases': { GET: owner(async (c) => json(await listReleases(c.e))), POST: sensitive(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 16 * KB)).body))) },
+  '/admin/v1/releases': { GET: owner(async (c) => json(await listReleases(c.e))), POST: sensitive(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 40 * KB)).body))) },
   '/admin/v1/releases/:id': { GET: owner(async (c) => download(c.e, null, c.id, c.r)), PUT: owner(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: sensitive(async (c) => json(await changeRelease(c.e, c.id, (await readBody<any>(c.r, 'AdminReleaseAction', KB)).body.action))) },
+  '/admin/v1/publishers': { GET: owner(async (c) => json({ items: await publishers(c.e) })), POST: sensitive(async (c) => json(await changePublisher(c.e, (await readBody<any>(c.r, 'AdminPublisher', KB)).body))) },
   '/admin/v1/reports': { GET: owner(async (c) => json(await listReports(c.e))) },
   '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
 };
 function route(path: string): { methods: Record<string, Handler>; id: string } | null {
   if (Object.hasOwn(ROUTES, path)) return { methods: ROUTES[path]!, id: '' };
-  const m = path.match(/^(\/.+)\/([\w-]{1,64})$/), k = m && m[1] + '/:id'; return k && Object.hasOwn(ROUTES, k) ? { methods: ROUTES[k]!, id: m[2]! } : null;
+  const m = path.match(/^(\/.+?)\/([\w-]{1,64})(\/pieces)?$/), k = m && m[1] + '/:id' + (m[3] ?? ''); return k && Object.hasOwn(ROUTES, k) ? { methods: ROUTES[k]!, id: m[2]! } : null;
 }
 /** Registro sem conteúdo: só o caminho e o nome do erro. Perguntas, notas e credenciais nunca vão para o log. */
 const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify({ path: c.url.pathname.replace(/\/[\w-]{16,}$/, '/:id'), error: x instanceof Error ? `${x.name}: ${clip(x.message, 160)}` : 'erro' }));

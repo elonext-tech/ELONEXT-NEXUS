@@ -5,7 +5,7 @@ import { join } from 'node:path';
 const FILES = /(?:^|\/)(?:keystore\.properties|\.dev\.vars|\.secrets\.json|service-?account[\w-]*\.json|google-services\.json|id_(?:rsa|ed25519))$|\.(?:jks|keystore|p12|pfx)$|(?:^|\/)\.env(?!\.example)[\w.]*$/i;
 const RULES: Array<[string, RegExp]> = [
   ['chave privada', /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/], ['Groq', /\bgsk_[A-Za-z0-9]{20,}/], ['GitHub', /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})/], ['Google', /\bAIza[\w-]{33,}/], ['Supabase', /\bsb_secret_[\w-]{16,}/],
-  ['OpenAI, OpenRouter ou Anthropic', /\bsk-(?:proj-|or-v1-|ant-)?[A-Za-z0-9_-]{24,}/], ['AWS', /\bAKIA[A-Z0-9]{16}\b/], ['Slack', /\bxox[abprs]-[\w-]{10,}/], ['JWT', /\beyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{20,}/], ['credencial do NEXUS', /\bnx[da]_[\w-]{40,}/],
+  ['OpenAI, OpenRouter ou Anthropic', /\bsk-(?:proj-|or-v1-|ant-)?[A-Za-z0-9_-]{24,}/], ['AWS', /\bAKIA[A-Z0-9]{16}\b/], ['Slack', /\bxox[abprs]-[\w-]{10,}/], ['JWT', /\beyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{20,}/], ['credencial do NEXUS', /\bnx[dap]_[\w-]{40,}/],
   ['valor de segredo do NEXUS', /\b(?:CLOUDFLARE_API_TOKEN|ADMIN_TOKEN|ADMIN_TOTP_SECRET|SUPABASE_SERVICE_KEY|TURSO_TOKEN)\s*=\s*["']?[A-Za-z0-9_-]{16,}/],
 ];
 export function findSecrets(file: string, text: string): string[] {

@@ -4,6 +4,10 @@ Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Concluído
 
+- 29/12/2026, site oficial em `/`, separado da central (`/app`), do login (`/entrar`) e do painel (`/admin`): robô 3D original ao vivo, demonstração sem conta que não usa a rede, downloads com versão, tamanho, data e SHA-256 vindos de `/v1/downloads`, novidades, suporte, privacidade, sitemap e imagem de compartilhamento. Só as cinco páginas públicas podem ser indexadas. Fontes, cores e robô em `packages/design/site`.
+- 29/12/2026, publicação automática: o Actions compila, testa e entrega o pacote com prova de origem (OIDC, sem segredo); o computador do proprietário assina com a chave que já está nele e publica. `main` vira Estável, a branch de trabalho vira Beta. O painel promove, retira do ar e autoriza ou revoga o computador que assina, em Versões. O aplicativo baixa só as partes que mudaram.
+- 29/12/2026, computador: avisa da versão nova e leva à página oficial. Atualização sem passar pelo instalador exigiria uma segunda chave de assinatura, não autorizada. O instalador do Windows sai do `versao-computador.yml`, ainda sem certificado de editor.
+
 - 29/12/2026, PR 23, publicado: a central aceita APK de até 400 MB, guardado inteiro no KV gratuito. Antes de receber uma versão nova, apaga a mais antiga se as versões passarem de 850 MB; a publicada mais nova nunca sai. Ficam 2 versões por canal. O painel soma o arquivo aos poucos e tem o botão Conferir entrega. Sem migração.
 - 29/12/2026: o merge na `main` já publica pela Cloudflare. O botão "Publicar homologação" do GitHub não é necessário: foi usado uma vez, reenviou `INVITE_CODE`, `ADMIN_TOKEN` e `ADMIN_TOTP_SECRET` do GitHub, e os testes reais dele pararam no login (403), porque o painel só aceita a conta Google. A versão 35 do Worker tem o mesmo código com os segredos anteriores.
 - 29/12/2026, PR 22, publicado: HTTPS e HSTS, registros sem IP nem localização, API fora do Google, interface revista ([auditoria](docs/ux/AUDITORIA-2026-12-29.md)) e portão de 30 requisitos ([relatório](SECURITY_REPORT.md)).
@@ -28,7 +32,7 @@ Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 - Proteções do Security Shield e relatório dos 80 critérios, publicados.
 - Verificação automática no GitHub (`ci.yml`), aprovada nos PRs 17 e 18.
 - Contrato do design system.
-- Robô oficial, Ghost Signature, na conversa da Web. Testado só no Chromium, sem aparelho físico.
+- GHOST ONE igual ao do Android, no lugar do Ghost Signature: o robô original em quadros, com respiração, escuta, processamento, execução, fala, confirmação e erro. No computador, a cápsula aparece sobre os outros programas quando a janela sai da frente; desliga em Ajustes. Provado no Chromium e no aplicativo Linux em tela virtual; Windows e macOS, não. Está no branch, sem merge.
 - Operação final, lado da central: versões oficiais com publicação pelo painel e download retomável, operações entre aparelhos com um executor por vez, relatório de diagnóstico, comandos naturais pedidos e SDK Java. Provado no computador; nenhum aparelho físico.
 - Imagens do Wikimedia Commons, com autor e licença de cada arquivo.
 
@@ -45,7 +49,7 @@ Operação final, com o agente do POCO. Contratos e resultados na issue 7 do rep
 | App Check e Google no Android | O proprietário registra os aplicativos `tech.elonext.ai` e `tech.elonext.ai.homologacao` no Firebase, com o SHA-256 do certificado e o Play Integrity |
 | Logotipo A e ícones C | Design oficial ([docs/DESIGN_HANDOFF.md](docs/DESIGN_HANDOFF.md)) |
 | Android com o SDK novo | O agente do POCO seguir [INTEGRATION_POCO.md](INTEGRATION_POCO.md). O aplicativo 0.16.0 já usa a central com o SDK anterior |
-| Primeira versão no canal de atualização | O proprietário assina o APK com a chave oficial e publica em Painel, Versões |
+| Primeira versão assinada automaticamente | O proprietário roda uma vez o assinador no computador que tem a chave e autoriza o código em Painel, Versões |
 | Windows e macOS homologados | Instalador gerado e teste em cada sistema |
 
 ## Depois

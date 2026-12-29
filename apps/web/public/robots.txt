@@ -1,0 +1,5 @@
+# A central, a entrada e o painel respondem com noindex; por isso não são listados aqui.
+User-agent: *
+Disallow: /v1/
+
+Sitemap: https://elonext-nexus.junhodorval649.workers.dev/sitemap.xml

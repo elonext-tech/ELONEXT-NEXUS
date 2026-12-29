@@ -13,7 +13,7 @@ export const cookie = (r: Request, name: string): string => (r.headers.get('cook
 export const setCookie = (name: string, v: string, age: number): string => `${name}=${v}; Path=/; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`;
 /** Pedido com cookie que muda algo precisa vir da própria página. */
 export function sameOrigin(r: Request): void { if (r.method !== 'GET' && r.headers.get('origin') !== new URL(r.url).origin) throw new ApiError('forbidden', 'Origem não permitida.'); }
-const address = async (r: Request): Promise<string> => (await sha256('ip|' + today() + '|' + (r.headers.get('cf-connecting-ip') ?? 'local'))).slice(0, 24);
+export const address = async (r: Request): Promise<string> => (await sha256('ip|' + today() + '|' + (r.headers.get('cf-connecting-ip') ?? 'local'))).slice(0, 24);
 
 /** Aparelho parado por um ano perde o acesso; a manutenção apaga o cadastro. */
 export const IDLE_DAYS = 365;

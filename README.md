@@ -1,19 +1,29 @@
 # ELONEXT NEXUS
 
-Central de inteligência da ELONEXT: conhecimento coletivo com fontes, gateway de IA sem custo, memória sincronizada, web, desktop e SDKs.
+O site oficial do ELONEXT e a central que liga o assistente do celular ao do computador.
 
-Repositório privado. O desenvolvimento acontece em branches com PR; a `main` só recebe merge autorizado pelo proprietário.
+## O que faz
 
-## Começar
+- Site público com demonstração, downloads verificados, novidades, suporte e privacidade.
+- Sincroniza notas, tarefas e lembretes entre aparelhos da mesma conta.
+- Pesquisa com fontes e respostas de modelos gratuitos, quando a pessoa autoriza.
+- Entrega as versões oficiais, conferidas, ao celular e ao computador.
 
-- Configurar pelo celular: [docs/SETUP.md](docs/SETUP.md)
-- Estado atual: [PROGRESS.md](PROGRESS.md) e [TEST_REPORT.md](TEST_REPORT.md)
-- Como funciona: [ARCHITECTURE.md](ARCHITECTURE.md) e [DECISIONS.md](DECISIONS.md)
-- Android: [INTEGRATION_POCO.md](INTEGRATION_POCO.md)
-- Segurança, custos e recuperação: [SECURITY.md](SECURITY.md), [FREE_TIER_MATRIX.md](FREE_TIER_MATRIX.md), [docs/RECOVERY.md](docs/RECOVERY.md)
-- Contribuir: [AGENTS.md](AGENTS.md)
+## Plataformas
 
-```bash
-npm ci && npm run build && npm run check
-npm run dev    # http://localhost:8787, com apps/api/.dev.vars
-```
+Navegador atual, Android 8.1 ou mais novo e Windows 10 ou 11.
+
+## Links oficiais
+
+- [Site](https://elonext-nexus.junhodorval649.workers.dev/)
+- [Downloads](https://elonext-nexus.junhodorval649.workers.dev/baixar)
+- [Novidades](https://elonext-nexus.junhodorval649.workers.dev/novidades)
+- [Privacidade](https://elonext-nexus.junhodorval649.workers.dev/privacidade)
+
+## Licença
+
+© ELONEXT. Todos os direitos reservados. O uso do código depende de autorização. Componentes de terceiros mantêm as próprias licenças, listadas em [licencas.txt](https://elonext-nexus.junhodorval649.workers.dev/licencas.txt).
+
+## Suporte
+
+[Página de suporte](https://elonext-nexus.junhodorval649.workers.dev/suporte). Quem mantém o projeto começa por [AGENTS.md](AGENTS.md).

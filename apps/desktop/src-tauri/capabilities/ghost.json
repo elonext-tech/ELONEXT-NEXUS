@@ -1,0 +1,1 @@
+{ "identifier": "ghost", "description": "A cápsula só ouve o próprio estado e chama a janela principal de volta. Não alcança comandos, arquivos nem o acesso.", "windows": ["ghost"], "permissions": ["core:event:allow-listen", "allow-ghost-ready", "allow-ghost-open"] }

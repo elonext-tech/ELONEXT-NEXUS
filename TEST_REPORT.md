@@ -2,6 +2,10 @@
 
 29/12/2026, revisão deste commit. Cada linha diz onde rodou. Os serviços com credencial real foram provados pela própria central; resultados na seção 4. Nada foi testado em emulador Android nem em aparelho físico.
 
+## 0. Site, publicação automática e computador (29/12/2026)
+
+Neste computador, com servidor local: 472 testes simulados, 24 etapas em Chromium real (uma delas cobre o site: indexação, larguras de celular, demonstração sem rede e sem cookie), 11 etapas de login com o SDK real e o Google simulado, 10 etapas do aplicativo Linux e 8 regras nativas. O assinador passou num Windows real do Actions com uma chave de teste. Não provado ainda: assinatura com a chave oficial, instalador do Windows e atualização em aparelho físico.
+
 ## 1. Simulados (serviços externos falsos, servidor local)
 
 `npx vitest run`: 450 de 450, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
