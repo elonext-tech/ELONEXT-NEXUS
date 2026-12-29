@@ -1,8 +1,11 @@
 # Novidades do ELONEXT para Windows
 
-- Conversa, notas, tarefas e lembretes no computador, com a mesma conta do celular.
+- Conversa, notas, tarefas e agenda no computador, com a mesma conta do celular.
 - Abre programas e sites, controla mídia e volume e procura arquivos só nas pastas que você escolher.
 - GHOST ONE, o robô em uma cápsula pequena que aparece sobre os outros programas. Dá para desligar em Ajustes.
+- Em Ajustes, você escolhe se ele continua aberto ao fechar a janela e se abre junto com o Windows.
+- Um ícone perto do relógio abre ou encerra o programa. Ctrl+Shift+E traz a janela de volta.
+- Abrir de novo traz a janela que já está aberta, sem criar outra cópia.
 - O acesso à sua conta fica guardado no cofre do Windows.
 - A cápsula some quando há jogo, vídeo ou apresentação em tela cheia.
 - Arraste a cápsula: ela lembra o lugar em cada monitor. A tecla Home volta ao alto e ao centro.

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-background-start"
+description = "Enables the background_start command without any pre-configured scope."
+commands.allow = ["background_start"]
+
+[[permission]]
+identifier = "deny-background-start"
+description = "Denies the background_start command without any pre-configured scope."
+commands.deny = ["background_start"]

@@ -4,6 +4,7 @@ mod commands;
 mod files;
 mod place;
 mod status;
+mod stay;
 mod temp;
 
 use commands::{plan, Action, Command};
@@ -100,9 +101,11 @@ fn open_file(app: AppHandle, f: State<Folders>, path: PathBuf) -> Result<(), Str
     app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|_| "Não consegui abrir o arquivo.".into())
 }
 
-fn front(app: &AppHandle) { if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); } }
+fn front(app: &AppHandle) { if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.show(); stay::rest(app); let _ = w.set_focus(); } }
 
 pub fn run() {
+    let quiet = stay::quiet();
+    let Some(door) = stay::first(quiet) else { return };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -112,23 +115,37 @@ pub fn run() {
         }).build())
         .manage(capsule::Ghost::default())
         .manage(capsule::Preview::default())
+        .manage(stay::Stay::default())
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("microfone").js_init_script(include_str!("mic.js")).build())
         .on_window_event(|w, e| if w.label() == "ghost" {
             if let WindowEvent::Moved(p) = e { capsule::moved(w.app_handle(), *p); }
         } else { match e {
-            WindowEvent::Focused(f) => { let f = *f; capsule::cover(w.app_handle(), |c| c.front = f); }
+            WindowEvent::Focused(f) => { let f = *f; capsule::cover(w.app_handle(), |c| c.front = f); if f { stay::rest(w.app_handle()); } }
+            WindowEvent::Resized(_) => stay::rest(w.app_handle()),
+            WindowEvent::CloseRequested { api, .. } if stay::keeps(w.app_handle()) => {
+                api.prevent_close();
+                let _ = w.hide();
+                capsule::cover(w.app_handle(), |c| c.front = false);
+                stay::rest(w.app_handle());
+            }
             WindowEvent::Destroyed => w.app_handle().exit(0),   // sem a janela principal, a cápsula não fica sozinha
             _ => {}
         } })
-        .setup(|app| {
+        .setup(move |app| {
             let saved = app.path().app_config_dir().ok().and_then(|d| fs::read(d.join("folders.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
             capsule::setup(app.handle());
             app.manage(Folders(Mutex::new(saved)));
             // Outro programa pode já usar o atalho: o aplicativo abre do mesmo jeito.
-            if let Err(e) = app.global_shortcut().register("CmdOrCtrl+Shift+E") { eprintln!("atalho indisponível: {e}"); }
+            let ours = app.global_shortcut().register("CmdOrCtrl+Shift+E").is_ok();
+            if let Ok(mut s) = app.state::<stay::Stay>().shortcut.lock() { *s = ours; }
+            stay::load(app.handle());
+            stay::answer(door, app.handle());
+            #[cfg(windows)]
+            if let Err(e) = stay::tray(app.handle()) { eprintln!("ícone da bandeja indisponível: {e}"); }
+            if quiet { capsule::cover(app.handle(), |c| c.front = false); } else { front(app.handle()); }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file, capsule::ghost, capsule::ghost_ready, capsule::ghost_open, capsule::ghost_drag, capsule::ghost_center, capsule::ghost_panel, capsule::ghost_mute, capsule::mic_state, capsule::mic_blocked, capsule::system_status, capsule::temp_preview, capsule::temp_clean])
+        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file, capsule::ghost, capsule::ghost_ready, capsule::ghost_open, capsule::ghost_drag, capsule::ghost_center, capsule::ghost_panel, capsule::ghost_mute, capsule::mic_state, capsule::mic_blocked, capsule::system_status, capsule::temp_preview, capsule::temp_clean, stay::background, stay::background_keep, stay::background_start, stay::quit])
         .run(tauri::generate_context!())
         .expect("falha ao abrir o ELONEXT");
 }
