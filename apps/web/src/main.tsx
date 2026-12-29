@@ -1,7 +1,7 @@
 import 'virtual:tokens.css';
 import './base.css';
 import { NexusClient, NexusError, type Answer, type Command, type Hit, type Release, type Question, type Settings } from '@nexus/sdk-js';
-import { detectIntent, yours } from '@nexus/core';
+import { desktopCode, detectIntent, yours } from '@nexus/core';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { browserKv } from './kv.ts';
@@ -153,7 +153,7 @@ function Memory({ app }: { app: App }) {
 /** No computador: avisa da versão nova e leva à página oficial. Instalar continua sendo decisão da pessoa. */
 function Newer({ app }: { app: App }) {
   const [name, setName] = useState(''), { host } = app;
-  useEffect(() => { if (host.version) void fetch(host.base + '/v1/downloads').then((r) => r.json()).then((d: { items: { platform: string; channel: string; version_name: string; version_code: number }[] }) => { const [a, b, c] = host.version!.split('.').map(Number) as [number, number, number], up = d.items.find((i) => i.platform === host.name && i.channel === 'stable'); if (up && up.version_code > a * 10_000 + b * 100 + c) setName(up.version_name); }).catch(() => { /* sem rede, sem aviso */ }); }, []);
+  useEffect(() => { if (host.version) void fetch(host.base + '/v1/downloads').then((r) => r.json()).then((d: { items: { platform: string; channel: string; version_name: string; version_code: number }[] }) => { const up = d.items.find((i) => i.platform === host.name && i.channel === 'stable'); if (up && up.version_code > desktopCode(host.version!)) setName(up.version_name); }).catch(() => { /* sem rede, sem aviso */ }); }, []);
   return name ? <div class="card row" role="status"><span class="grow">ELONEXT {name} disponível</span><button onClick={() => void host.run({ name: 'open_site', args: { url: host.base + '/baixar' }, confirm: false } as Command)}>Ver e baixar</button></div> : null;
 }
 function Installers({ app }: { app: App }) {
