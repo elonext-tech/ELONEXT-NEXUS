@@ -4,7 +4,8 @@ Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Concluído
 
-- 29/12/2026, neste branch, **ainda não publicado**: a central aceita APK de até 400 MB, guardado inteiro no KV gratuito. Antes de receber uma versão nova, apaga a mais antiga se as versões passarem de 850 MB; a publicada mais nova nunca sai. Ficam 2 versões por canal. O painel soma o arquivo aos poucos e tem o botão Conferir entrega. Sem migração.
+- 29/12/2026, PR 23, publicado: a central aceita APK de até 400 MB, guardado inteiro no KV gratuito. Antes de receber uma versão nova, apaga a mais antiga se as versões passarem de 850 MB; a publicada mais nova nunca sai. Ficam 2 versões por canal. O painel soma o arquivo aos poucos e tem o botão Conferir entrega. Sem migração.
+- 29/12/2026: o merge na `main` já publica pela Cloudflare. O botão "Publicar homologação" do GitHub não é necessário: foi usado uma vez, reenviou `INVITE_CODE`, `ADMIN_TOKEN` e `ADMIN_TOTP_SECRET` do GitHub, e os testes reais dele pararam no login (403), porque o painel só aceita a conta Google. A versão 35 do Worker tem o mesmo código com os segredos anteriores.
 - 29/12/2026, PR 22, publicado: HTTPS e HSTS, registros sem IP nem localização, API fora do Google, interface revista ([auditoria](docs/ux/AUDITORIA-2026-12-29.md)) e portão de 30 requisitos ([relatório](SECURITY_REPORT.md)).
 - Central: conversa com fontes, conhecimento coletivo, quarentena, validade, limites, memória sincronizada, exportação e exclusão.
 - Lista fechada de modelos, tetos diários e corte automático se houver custo.
