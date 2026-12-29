@@ -37,7 +37,9 @@ const query = (o: Record<string, string>): string => new URLSearchParams({ forma
 async function wikidata(e: Env, r: Relation, lang: string, v: Volatility, signal?: AbortSignal): Promise<NewItem[]> {
   const api = 'https://www.wikidata.org/w/api.php?', found = await get(e, api + query({ action: 'wbsearchentities', search: r.subject, language: lang, uselang: lang, limit: '1', type: 'item' }), signal);
   const id = found.search?.[0]?.id; if (!/^Q\d+$/.test(id ?? '')) return [];
-  if (!tokens(found.search[0].label ?? '').some((w: string) => tokens(r.subject).includes(w))) return [];
+  const said = tokens(r.subject), named = tokens(`${found.search[0].label ?? ''} ${found.search[0].match?.text ?? ''}`);
+  // Nascimento e morte são de uma pessoa certa: "João Silva" não serve para quem perguntou por "João Pereira".
+  if (!(r.kind === 'time' ? said.every((w) => named.includes(w)) : said.some((w) => named.includes(w)))) return [];
   const entity = (await get(e, api + query({ action: 'wbgetentities', ids: id, props: 'labels|claims', languages: `${lang}|pt|en` }), signal)).entities?.[id];
   const label = (x: any): string => x?.labels?.[lang]?.value ?? x?.labels?.pt?.value ?? x?.labels?.en?.value ?? '';
   const claims = ((entity?.claims?.[r.property] ?? []) as any[]).filter((c) => c.rank !== 'deprecated' && !c.qualifiers?.P582 && c.mainsnak?.datavalue);

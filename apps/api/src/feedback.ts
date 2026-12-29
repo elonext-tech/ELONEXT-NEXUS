@@ -1,8 +1,9 @@
-import { detectLanguage, redact, shareable } from '@nexus/core';
+import { detectLanguage } from '@nexus/core';
 import { questionKey } from './ask.ts';
 import { db, now, type Env } from './env.ts';
 import { forget, invalidate } from './knowledge.ts';
 import { audit, count, incident } from './limits.ts';
+import { note, shareable } from './privacy.ts';
 import { contest } from './review.ts';
 import type { Principal } from './auth.ts';
 /** Quantas contas diferentes precisam apontar erro para um fato sair de uso até alguém conferir. */
@@ -10,7 +11,7 @@ export const REPORTS_TO_QUARANTINE = 3;
 /** Quality Agent: uma reclamação tira a resposta do cache e a manda para revisão; só várias contas isolam o fato, para uma pessoa não derrubar conhecimento. */
 export async function feedback(e: Env, who: Principal, b: { answer_id: string; verdict: string; comment?: string; question?: string; text?: string }): Promise<{ accepted: true; effect: string }> {
   const before = (await db.one<{ verdict: string }>(e, 'SELECT verdict FROM feedback WHERE answer_id=? AND account_id=?', b.answer_id, who.accountId))?.verdict, against = (v?: string): boolean => !!v && !['good', 'unhelpful'].includes(v);
-  await db.run(e, 'INSERT INTO feedback(answer_id,account_id,verdict,comment,at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(answer_id,account_id) DO UPDATE SET verdict=?3,comment=?4,at=?5', b.answer_id, who.accountId, b.verdict, b.comment ? redact(b.comment) : null, now());
+  await db.run(e, 'INSERT INTO feedback(answer_id,account_id,verdict,comment,at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(answer_id,account_id) DO UPDATE SET verdict=?3,comment=?4,at=?5', b.answer_id, who.accountId, b.verdict, note(b.comment), now());
   if (before !== b.verdict) await count(e, [b.verdict === 'good' ? 'feedback.good' : against(b.verdict) ? 'feedback.bad' : 'feedback.unhelpful']);
   if (!against(b.verdict)) {
     // Mudou de ideia: a denúncia desta conta sai, a não ser que outra resposta com o mesmo trecho ainda a sustente. A revisão aberta continua com o administrador.

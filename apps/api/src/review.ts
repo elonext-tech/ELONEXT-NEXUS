@@ -1,8 +1,8 @@
-import { redact, shareable } from '@nexus/core';
 import { db, now, type Env } from './env.ts';
 import { forget } from './knowledge.ts';
 import { ApiError } from './http.ts';
 import { audit, take } from './limits.ts';
+import { note, shareable } from './privacy.ts';
 /** Revisão: uma contestação nunca promove nem apaga conhecimento sozinha. A resposta sai do cache, passa a aparecer como contestada e espera uma pessoa. */
 export interface Dispute { open: boolean; /** Trechos que não servem para esta pergunta: descartados na revisão ou contestados por esta conta. */ mine: number[]; fixed: string | null }
 export async function disputed(e: Env, key: string, account: string): Promise<Dispute> {
@@ -17,7 +17,7 @@ export async function contest(e: Env, account: string, c: Contested): Promise<bo
   const safe = (t: string | null | undefined, max: number): string | null => (t && shareable(t) ? t.slice(0, max) : null);
   await db.run(e, `INSERT INTO reviews(key,answer_id,question,answer,sources,verdict,comment,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
     ON CONFLICT(key) DO UPDATE SET answer_id=?2,question=COALESCE(?3,question),answer=COALESCE(?4,answer),sources=CASE WHEN ?5='[]' AND status='open' THEN sources ELSE ?5 END,verdict=?6,comment=COALESCE(?7,comment),reports=reports+?9,status=CASE status WHEN 'right' THEN 'right' ELSE 'open' END`,
-  c.key, c.answerId, safe(c.question, 500), safe(c.answer, 4000), JSON.stringify(c.sources), c.verdict, c.comment ? redact(c.comment).slice(0, 1000) : null, now(), c.again ? 0 : 1);
+  c.key, c.answerId, safe(c.question, 500), safe(c.answer, 4000), JSON.stringify(c.sources), c.verdict, note(c.comment), now(), c.again ? 0 : 1);
   return true;
 }
 export async function listReviews(e: Env) {
