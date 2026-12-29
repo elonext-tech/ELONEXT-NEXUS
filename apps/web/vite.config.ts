@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { css } from '@nexus/design';
 const tokens = (): Plugin => ({ name: 'nexus-tokens', resolveId: (id) => (id === 'virtual:tokens.css' ? '\0tokens.css' : null), load: (id) => (id === '\0tokens.css' ? css() : null) });
 /** Cabeça, topo e rodapé do site público, iguais em toda página. As páginas são HTML pronto: buscador e leitor de tela não esperam script. */
@@ -11,11 +12,13 @@ const site = (): Plugin => ({ name: 'elonext-site', transformIndexHtml: { order:
 <script type="module" src="/src/site/site.ts"></script></head><body><a class="pular" href="#conteudo">Ir para o conteúdo</a><header class="topo"><a class="marca" href="/" aria-label="ELONEXT, início"><img src="/logo.svg" width="132" height="24" alt=""></a><nav aria-label="Principal">${nav}</nav></header>`; })
   .replace('<!--rodape-->', '<footer class="rodape"><p>ELONEXT</p><a href="/baixar">Downloads</a><a href="/novidades">Novidades</a><a href="/suporte">Suporte</a><a href="/privacidade">Privacidade</a><a href="/licencas.txt">Licenças</a></footer></body></html>') } });
 /** O service worker guarda só a casca do aplicativo. A versão muda quando qualquer arquivo muda. */
-const worker = (): Plugin => ({ name: 'nexus-sw', generateBundle(_, bundle) {
+// Por último: o Vite ainda tira da entrega os pedaços que só tinham estilo, e um arquivo a menos impede o aplicativo de abrir sem rede.
+const worker = (): Plugin => ({ name: 'nexus-sw', generateBundle: { order: 'post', handler(_, bundle) {
   const files = ['/app', ...Object.keys(bundle).filter((f) => /\.(?:js|css|woff2)$/.test(f) && !/admin|entrar|float|site|index|baixar|novidades|privacidade|suporte|robo|css-/.test(f)).map((f) => '/' + f), '/manifest.webmanifest', '/icon-192.png', '/logo.svg', ...['idle', 'listening', 'thinking', 'speaking', 'executing', 'success', 'warning', 'error', 'silent'].map((n) => `/ghost/${n}.webp`)], version = createHash('sha256').update(JSON.stringify(Object.keys(bundle).sort())).digest('hex').slice(0, 12);
   this.emitFile({ type: 'asset', fileName: 'sw.js', source: `const V='nexus-${version}',F=${JSON.stringify(files)};
 addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F)).then(()=>skipWaiting())));
 addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))).then(()=>clients.claim())));
 addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||/^\\/(?:v1|admin|entrar)/.test(u.pathname))return;
-if(e.request.mode==='navigate'&&u.pathname==='/app')e.respondWith(fetch(e.request).catch(()=>caches.match('/app')));else if(F.includes(u.pathname))e.respondWith(caches.match(u.pathname).then(r=>r||fetch(e.request)))});` }); } });
+if(e.request.mode==='navigate'&&u.pathname==='/app')e.respondWith(fetch(e.request).catch(()=>caches.match('/app')));else if(F.includes(u.pathname))e.respondWith(caches.match(u.pathname).then(r=>r||fetch(e.request)))});` }); } },
+  closeBundle() { const dist = import.meta.dirname + '/dist', list = JSON.parse(/F=(\[.*?\]);/.exec(readFileSync(dist + '/sw.js', 'utf8'))![1]!) as string[], gone = list.filter((f) => !existsSync(dist + f) && !existsSync(dist + f + '.html')); if (gone.length) throw new Error('o service worker pede arquivos que não existem: ' + gone.join(', ')); } });
 export default defineConfig({ root: import.meta.dirname, plugins: [tokens(), site(), worker()], build: { outDir: 'dist', emptyOutDir: true, target: 'es2022', modulePreload: { polyfill: false }, rollupOptions: { input: { ...Object.fromEntries(PAGES.map((p) => [p, `${import.meta.dirname}/${p}.html`])), app: import.meta.dirname + '/app.html', admin: import.meta.dirname + '/admin.html', entrar: import.meta.dirname + '/entrar.html', ghost: import.meta.dirname + '/ghost.html' } } } });
