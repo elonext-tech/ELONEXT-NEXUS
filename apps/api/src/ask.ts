@@ -88,6 +88,9 @@ export async function ask(e: Env, f: Record<string, string>, who: Principal, req
   return done({ id: randomId('an_'), kind: good.length ? 'answer' : 'unavailable', text, route: good[0]?.route ?? 'none', confidence: Math.min(...answers.map((a) => a.confidence)), verified: answers.every((a) => a.verified), direct: false, citations: citations.slice(0, 10), learned: false, steps: [`plan:${parts.length} perguntas`] });
 }
 
+/** Comando, conta e conversa curta: respondidos aqui mesmo, sem rede, cota nem modelo. */
+export const instant = (req: AskRequest): boolean => !req.attachments?.length && splitQuestions(req.question).length === 1 && /^(?:command|math|logic|chat|clarify)$/.test(detectIntent(req.question, !!req.history?.length).type);
+
 type Done = (a: Omit<Answer, 'latency_ms' | 'language'>) => Answer;
 async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRequest & { language?: string }, done: Done, s?: Stream): Promise<Answer> {
   const lang = req.language!, steps: string[] = [], id = randomId('an_');
@@ -260,10 +263,10 @@ async function save(e: Env, key: string, a: Omit<Answer, 'latency_ms' | 'languag
 }
 /** Até quando vale a vez, ou zero se é de outro. */
 async function lease(e: Env, key: string): Promise<number> {
-  const until = now() + 20; return (await db.all(e, 'INSERT INTO leases(key,until) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET until=?2 WHERE until<?3 RETURNING key', key, until, now())).length ? until : 0;
+  const until = now() + 20; return (await db.all(e, 'INSERT INTO turns(key,until) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET until=?2 WHERE until<?3 RETURNING key', key, until, now())).length ? until : 0;
 }
 /** Só solta a própria vez: se ela venceu e outro assumiu, a trava já é dele. */
-const release = (e: Env, key: string, until: number): Promise<number> => db.run(e, 'DELETE FROM leases WHERE key=? AND until=?', key, until);
+const release = (e: Env, key: string, until: number): Promise<number> => db.run(e, 'DELETE FROM turns WHERE key=? AND until=?', key, until);
 /** Um por assunto. Quem chega depois espera a resposta do primeiro; se ele terminar sem guardar nada, o próximo assume. */
 async function queue(e: Env, key: string, words: string, s?: Stream): Promise<{ mine: number; kept?: Answer }> {
   let mine = await lease(e, key); if (mine) return { mine }; s?.status('aguardando a mesma pesquisa');

@@ -1,5 +1,5 @@
 import { db, now, type Env } from './env.ts';
-import { count, incident, limitOf, setFlag, take } from './limits.ts';
+import { count, incident, limitOf, setFlag, takeAll } from './limits.ts';
 import { egress } from './http.ts';
 import type { Trace } from './live.ts';
 import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
@@ -45,8 +45,9 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
   for (const { p, m } of candidates) {
     if ((open.get(p.id)?.open_until ?? 0) > now()) { why = 'provider_failed'; continue; }
     for (let again = 0; again < 2 && attempts < 3; again++) {
-      if (m.neurons && !(await take(e, 'neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6)))) break;
-      if (!(await take(e, `provider:${p.id}`, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests))))) break;
+      const own: [string, number, number] = [`provider:${p.id}`, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests)), 1];
+      const need: Array<[string, number, number]> = m.neurons ? [['neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6)], own] : [own];
+      if (await takeAll(e, need) < need.length) break;
       attempts++;
       const t0 = Date.now(), end = job.trace?.hop('p-' + p.id); let sent = false, usage: Usage | undefined; const spent = (u: Usage | undefined): void => { usage = u ?? usage; };
       const delta = job.onDelta && ((t: string) => { sent = true; job.onDelta!(t); });

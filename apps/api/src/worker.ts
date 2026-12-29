@@ -3,7 +3,7 @@ import { clip, secured } from '@nexus/core';
 import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnowledge, overview, providersView } from './admin.ts';
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
-import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
+import { ask, checkFiles, instant, type Answer, type AskRequest } from './ask.ts';
 import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, metered, now, type Ctx, type Env } from './env.ts';
@@ -11,7 +11,7 @@ import { listReviews, resolveReview } from './review.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
-import { audit, burst, count, flags, latencyBucket, limitOf, setFlag, take } from './limits.ts';
+import { audit, burst, count, flags, flush, latencyBucket, limitOf, setFlag, take, takeAsk } from './limits.ts';
 import { diagnose, diagnostics } from './diagnostics.ts';
 import { advance, homologation, homologationOpen } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
@@ -19,7 +19,7 @@ import { changeOperation, createOperation, listOperations } from './operations.t
 import { begin, changeRelease, download, latest, listReleases, pieces, published, putPart } from './releases.ts';
 import { announce, attested, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
 import { changePublisher, pair, publisher, publishers } from './publisher.ts';
-import { Trace, changeAccount, listAccounts, live, liveNode } from './live.ts';
+import { Trace, changeAccount, listAccounts, live, liveNode, rolesIn, watched } from './live.ts';
 import { listReports, saveReport } from './reports.ts';
 import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
@@ -31,37 +31,42 @@ const VERSION = '0.1.0', KB = 1024, SESSION = 180 * 86_400;
 async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Promise<void> {
   if (f['ask.enabled'] === 'off') throw new ApiError('unavailable', 'As perguntas estão desligadas no momento. Tente mais tarde.');
   if (who.platform !== 'web') await appCheck(c.e, f, c.r, who.platform);
-  if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
-  if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
+  const passed = await takeAsk(c.e, who.accountId, limitOf(f, 'ask_per_minute'), limitOf(f, 'ask_per_day'), limitOf(f, 'global_per_day'));
+  if (passed === 'minute') throw new ApiError('rate_limited', '', 60 - (now() % 60)); if (passed === 'day') throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
 }
-const measure = (c: Call, a: Answer): void => c.ctx.waitUntil(count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : [])]).catch(() => {}));
+const measure = (c: Call, a: Answer): Promise<void> => count(c.e, ['route.' + a.route, 'ms.' + latencyBucket(a.latency_ms), ...(a.verified ? ['answer.verified'] : a.notice === 'unsourced' ? ['answer.unsourced'] : []), ...rolesIn(a)]);
+/** Contadores e trajetos vão juntos, depois da resposta. Falhar aqui nunca derruba o pedido. */
+const settle = async (e: Env): Promise<void> => { try { await flush(e, watched()); } catch { /* perde só a contagem */ } };
 
 /** Acompanha o pedido do começo ao fim. A gravação do trajeto fica para depois da resposta. */
 async function traced(c: Call, who: Principal, run: () => Promise<Answer>): Promise<Answer> {
   const t = (who.trace = new Trace(c.e, who.accountId, who.platform)), end = t.hop('nexus');
-  try { const a = await run(); end(); c.ctx.waitUntil(t.end(a.route, true)); measure(c, a); return a; } catch (x) { end(false); c.ctx.waitUntil(t.end(null, false)); throw x; }
+  const close = (route: string | null, ok: boolean): void => c.ctx.waitUntil(t.end(route, ok).then(() => settle(c.e)));
+  try { const a = await run(); end(); void measure(c, a); close(a.route, true); return a; } catch (x) { end(false); close(null, false); throw x; }
 }
-/** Mesma chave, mesma resposta por 24 horas. A chave é da conta, e um corpo diferente com a mesma chave é erro do cliente. */
-async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>): Promise<Response> {
+/** Mesma chave, mesma resposta por 24 horas. A chave é da conta, e um corpo diferente com a mesma chave é erro do cliente. {@code instant}: responder não gasta nem muda nada, então a reserva e a resposta são uma gravação só. */
+async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>, instant = false): Promise<Response> {
   const k = c.r.headers.get('idempotency-key'); if (!k) return json(await run());
   if (!/^[\w-]{1,64}$/.test(k)) throw new ApiError('invalid_request', 'Idempotency-Key inválida.');
-  const key = `${who.accountId}|${c.url.pathname}|${k}`, hash = await sha256(raw);
-  if (!(await db.all(c.e, 'INSERT INTO idempotency(key,body_hash,expires_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body_hash=?2,response=NULL,expires_at=?3 WHERE expires_at<?4 RETURNING key', key, hash, now() + 86_400, now())).length) {
-    const old = await db.one<{ body_hash: string; response: string | null }>(c.e, 'SELECT body_hash,response FROM idempotency WHERE key=?', key);
+  const key = `${who.accountId}|${c.url.pathname}|${k}`, hash = await sha256(raw), reply = (text: string, again = false) => new Response(text, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', ...(again ? { 'idempotent-replay': 'true' } : {}) } });
+  const ready = instant ? JSON.stringify(await run()) : null;
+  if (!(await db.all(c.e, 'INSERT INTO replays(key,body_hash,response,expires_at) VALUES(?1,?2,?5,?3) ON CONFLICT(key) DO UPDATE SET body_hash=?2,response=?5,expires_at=?3 WHERE expires_at<?4 RETURNING expires_at', key, hash, now() + 86_400, now(), ready)).length) {
+    const old = await db.one<{ body_hash: string; response: string | null }>(c.e, 'SELECT body_hash,response FROM replays WHERE key=?', key);
     if (old?.body_hash !== hash) throw new ApiError('conflict', 'Esta chave já foi usada com outro conteúdo.'); if (!old.response) throw new ApiError('conflict', 'O pedido original ainda está em andamento.', 2);
-    return new Response(old.response, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', 'idempotent-replay': 'true' } });
+    return reply(old.response, true);
   }
-  try { const text = JSON.stringify(await run()); await db.run(c.e, 'UPDATE idempotency SET response=? WHERE key=?', text, key); return new Response(text, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8' } }); }
-  catch (x) { await db.run(c.e, 'DELETE FROM idempotency WHERE key=?', key); throw x; }
+  if (ready !== null) return reply(ready);
+  try { const text = JSON.stringify(await run()); await db.run(c.e, 'UPDATE replays SET response=? WHERE key=?', text, key); return reply(text); }
+  catch (x) { await db.run(c.e, 'DELETE FROM replays WHERE key=?', key); throw x; }
 }
 
 async function askStream(c: Call): Promise<Response> {
   const who = await principal(c.e, c.r), { body } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f);
-  const stop = new AbortController(), enc = new TextEncoder(); let open = true;
+  const stop = new AbortController(), enc = new TextEncoder(), t0 = Date.now(); let open = true, begun = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(out) {
       const send = (event: string, data: unknown): void => { if (open) try { out.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)); } catch { open = false; } };
-      try { const a = await traced(c, who, () => ask(c.e, f, who, body, { status: (text) => send('status', { text }), delta: (text) => send('delta', { text }), reset: () => send('replace', { text: '' }), signal: stop.signal })); send('done', a); }
+      try { const a = await traced(c, who, () => ask(c.e, f, who, body, { status: (text) => send('status', { text }), delta: (text) => { if (!begun && text) { begun = true; void count(c.e, ['first.' + latencyBucket(Date.now() - t0)]); } send('delta', { text }); }, reset: () => send('replace', { text: '' }), signal: stop.signal })); send('done', a); }
       catch (x) { const p = x instanceof ApiError ? x : new ApiError('internal'); if (!stop.signal.aborted) { if (!(x instanceof ApiError)) log(c, x); send('error', { code: p.code, title: p.message, status: 500 }); } }
       if (open) { open = false; out.close(); }
     },
@@ -93,7 +98,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/devices/link': { POST: device(async (c, who) => json(await linkCode(c.e, who))) },
   '/v1/devices': { GET: device(async (c, who) => json({ current: who.deviceId, items: await db.all(c.e, 'SELECT id,platform,app_version,name,created_at FROM devices WHERE account_id=?', who.accountId) })) },
   '/v1/devices/:id': { DELETE: device(async (c, who) => { if (!(await db.all(c.e, 'DELETE FROM devices WHERE id=? AND account_id=? RETURNING id', c.id, who.accountId)).length) throw new ApiError('not_found'); return json({ ok: true }); }) },
-  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f); return once(c, who, raw, async () => { return traced(c, who, () => ask(c.e, f, who, body)); }); }) },
+  '/v1/ask': { POST: device(async (c, who) => { const { body, raw } = await readBody<AskRequest>(c.r, 'AskRequest', 1500 * KB), f = await flags(c.e); checkFiles(body.attachments); await allowAsk(c, who, f); return once(c, who, raw, async () => { return traced(c, who, () => ask(c.e, f, who, body)); }, instant(body)); }) },
   '/v1/ask/stream': { POST: askStream },
   '/v1/search': { POST: device(async (c, who) => {
     const { body: b } = await readBody<{ query: string; limit?: number; topic?: string; cursor?: string }>(c.r, 'SearchRequest', 8 * KB), f = await flags(c.e); await allowAsk(c, who, f);
@@ -182,11 +187,12 @@ export default {
       res = await h({ e, r, ctx, url, id: to.id });
     } catch (x) {
       const p = x instanceof ApiError ? x : new ApiError(/D1_ERROR|SQLITE/.test(String(x)) ? 'unavailable' : 'internal'); if (!(x instanceof ApiError)) log({ url }, x);
-      if (p.code === 'internal' || p.code === 'unavailable') ctx.waitUntil(count(e, [`error.${p.code}`]).catch(() => {}));
+      if (p.code === 'internal' || p.code === 'unavailable') void count(e, [`error.${p.code}`]);
       res = problem(p, id);
     }
+    ctx.waitUntil(settle(e));
     for (const [k, v] of Object.entries({ ...cors, 'x-request-id': id, 'strict-transport-security': 'max-age=31536000' })) res.headers.set(k, v);
     return res;
   },
-  async scheduled(at: { cron?: string }, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(withDatabase(e).then((x): Promise<unknown> => (at.cron === '*/2 * * * *' ? advance : maintain)(x)).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
+  async scheduled(at: { cron?: string }, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(withDatabase(e).then((x): Promise<unknown> => (at.cron === '*/2 * * * *' ? advance : maintain)(x).then(() => settle(x))).catch((x) => log({ url: new URL('https://cron/') }, x))); },
 };

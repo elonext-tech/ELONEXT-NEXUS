@@ -36,5 +36,5 @@ export async function exportAccount(e: Env, who: Principal) {
   return { format: 'elonext-nexus-account/1', exported_at: now(), account, devices, items: items.map(view), feedback, operations };
 }
 export async function deleteAccount(e: Env, who: Principal): Promise<void> {
-  await e.DB.batch(['sync_items', 'operations', 'client_reports', 'feedback', 'knowledge_reports', 'link_codes', 'devices'].map((t) => db.st(e, `DELETE FROM ${t} WHERE account_id=?`, who.accountId)).concat(db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId), db.st(e, "DELETE FROM idempotency WHERE key LIKE ?||'|%'", who.accountId)));
+  await e.DB.batch(['sync_items', 'operations', 'client_reports', 'feedback', 'knowledge_reports', 'link_codes', 'asks', 'devices'].map((t) => db.st(e, `DELETE FROM ${t} WHERE account_id=?`, who.accountId)).concat(db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId), db.st(e, "DELETE FROM replays WHERE key LIKE ?||'|%'", who.accountId)));
 }
