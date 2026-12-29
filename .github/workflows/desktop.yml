@@ -47,8 +47,8 @@ jobs:
       - name: Instala e abre no Linux
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y xvfb xdotool ./apps/desktop/src-tauri/target/release/bundle/deb/*.deb > /dev/null
-          xvfb-run -a bash -c 'elonext-desktop & sleep 15; kill -0 $! && xdotool search --name "^ELONEXT$" && echo "Instalado e aberto"; r=$?; kill $!; exit $r'
+          sudo apt-get install -y xvfb x11-utils ./apps/desktop/src-tauri/target/release/bundle/deb/*.deb > /dev/null
+          xvfb-run -a bash apps/desktop/opens.sh elonext-desktop
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: elonext-${{ runner.os }}
