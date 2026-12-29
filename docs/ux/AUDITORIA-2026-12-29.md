@@ -45,7 +45,7 @@ Fica como está: a caixa de marcar tem 22 px, mas a linha inteira aceita o toque
 | Frontend Design 1.1.1 | Ativa e usada como critério |
 | Web Design Guidelines | Instalada, lida antes e usada na revisão |
 | Chrome DevTools MCP 1.17.0 | Instalada e usada. A configuração padrão não abre o Chrome aqui; funciona sem janela |
-| 21st MCP | Registrada, sem funcionar: a rede desta sessão bloqueia `21st.dev` |
+| 21st MCP | Registrada, não usada. O endereço foi liberado e responde, mas exige uma chave de conta do 21st.dev (resposta 401) |
 | Shadcn UI MCP | Não registrada: ferramentas de tema executam código baixado de outro repositório sem conferência. Os componentes também não servem a esta interface, feita sem Tailwind |
 | AI LABS | `motion-design` e `security-audit` |
 
