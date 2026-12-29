@@ -15,8 +15,8 @@ const drop = (e: Env, id: string) => db.run(e, 'DELETE FROM flags WHERE key=?', 
 
 export async function pair(e: Env, r: Request, name: string): Promise<{ token: string; code: string; expires_in: number }> {
   if (!(await take(e, 'pair:' + await address(r), 5, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
-  const list = await all(e); for (const x of list) if (!x.p.on && x.p.at < now() - WAIT) await drop(e, x.id);
-  if (list.filter((x) => !x.p.on && x.p.at >= now() - WAIT).length >= 5) throw new ApiError('rate_limited', '', WAIT);
+  // Ficam no máximo cinco pedidos esperando. Cheio, sai o mais antigo: recusar o novo deixaria um estranho impedir o dono de parear.
+  const wait = (await all(e)).filter((x) => !x.p.on).sort((a, b) => b.p.at - a.p.at); for (const [i, x] of wait.entries()) if (i >= 4 || x.p.at < now() - WAIT) await drop(e, x.id);
   const token = randomId('nxp_', 32), raw = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => A[x % A.length]).join(''), code = raw.slice(0, 4) + '-' + raw.slice(4);
   await save(e, randomId('pb_', 9), { name, hash: await sha256(token), code, on: false, at: now(), used: 0 }); return { token, code, expires_in: WAIT };
 }

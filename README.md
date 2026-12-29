@@ -1,13 +1,13 @@
 # ELONEXT NEXUS
 
-O site oficial do ELONEXT e a central que liga o assistente do celular ao do computador.
+Site oficial do ELONEXT, assistente em português para Android e Windows, e o serviço que liga os aparelhos de uma mesma conta.
 
 ## O que faz
 
-- Site público com demonstração, downloads verificados, novidades, suporte e privacidade.
+- Site com demonstração, downloads, novidades, suporte e privacidade.
 - Sincroniza notas, tarefas e lembretes entre aparelhos da mesma conta.
-- Pesquisa com fontes e respostas de modelos gratuitos, quando a pessoa autoriza.
-- Entrega as versões oficiais, conferidas, ao celular e ao computador.
+- Pesquisa na internet com fontes, quando a pessoa autoriza.
+- Entrega as versões oficiais ao celular e ao computador.
 
 ## Plataformas
 
@@ -26,4 +26,4 @@ Navegador atual, Android 8.1 ou mais novo e Windows 10 ou 11.
 
 ## Suporte
 
-[Página de suporte](https://elonext-nexus.junhodorval649.workers.dev/suporte). Quem mantém o projeto começa por [AGENTS.md](AGENTS.md).
+[Página de suporte](https://elonext-nexus.junhodorval649.workers.dev/suporte).

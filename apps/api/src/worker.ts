@@ -4,7 +4,7 @@ import { capabilities, changeKnowledge, knowledgeItem, knowledgeStatus, listKnow
 import { appCheck } from './appcheck.ts';
 import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
 import { ask, checkFiles, type Answer, type AskRequest } from './ask.ts';
-import { ADMIN_COOKIE, COOKIE, address, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
+import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Ctx, type Env } from './env.ts';
 import { listReviews, resolveReview } from './review.ts';
@@ -17,7 +17,7 @@ import { advance, homologation, homologationOpen } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
 import { changeOperation, createOperation, listOperations } from './operations.ts';
 import { begin, changeRelease, download, latest, listReleases, pieces, published, putPart } from './releases.ts';
-import { announce, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
+import { announce, attested, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
 import { changePublisher, pair, publisher, publishers } from './publisher.ts';
 import { listReports, saveReport } from './reports.ts';
 import { turso } from './turso.ts';
@@ -28,7 +28,7 @@ type Handler = (c: Call) => Promise<Response>;
 const VERSION = '0.1.0', KB = 1024, SESSION = 180 * 86_400;
 
 async function allowAsk(c: Call, who: Principal, f: Record<string, string>): Promise<void> {
-  if (f['ask.enabled'] === 'off') throw new ApiError('unavailable', 'Perguntas desligadas pelo administrador.');
+  if (f['ask.enabled'] === 'off') throw new ApiError('unavailable', 'As perguntas estão desligadas no momento. Tente mais tarde.');
   if (who.platform !== 'web') await appCheck(c.e, f, c.r, who.platform);
   if (!(await take(c.e, 'ask-min:' + who.accountId, limitOf(f, 'ask_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
   if (!(await take(c.e, 'ask-day:' + who.accountId, limitOf(f, 'ask_per_day'))) || !(await take(c.e, 'global', limitOf(f, 'global_per_day')))) throw new ApiError('quota_exhausted', '', 86_400 - (now() % 86_400));
@@ -99,14 +99,14 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/updates': { GET: device(async (c) => json(await latest(c.e, c.url.searchParams))) },
   '/v1/updates/:id': { GET: device((c, who) => download(c.e, who.accountId, c.id, c.r)) },
   // Página oficial: lista e arquivo sem conta. O limite por endereço e o total do dia protegem a cota gratuita de leitura.
-  '/v1/updates/:id/pieces': { GET: async (c) => json(await pieces(c.e, c.id)) },
+  '/v1/updates/:id/pieces': { GET: async (c) => { const mine = !!c.r.headers.get('authorization') && !!(await principal(c.e, c.r)); return json(await pieces(c.e, c.id, !mine)); } },
   '/v1/downloads': { GET: async (c) => json(await published(c.e)) },
-  '/v1/downloads/:id': { GET: async (c) => { if (!(await take(c.e, 'dl-all', 3000))) throw new ApiError('quota_exhausted', 'O limite gratuito de downloads de hoje acabou.', 86_400 - (now() % 86_400)); return download(c.e, await address(c.r), c.id, c.r); } },
+  '/v1/downloads/:id': { GET: async (c) => download(c.e, await address(c.r), c.id, c.r, true) },
   '/v1/publisher/pair': { POST: async (c) => { const { body } = await readBody<{ name: string }>(c.r, 'PublisherPair', KB); return json(await pair(c.e, c.r, body.name)); } },
   '/v1/publisher': { GET: async (c) => { const p = await publisher(c.e, c.r, true); return json({ ...p, ...(p.state === 'on' ? await pending(c.e, c.url.searchParams.get('platform') ?? 'android') : {}) }); } },
   '/v1/publisher/builds/:id': { GET: signer((c) => buildPart(c.e, c.id)) },
   '/v1/publisher/releases': { POST: signer(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 40 * KB)).body))) },
-  '/v1/publisher/releases/:id': { PUT: signer(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: signer(async (c, who) => json(await changeRelease(c.e, c.id, (await readBody<any>(c.r, 'PublisherAction', KB)).body.action, 'assinador ' + who))) },
+  '/v1/publisher/releases/:id': { PUT: signer(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: signer(async (c, who) => { const { action } = (await readBody<any>(c.r, 'PublisherAction', KB)).body; if (action === 'publish') await attested(c.e, c.id); return json(await changeRelease(c.e, c.id, action, 'assinador ' + who)); }) },
   '/v1/builds': { POST: async (c) => { const from = await origin(c.e, c.r), { body } = await readBody<Build>(c.r, 'Build', 16 * KB); return json(await announce(c.e, from, body)); } },
   '/v1/builds/:id': { PUT: async (c) => { await origin(c.e, c.r); return json(await putBuildPart(c.e, c.id, c.r)); } },
   '/v1/operations': { GET: device(async (c, who) => json(await listOperations(c.e, who, Number(c.url.searchParams.get('since') ?? 0)))), POST: device(async (c, who) => json(await createOperation(c.e, who, (await readBody<any>(c.r, 'OperationRequest', 16 * KB)).body))) },
@@ -165,7 +165,7 @@ export default {
     if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, range, if-range', 'access-control-max-age': '86400' } : {}) } });
     let res: Response; const ip = r.headers.get('cf-connecting-ip');
     try {
-      if (ip && !burst('i' + ip, 300)) throw new ApiError('rate_limited', '', 60);
+      if (ip && !burst('i' + network(ip), 300)) throw new ApiError('rate_limited', '', 60);
       const to = route(url.pathname); if (!to) { if (e.ASSETS && r.method === 'GET' && !/^\/(?:admin\/)?v1\//.test(url.pathname)) return e.ASSETS.fetch(r); throw new ApiError('not_found'); }
       const method = r.method === 'POST' && r.headers.get('x-http-method-override') === 'PATCH' ? 'PATCH' : r.method;   // HttpURLConnection não envia PATCH
       const h = Object.hasOwn(to.methods, method) ? to.methods[method] : undefined; if (!h) throw new ApiError('method_not_allowed');

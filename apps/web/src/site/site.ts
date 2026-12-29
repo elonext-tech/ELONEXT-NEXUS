@@ -34,10 +34,11 @@ if (form && field) {
 }
 
 // ---- downloads: só o que a central publicou de verdade
-interface Release { id: string; platform: string; channel: 'stable' | 'beta'; version_name: string; version_code: number; size: number; sha256: string; notes: string; published_at?: number; file?: string }
-const el = (tag: string, text = '', cls = ''): HTMLElement => { const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; return x; }, OS: Record<string, string> = { android: 'Android', windows: 'Windows' };
-const mb = (n: number): string => (n / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: n < 10485760 ? 1 : 0 }) + ' MB', day = (r: Release): string => (r.published_at ? new Date(r.published_at * 1000).toLocaleDateString('pt-BR') : ''), full = (r: Release): string => `${r.version_name}${r.channel === 'beta' ? ' Beta' : ''}`;
-const facts = (r: Release): HTMLElement => { const d = el('dl'); for (const [k, v] of [['Versão', full(r)], ['Tamanho', mb(r.size)], ['Publicada', day(r)], ['SHA-256', r.sha256]]) if (v) d.append(el('dt', k), el('dd', v)); return d; };
+interface Release { id: string; platform: string; version_name: string; size: number; sha256: string; cert_sha256?: string; notes: string; published_at?: number }
+const el = (tag: string, text = '', cls = ''): HTMLElement => { const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; return x; }, OS: Record<string, string> = { android: 'Android', windows: 'Windows', linux: 'Linux', macos: 'macOS' };
+const mb = (n: number): string => (n / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: n < 10485760 ? 1 : 0 }) + ' MB', day = (r: Release): string => new Date((r.published_at ?? 0) * 1000).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }), os = (r: Release): string => OS[r.platform] ?? r.platform;
+/** Número de versão e somas interessam a poucos: ficam recolhidos. */
+const facts = (r: Release): HTMLElement => { const d = el('dl'); for (const [k, v] of [['Versão', r.version_name], ['SHA-256', r.sha256], ['Certificado', r.cert_sha256]]) if (v) d.append(el('dt', k), el('dd', v)); return d; }, check = (r: Release): HTMLElement => { const d = el('details'), b = el('div'); b.append(facts(r)); d.append(el('summary', 'Conferir o arquivo'), b); return d; };
 const items = (text: string): HTMLElement => { const u = el('ul'); for (const l of text.split('\n')) if (l.trim()) u.append(el('li', l.replace(/^[-•]\s*/, ''))); return u; };
 const link = (r: Release, text: string, cls: string): HTMLAnchorElement => { const a = el('a', text, cls) as HTMLAnchorElement; a.href = '/v1/downloads/' + encodeURIComponent(r.id); return a; };
 const spots = [...document.querySelectorAll<HTMLElement>('[data-baixar]')], past = $('#historico'), news = $('#novidades');
@@ -45,11 +46,10 @@ if (spots.length || past || news) void (async () => {
   let all: Release[] | null = null; try { const r = await fetch('/v1/downloads'); if (r.ok) all = (await r.json() as { items: Release[] }).items; } catch { /* sem rede */ }
   document.querySelector('[data-espera]')?.removeAttribute('data-espera');
   for (const s of spots) {
-    const os = s.dataset.baixar!, mine = (all ?? []).filter((r) => r.platform === os), best = mine.find((r) => r.channel === 'stable') ?? mine[0], beta = mine.find((r) => r.channel === 'beta' && best && r.version_code > best.version_code);
-    s.replaceChildren(el(s.closest('.pagina') ? 'h2' : 'h3', OS[os]!)); if (!best) { s.append(el('p', all ? 'A primeira versão oficial está em preparação. Ela aparece aqui assim que for assinada e conferida.' : 'Não consegui consultar as versões. Confira a internet e recarregue a página.', 'quieto')); continue; }
-    s.append(link(best, `Baixar para ${OS[os]}`, 'botao forte'), 'completo' in s.dataset ? facts(best) : el('p', `Versão ${full(best)}, ${mb(best.size)}.`, 'quieto')); if (best.channel === 'beta') s.append(el('p', 'Versão Beta: em uso, ainda com testes em andamento.', 'quieto')); if (beta) s.append(link(beta, `Baixar a ${full(beta)}`, 'botao'));
+    const kind = s.dataset.baixar!, best = all?.find((r) => r.platform === kind);
+    s.replaceChildren(el(s.closest('.pagina') ? 'h2' : 'h3', OS[kind]!)); if (!best) { s.append(el('p', all ? `Ainda não há versão oficial para ${OS[kind]}. Quando for publicada, o botão de baixar aparece aqui.` : 'Não foi possível consultar os arquivos. Confira a internet e recarregue a página.', 'quieto')); continue; }
+    s.append(link(best, `Baixar para ${OS[kind]}`, 'botao forte'), el('p', `${mb(best.size)}. Publicado em ${day(best)}.`, 'quieto')); if ('completo' in s.dataset) s.append(check(best));
   }
-  const top = $('[data-atual]'), a = all?.find((r) => r.platform === 'android'); if (top && a) top.textContent = `Versão ${full(a)} para Android, ${mb(a.size)}. ${top.textContent}`;
-  if (past) { past.replaceChildren(); if (!all?.length) past.append(el('p', 'Nenhuma versão publicada ainda.', 'quieto')); for (const r of all ?? []) { const d = el('details'), s = el('summary', `${OS[r.platform] ?? r.platform} ${full(r)}`), b = el('div'); b.append(facts(r), link(r, 'Baixar esta versão', 'botao')); d.append(s, b); past.append(d); } }
-  if (news) { news.replaceChildren(); if (!all?.length) news.append(el('p', 'Nenhuma versão publicada ainda. As novidades aparecem aqui junto com a primeira.', 'quieto')); for (const r of all ?? []) { const s = el('section'), b = el('div'); b.append(el('p', day(r), 'quieto'), r.notes ? items(r.notes) : el('p', 'Correções e melhorias.')); s.append(el('h2', `${OS[r.platform] ?? r.platform} ${full(r)}`), b); news.append(s); } }
+  if (past) { const old = (all ?? []).filter((r, i, l) => l.findIndex((x) => x.platform === r.platform) !== i); past.closest('section')!.hidden = !old.length; for (const r of old) { const d = el('details'), b = el('div'); b.append(facts(r), link(r, 'Baixar este arquivo', 'botao')); d.append(el('summary', `${os(r)}, ${day(r)}`), b); past.append(d); } }
+  if (news) { news.replaceChildren(); if (!all?.length) news.append(el('p', all ? 'Ainda não há versão publicada. As novidades aparecem aqui junto com a primeira.' : 'Não foi possível carregar as novidades. Confira a internet e recarregue a página.', 'quieto')); for (const r of all ?? []) { const s = el('section'), b = el('div'); b.append(el('p', os(r), 'quieto'), r.notes ? items(r.notes) : el('p', 'Correções e melhorias.')); s.append(el('h2', day(r)), b); news.append(s); } }
 })();

@@ -8,6 +8,8 @@ Neste computador, com servidor local: 472 testes simulados, 24 etapas em Chromiu
 
 Identidade única, no mesmo dia: 476 testes, 24, 11 e 10 etapas. Medidas em [docs/ux/IDENTIDADE-2026-12-29.md](docs/ux/IDENTIDADE-2026-12-29.md).
 
+Teste separado do oficial e achados da auditoria, no mesmo dia, neste computador com servidor local: 487 testes simulados, 24 etapas em Chromium, 11 de login com o Google simulado e 8 regras nativas. Os cinco testes dos achados falharam antes da correção. Nada disso rodou na Cloudflare real, em Windows ou em aparelho.
+
 ## 1. Simulados (serviços externos falsos, servidor local)
 
 `npx vitest run`: 450 de 450, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.

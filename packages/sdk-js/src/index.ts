@@ -32,11 +32,11 @@ export class NexusClient {
     try {
       r = await (this.o.fetch ?? fetch)((this.o.base ?? '') + path, { method, credentials: this.o.token ? 'omit' : 'same-origin', ...(signal ? { signal } : {}),
         headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    } catch { throw signal?.aborted ? new NexusError(0, 'cancelled', 'Cancelado.') : new NexusError(0, 'offline', 'Sem conexão com a central.'); }
+    } catch { throw signal?.aborted ? new NexusError(0, 'cancelled', 'Cancelado.') : new NexusError(0, 'offline', 'Sem conexão. Confira a internet e tente de novo.'); }
     if (r.ok) return r;
     const p = await r.json().catch(() => ({})) as { code?: string; title?: string; detail?: string; retry_after?: number };
     if (r.status === 401) { await this.o.token?.save(null); this.o.signedOut?.(); }
-    throw new NexusError(r.status, p.code ?? 'http_' + r.status, p.detail ?? p.title ?? `A central respondeu ${r.status}.`, p.retry_after ?? 0);
+    throw new NexusError(r.status, p.code ?? 'http_' + r.status, p.detail ?? p.title ?? `Não consegui concluir o pedido (${r.status}).`, p.retry_after ?? 0);
   }
   private json = async <T = any>(method: string, path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T> => (await this.send(method, path, body, signal, headers)).json() as Promise<T>;
 
