@@ -58,6 +58,17 @@ Não provado: publicar e baixar na central publicada, instalar por cima num celu
 
 Repetido em 28/12/2026, 22:30 UTC, na revisão `6e1225f`: 30 de 30 verificações. O login antigo por segredo agora é recusado para todos; só a conta Google entra no painel.
 
+Repetido em 29/12/2026, 00:01 UTC, depois do PR 21 (`976e83c`): 30 de 30.
+
+| Operação final, central publicada | Resultado |
+|---|---|
+| Migração 0007 no D1 real | Aplicada; tabelas novas presentes, contas e conhecimento preservados |
+| Atualização, operações, diagnóstico, versões e relatórios do painel, sem credencial | Todos 401 |
+| Contrato publicado | Traz as rotas novas e nenhuma rota do painel |
+| Instalador Linux, montado no GitHub | Montagem e testes do computador aprovados; instalador não aberto |
+
+Não provado na central publicada: publicar um APK, baixar com conta e passar uma operação entre dois aparelhos. Nenhuma versão foi publicada ainda.
+
 ## 4. Reais, com credenciais, executados pela própria central
 
 28/12/2026, 16:10 a 16:56 UTC, revisão `7de2f43`. 24 passos: 19 provados, 1 sem valor, 1 falha e 3 pendentes. Os tempos são medidos dentro da central.
