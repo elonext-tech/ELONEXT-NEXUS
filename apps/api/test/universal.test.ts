@@ -48,8 +48,9 @@ describe('atualização oficial', () => {
     await upload(h, signed({ code: 1800 })); await upload(h, signed({ code: 1810 })); expect(await codes()).toEqual([1800, 1810]);
     await n.sql('UPDATE releases SET size=330000000'); const big = await begin(330_000_000); expect(big.status).toBe(200); expect(await codes()).toEqual([1810]);
     const full = await begin(300_000_000); expect(full.status).toBe(409); expect(full.json.detail).toContain('espaço gratuito'); expect(await codes()).toEqual([1810]);
-    expect((await begin(500_000_000)).status).toBe(400);
+    expect((await begin(700_000_000)).status).toBe(400);
   });
+  test('aplicativo maior que 400 MB é aceito enquanto cabe no espaço gratuito', async () => { await start(); const h = await n.admin(); const r = await n.call('POST', '/admin/v1/releases', { platform: 'android', channel: 'beta', size: 600 * 1024 * 1024, sha256: 'b'.repeat(64) }, { headers: h }); expect(r.status).toBe(200); });
   test('o dono confere o arquivo publicado, sem contar como download', async () => { await start(); const h = await n.admin(), d = await n.device(), file = signed({ code: 1800 }); await upload(h, file); const { id } = (await latest(d.token)).json.update; expect(sha((await fetchRaw('/admin/v1/releases/' + id, { headers: h })).body)).toBe(sha(file)); expect((await fetchRaw('/admin/v1/releases/' + id)).status).toBe(401); expect((await n.call('GET', '/admin/v1/releases', undefined, { headers: h })).json.items[0].downloads).toBe(0); });
   test('pedaço que chega diferente é recusado', async () => { await start(); const h = await n.admin(), file = signed({ code: 1800 }), r = await n.call('POST', '/admin/v1/releases', { platform: 'android', channel: 'stable', size: file.length, sha256: sha(file) }, { headers: h }); const x = await fetchRaw(`/admin/v1/releases/${r.json.id}?part=0`, { method: 'PUT', body: Buffer.alloc(file.length), headers: { ...h, 'x-sha256': sha(file) } }); expect(x.status).toBe(400); expect(x.body.toString()).toContain('soma'); });
   test('canal Beta não chega ao Stable; quem está no Beta recebe a maior das duas', async () => {
