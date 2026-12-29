@@ -4,7 +4,7 @@
 
 ## 1. Simulados (serviços externos falsos, servidor local)
 
-`npx vitest run`: 447 de 447, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
+`npx vitest run`: 450 de 450, nenhum pulado. A central roda no `workerd`, o mesmo motor da Cloudflare, com D1 e KV locais. Provedores de IA, Wikimedia, Supabase, Firebase e Turso são simulados.
 
 A verificação do GitHub (`ci.yml`) voltou a rodar em 28/12/2026 e passou em `d7751e6`, `28ab24d` e `fbdbc3d`: tipos, testes, Chromium, SDK Java e auditoria de dependências, numa máquina limpa.
 

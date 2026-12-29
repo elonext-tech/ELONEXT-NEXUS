@@ -125,7 +125,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e, true)))) },
   '/admin/v1/diagnostics/:id': { POST: owner(async (c) => json(await diagnose(c.e, await flags(c.e, true), c.id))) },
   '/admin/v1/releases': { GET: owner(async (c) => json(await listReleases(c.e))), POST: sensitive(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 16 * KB)).body))) },
-  '/admin/v1/releases/:id': { PUT: owner(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: sensitive(async (c) => json(await changeRelease(c.e, c.id, (await readBody<any>(c.r, 'AdminReleaseAction', KB)).body.action))) },
+  '/admin/v1/releases/:id': { GET: owner(async (c) => download(c.e, null, c.id, c.r)), PUT: owner(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: sensitive(async (c) => json(await changeRelease(c.e, c.id, (await readBody<any>(c.r, 'AdminReleaseAction', KB)).body.action))) },
   '/admin/v1/reports': { GET: owner(async (c) => json(await listReports(c.e))) },
   '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
 };

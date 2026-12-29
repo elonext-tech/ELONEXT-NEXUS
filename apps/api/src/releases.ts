@@ -8,9 +8,11 @@ import type { Principal } from './auth.ts';
 declare const FixedLengthStream: new (n: number) => TransformStream<Uint8Array, Uint8Array>;
 /** Pedaços de 2 MB: cabem no KV gratuito e no tempo de processamento gratuito, que não permitiria somar o arquivo inteiro de uma vez. */
 export const PART = 2 << 20;
+/** O KV gratuito guarda 1 GB ao todo e serve também a outras partes da central: ROOM é o que as versões podem ocupar. */
+const ROOM = 850e6;
 /** Certificado aceito para cada pacote. É público: está dentro de todo APK. Outro certificado não atualiza o aplicativo instalado. */
 const CERTS = 'tech.elonext.ai=83d622d4d5dfe863a9df56ed645c404360606044a9af91d621c85b1aa7cf79a5,tech.elonext.ai.homologacao=05bd7cec452185f894a6ea91c7c89c3d6493083f0c911cb7ffc578ac1b999eef';
-const MAIN = 'tech.elonext.ai', DESKTOP = 'tech.elonext.nexus', KEEP = 3, TYPES: Record<string, [string, string]> = { android: ['apk', 'application/vnd.android.package-archive'], windows: ['exe', 'application/octet-stream'], linux: ['deb', 'application/octet-stream'], macos: ['dmg', 'application/octet-stream'] };
+const MAIN = 'tech.elonext.ai', DESKTOP = 'tech.elonext.nexus', KEEP = 2, TYPES: Record<string, [string, string]> = { android: ['apk', 'application/vnd.android.package-archive'], windows: ['exe', 'application/octet-stream'], linux: ['deb', 'application/octet-stream'], macos: ['dmg', 'application/octet-stream'] };
 interface Row { id: string; platform: string; package: string; channel: string; version_code: number; version_name: string; size: number; sha256: string; cert_sha256: string; min_sdk: number; abis: string; notes: string; parts: string; status: string; downloads: number; created_at: number; published_at: number | null }
 const store = (e: Env): KV => { if (!e.HOT) throw new ApiError('unavailable', 'O armazenamento das versões não está ligado.'); return e.HOT; }, key = (id: string, i: number): string => `release:${id}:${i}`, count = (r: { size: number }): number => Math.ceil(r.size / PART);
 const load = async (e: Env, id: string): Promise<Row> => { const r = await db.one<Row>(e, 'SELECT * FROM releases WHERE id=?', id); if (!r) throw new ApiError('not_found'); return r; };
@@ -26,12 +28,12 @@ export async function latest(e: Env, q: URLSearchParams): Promise<{ update: Retu
 }
 
 /** Entrega inteira ou a partir de um ponto. If-Range com outra soma recomeça: juntar metades de versões diferentes daria um arquivo quebrado. */
-export async function download(e: Env, who: Principal, id: string, r: Request): Promise<Response> {
-  const v = await load(e, id); if (v.status !== 'published') throw new ApiError('not_found'); if (!(await take(e, 'dl:' + who.accountId, 300))) throw new ApiError('rate_limited', '', 3600);
+export async function download(e: Env, who: Principal | null, id: string, r: Request): Promise<Response> {
+  const v = await load(e, id); if (v.status !== 'published') throw new ApiError('not_found'); if (who && !(await take(e, 'dl:' + who.accountId, 300))) throw new ApiError('rate_limited', '', 3600);
   const etag = `"${v.sha256}"`, asked = r.headers.get('range'), since = r.headers.get('if-range'), m = asked && (!since || since === etag) ? /^bytes=(\d+)-(\d*)$/.exec(asked) : null, from = m ? Number(m[1]) : 0, to = m?.[2] ? Math.min(Number(m[2]), v.size - 1) : v.size - 1;
   const [ext, type] = TYPES[v.platform]!, headers: Record<string, string> = { ...BASE_HEADERS, 'content-type': type, etag, 'accept-ranges': 'bytes', 'content-disposition': `attachment; filename="ELONEXT-${v.version_name || v.version_code}${v.package.endsWith('.homologacao') ? '-teste' : ''}.${ext}"` };
   if (from >= v.size || to < from) return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${v.size}` } });
-  if (!from) await db.run(e, 'UPDATE releases SET downloads=downloads+1 WHERE id=?', id);
+  if (!from && who) await db.run(e, 'UPDATE releases SET downloads=downloads+1 WHERE id=?', id);
   let at = from; const first = await piece(e, id, Math.floor(at / PART));   // sem o arquivo, o erro sai antes do cabeçalho de sucesso
   const body = new ReadableStream<Uint8Array>({ async pull(out) { const i = Math.floor(at / PART), b = i === Math.floor(from / PART) ? first : await piece(e, id, i), end = Math.min(b.length, to + 1 - i * PART); out.enqueue(b.slice(at - i * PART, end)); at = i * PART + end; if (at > to) out.close(); } });
   return new Response(body.pipeThrough(new FixedLengthStream(to - from + 1)), { status: m ? 206 : 200, headers: { ...headers, ...(m ? { 'content-range': `bytes ${from}-${to}/${v.size}` } : {}) } });
@@ -40,9 +42,17 @@ export async function download(e: Env, who: Principal, id: string, r: Request): 
 export const listReleases = async (e: Env) => ({ certs: Object.fromEntries((e.ANDROID_CERTS || CERTS).split(',').map((x) => x.split('='))), items: (await db.all<Row>(e, 'SELECT * FROM releases ORDER BY created_at DESC LIMIT 50')).map((r) => ({ ...view(r), status: r.status, downloads: r.downloads, created_at: r.created_at })) });
 export async function begin(e: Env, b: { platform: string; channel: string; size: number; sha256: string; notes?: string; version_name?: string }): Promise<{ id: string; part_size: number }> {
   store(e); if (b.platform !== 'android' && !b.version_name) throw new ApiError('invalid_request', 'Informe a versão do instalador, como 0.2.0.');
+  await makeRoom(e, b.size, b.platform);
   const id = randomId('rl_', 12), v = b.version_name?.split('.').map(Number) ?? [0, 0, 0], desk = b.platform !== 'android';
   await db.run(e, "INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,'uploading',?)", id, b.platform, desk ? DESKTOP : '', b.channel, desk ? v[0]! * 1_000_000 + v[1]! * 1000 + v[2]! : 0, desk ? b.version_name! : '', b.size, b.sha256, b.notes ?? '', now());
   return { id, part_size: PART };
+}
+/** Sem espaço para a versão nova, sai a mais antiga da mesma plataforma; a publicada mais nova de cada canal nunca sai por isso. */
+async function makeRoom(e: Env, need: number, platform: string): Promise<void> {
+  const all = await db.all<Row>(e, 'SELECT * FROM releases ORDER BY created_at'), newest = new Map<string, Row>(); let used = all.reduce((t, r) => t + r.size, 0);
+  for (const r of all) { const k = r.package + r.channel; if (r.status === 'published' && r.version_code >= (newest.get(k)?.version_code ?? 0)) newest.set(k, r); } const stay = new Set(newest.values());
+  for (const r of all) { if (used + need <= ROOM) return; if (r.platform !== platform || r.status === 'uploading' || stay.has(r)) continue; await erase(e, r); used -= r.size; }
+  if (used + need > ROOM) throw new ApiError('conflict', 'As versões guardadas ocupam o espaço gratuito. Apague um envio incompleto antes de enviar esta.');
 }
 export async function putPart(e: Env, id: string, part: string | null, r: Request): Promise<{ ok: true }> {
   const v = await load(e, id), i = Number(part), want = i === count(v) - 1 ? v.size - i * PART : PART; if (v.status !== 'uploading') throw new ApiError('conflict', 'Esta versão já foi fechada.'); if (!part || !Number.isSafeInteger(i) || i < 0 || i >= count(v)) throw new ApiError('invalid_request', 'Pedaço inexistente.');
