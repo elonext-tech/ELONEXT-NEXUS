@@ -83,7 +83,7 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
         continue;
       }
       attempts++;
-      const t0 = Date.now(), end = job.trace?.hop('p-' + p.id), wait = Math.min(PATIENCE(job.maxTokens), left(), job.onDelta && line.length ? FIRST : TOTAL); let sent = false, first = 0, over = false, usage: Usage | undefined; const spent = (u: Usage | undefined): void => { usage = u ?? usage; };
+      const t0 = Date.now(), end = job.trace?.hop('p-' + p.id), wait = Math.min(PATIENCE(job.maxTokens), left(), job.onDelta && line.length ? (p.prefer ? 2000 : FIRST) : TOTAL); let sent = false, first = 0, over = false, usage: Usage | undefined; const spent = (u: Usage | undefined): void => { usage = u ?? usage; };
       const delta = job.onDelta && ((t: string) => { if (over) return; first ||= Math.max(1, Date.now() - t0); sent = true; job.onDelta!(t); });   // o que chega depois da desistência não se mistura à próxima resposta
       try {
         const text = (p.edge ? await workersAi(e, m, job, wait, spent, delta) : await openAiStyle(e, p, m, job, wait, spent, delta)).trim();
@@ -139,17 +139,21 @@ async function openAiStyle(e: Env, p: Provider, m: Model, job: Job, wait: number
     const j = await r.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: Usage }; spent(j.usage); await charged(e, p, j.usage); return j.choices?.[0]?.message?.content ?? '';
   } finally { clearTimeout(timer); }
 }
+const whole = (t: string): string => /^[^]*[.!?…:](?=\s|$)/.exec(t.trimEnd())?.[0] ?? t;
 export async function readSse(body: ReadableStream<Uint8Array>, delta: (t: string) => void, usage?: (u: Usage) => Promise<unknown>): Promise<string> {
-  const reader = body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader(); let rest = '', out = '';
+  const reader = body.pipeThrough(new TextDecoderStream() as unknown as ReadableWritablePair<string, Uint8Array>).getReader(); let rest = '', out = '', ended = false, cut = false;
   for (;;) {
     const { done, value } = await reader.read(); rest += value ?? '';
     const lines = rest.split('\n'); rest = done ? '' : lines.pop()!;
     for (const l of lines) {
-      if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (!d || d === '[DONE]') continue;
+      if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (d === '[DONE]') ended = true; if (!d || d === '[DONE]') continue;
       let j: any; try { j = JSON.parse(d); } catch { continue; }
+      if (j.error) throw new ProviderError(Number(j.error.code) || 502);
+      const why = j.choices?.[0]?.finish_reason; if (why) { ended = true; cut = why === 'length'; }
       const spent = j.usage ?? j.x_groq?.usage; if (spent && usage) await usage(spent);
       const t = j.choices?.[0]?.delta?.content ?? j.response; if (typeof t === 'string' && t) { out += t; delta(t); if (out.length > 20_000) { await reader.cancel(); return out; } }
     }
-    if (done) return out;
+    // Conexão que cai no meio não é fim de resposta: outro modelo escreve de novo. Texto que bateu no limite para na última frase inteira.
+    if (done) { if (!ended) throw new ProviderError(502); return cut ? whole(out) : out; }
   }
 }

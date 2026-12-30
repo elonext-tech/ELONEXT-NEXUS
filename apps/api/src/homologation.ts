@@ -56,7 +56,7 @@ const revOf = async (c: Ctx, id: string): Promise<number> => (await db.one<{ rev
 const DIRECT = 'O que é osmose?', DIRECT_AGAIN = 'Me explica o que significa osmose', WRITTEN = 'Para que serve o baço no corpo humano?';
 export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
   // Agora com pergunta de resposta conhecida: a primeira versão só provava que a API respondia.
-  ...['gemini', 'groq', 'workers_ai'].map((id) => service(id, id === 'gemini' ? '.4' : '.3')),
+  ...['gemini', 'groq', 'workers_ai'].map((id) => service(id, id === 'gemini' ? '.5' : '.3')),
   ['ajustes.persistem', async ({ e }) => {
     const last = await db.all<{ target: string; detail: string; at: number }>(e, "SELECT target,detail,MAX(id) id,at FROM audit WHERE action='ajuste' GROUP BY target"), f = await flags(e, true), changed = last.filter((x) => f[x.target] !== x.detail).map((x) => x.target);
     return last.length ? out(!changed.length, { saved: last.length, kept: last.length - changed.length, changed, last_change_at: Math.max(...last.map((x) => x.at)), providers: Object.fromEntries(PROVIDERS.filter((p) => p.billing === 'free').map((p) => [p.id, usable(e, f, p)])) }) : { state: 'pending', detail: { saved: 0 } };

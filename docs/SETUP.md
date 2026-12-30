@@ -99,7 +99,7 @@ Login com conta Google, para recuperar os dados ao trocar de aparelho. O cadastr
 2. Em Authentication, ative o provedor Google.
 3. Em Configurações do projeto, copie o ID do projeto e grave como FIREBASE_PROJECT_ID.
 4. Para o login na Web, grave também FIREBASE_WEB_API_KEY, FIREBASE_APP_ID e RECAPTCHA_SITE_KEY. São valores públicos.
-5. Em Authentication, Settings, autorize o domínio público, `elonext-nexus.pages.dev`, e mantenha os que já estão na lista.
+5. Em Authentication, Settings, autorize o domínio da central.
 
 ### Turso
 
@@ -127,16 +127,16 @@ Terceira opção de modelo, só com os modelos gratuitos da lista autorizada.
 
 ### Google Gemini
 
-Análise de imagens. Fica desligado até você ligar no painel.
+Conversa e textos. É a primeira escolha para quem autorizou, em Ajustes, IAs que treinam com o conteúdo. Imagem, arquivo e dado pessoal nunca vão para ele.
 
 - **Painel:** <https://aistudio.google.com/apikey>
 - **Conferir faturamento:** <https://aistudio.google.com/usage>
 - **Credenciais:** `GEMINI_API_KEY`
-- **Custo:** Só é gratuito em projeto sem faturamento. A central não consegue ver se há faturamento: confira antes de ligar. O Google pode usar o conteúdo da cota gratuita.
+- **Custo:** Só é gratuito em projeto sem faturamento. A central não consegue ver se há faturamento: confira antes de guardar a chave. O Google pode usar o conteúdo da cota gratuita.
 
 1. Crie a chave num projeto novo, que mostre Free tier na lista. Não use o projeto do Firebase se ele estiver no Blaze.
 2. Grave como GEMINI_API_KEY.
-3. Depois de conferir o Free tier, ligue o Gemini no painel da central.
+3. O Gemini já vem ligado. Para parar, desligue em Provedores, no painel da central.
 
 ## Contas que podem ficar paradas
 
@@ -172,14 +172,3 @@ Redis repetiria o papel do KV e do D1. Fica de fora para reduzir pontos de falha
 São 3.000 minutos de montagem grátis por mês no plano Free. Os nomes dos botões podem variar um pouco no painel.
 
 Outros caminhos: o formulário seguro do Claude, ou [Publicar homologação](https://github.com/elonext-tech/ELONEXT-NEXUS/actions/workflows/publicar.yml) no GitHub, que hoje não inicia por cobrança na conta da organização.
-
-## Windows: Loja e assinatura
-
-O aviso "O Windows protegeu o computador" aparece porque o instalador baixado da internet não tem assinatura digital nem histórico de uso. O caminho sem custo é a Microsoft Store: lá o pacote é assinado pela Microsoft.
-
-1. Crie a conta de desenvolvedor individual em https://storedeveloper.microsoft.com. A Microsoft pede documento e selfie, e não cobra.
-2. No Partner Center, reserve o nome ELONEXT e abra Identidade do produto.
-3. No GitHub, em Settings, Secrets and variables, Actions, aba Variables, crie `LOJA_NOME` (Package/Identity/Name), `LOJA_EDITOR` (Package/Identity/Publisher, começa com `CN=`) e `LOJA_EDITOR_NOME` (PublisherDisplayName).
-4. Rode "Versão para computador". O arquivo `loja` traz o `ELONEXT.msix` para enviar no Partner Center.
-
-O instalador do site (`ELONEXT.exe`) só é entregue com assinatura digital válida. Com um certificado de assinatura de código, crie em Settings, Environments o ambiente `assinatura`, limitado aos ramos `main` e `homologacao` e com a sua aprovação, e guarde nele os segredos `ASSINATURA_PFX` e `ASSINATURA_SENHA`. Não os crie como segredos do repositório: qualquer ramo poderia lê-los. A variável `ASSINATURA_EDITOR` é do repositório. Mesmo assinado, um instalador novo ainda pode mostrar o aviso até ganhar histórico. O `ELONEXT-TESTE.exe` é outro programa, com pasta e dados próprios, e só sai para aparelhos ligados a uma conta.

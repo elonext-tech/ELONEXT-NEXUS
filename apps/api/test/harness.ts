@@ -27,6 +27,8 @@ export class Nexus {
   calls: string[] = [];
   bodies: any[] = [];
   net: Net = () => undefined;
+  /** Só o ensaio com provedor de verdade (benchmarks/gemini.ts) usa: devolve a resposta real, aos poucos. */
+  real?: (url: URL, body: string) => Promise<Response> | undefined;
   mf!: Miniflare;
   static async start({ AI, ...vars }: Record<string, string> = {}): Promise<Nexus> {
     const n = new Nexus();
@@ -37,6 +39,7 @@ export class Nexus {
         const url = new URL(req.url); n.calls.push(url.hostname);
         const text = await req.text(); let body: any; try { body = JSON.parse(text); } catch { body = text; }
         n.bodies.push(body);
+        const live = await n.real?.(url, text); if (live) return new MfResponse(live.body as any, { status: live.status, headers: { 'content-type': live.headers.get('content-type') ?? '', 'retry-after': live.headers.get('retry-after') ?? '' } });
         const r = n.net(url, body, req.headers);
         if (!r) return new MfResponse('sem simulação', { status: 599 });
         if (r.delay) await new Promise((ok) => setTimeout(ok, r.delay));

@@ -33,7 +33,7 @@ describe('números por período', () => {
 describe('estado de cada provedor', () => {
   const state = async (id: string) => (await get('overview')).providers.find((p: any) => p.id === id), map = async (id: string) => (await get('live')).nodes.find((x: any) => x.id === 'p-' + id);
   test('chave não é prova: sem chamada, fica sem evidência; os outros motivos são distintos', async () => {
-    await start({ GROQ_API_KEY: 'valor-secreto-a', GEMINI_API_KEY: 'valor-secreto-b' }); expect([(await state('groq')).state, (await state('openrouter')).state, (await state('gemini')).state, (await state('anthropic')).state]).toEqual(['unknown', 'no_credential', 'disabled', 'blocked']); expect((await map('groq')).state).toBe('unknown');
+    await start({ GROQ_API_KEY: 'valor-secreto-a', GEMINI_API_KEY: 'valor-secreto-b' }); expect([(await state('groq')).state, (await state('openrouter')).state, (await state('gemini')).state, (await state('anthropic')).state]).toEqual(['unknown', 'no_credential', 'unknown', 'blocked']); expect((await map('groq')).state).toBe('unknown');
     const d = today(); await count(d, { 'provider.groq.ok': 9, 'provider.groq.fail': 1 }); expect((await state('groq')).state).toBe('available'); expect((await map('groq')).state).toBe('available');
     await count(d, { 'provider.groq.ok': 6, 'provider.groq.fail': 4 }); expect(await state('groq')).toMatchObject({ state: 'degraded', detail: '4 de 10 chamadas falharam hoje' }); expect((await map('groq')).state).toBe('degraded');
     await count(d, { 'provider.groq.fail': 2 }); expect((await state('groq')).state).toBe('failed'); expect((await map('groq')).state).toBe('unavailable');
@@ -44,6 +44,7 @@ describe('estado de cada provedor', () => {
   });
   test('Gemini: chave guardada, ligar, testar e a primeira chamada de uma pessoa aparecem em ordem', async () => {
     await start({ GEMINI_API_KEY: 'g', NEXUS_ENV: 'homologacao' }); let said = 'Vermelho'; n.net = (u) => (u.hostname === 'generativelanguage.googleapis.com' ? u.pathname.endsWith('/models') ? { json: { data: [{ id: 'models/gemini-3.5-flash-lite' }] } } : chat(said) : empty); const test = () => n.call('POST', '/admin/v1/diagnostics/gemini', undefined, { headers: h });
+    expect((await state('gemini')).state).toBe('unknown'); await n.call('POST', '/admin/v1/flags', { key: 'provider.gemini.enabled', value: 'off' }, { headers: h });
     expect((await test()).status).toBe(200); expect(await state('gemini')).toMatchObject({ state: 'disabled', enabled: false, last_check: { connected: true, tested: false }, last_call: null, consents: 0 });   // a chave é aceita, mas nada foi gerado
     expect((await n.call('POST', '/admin/v1/flags', { key: 'provider.gemini.enabled', value: 'on' }, { headers: h })).status).toBe(200); expect((await state('gemini')).state).toBe('unknown');
     await test(); expect(await state('gemini')).toMatchObject({ state: 'available', last_check: { tested: true, right: true, simulated: false }, last_call: null, used: 1, limit: 200 });
