@@ -31,7 +31,7 @@ import tech.elonext.nexus.NexusException;
 final class Nexus {
     private static final String ON = "nexus_on", JOINED = "nexus_joined", LAST = "nexus_last";
     /** Unset until the owner answers the first time; then the choice, changed in Ajustes › Sincronização NEXUS. */
-    static final String IMAGES = "nexus_images";
+    static final String SYNCED = "nexus.synced", IMAGES = "nexus_images";
     /** The voice of a request may go to the central to be written down. Off until the owner says yes; asked again for another account. */
     static final String VOICE = "nexus_voice";
     /** Free AIs that may train with what they receive (Gemini). The account keeps the choice; here is the copy of the last one the central accepted. */
@@ -243,7 +243,10 @@ final class Nexus {
             NexusSync.Report r = sync.run(client::sync, kinds, stop);
             core.prefs.edit().putLong(LAST, System.currentTimeMillis()).apply();
             problem = "";
-            if (!r.nothing()) core.ai.audit.record("nexus", "app", "sincronizado: " + r.sent + " enviados, " + r.received + " recebidos, " + r.refused + " recusados");
+            if (!r.nothing()) {
+                core.ai.audit.record("nexus", "app", "sincronizado: " + r.sent + " enviados, " + r.received + " recebidos, " + r.refused + " recusados");
+                core.ai.events.publish(SYNCED, "nexus", "received", r.received);
+            }
             if (r.agenda) Reminders.schedule(core.context);
             return r;
         } catch (IOException e) { problem = words(e); throw e; }

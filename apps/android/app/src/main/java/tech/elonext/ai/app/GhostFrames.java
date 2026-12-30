@@ -17,20 +17,21 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import tech.elonext.ai.design.GhostClip;
+import tech.elonext.ai.design.GhostSheet;
 
-/** The sheets of {@link GhostClip}: read off the main thread, and only the last few kept (2 to 3 MB each). */
+/** The sheets of {@link GhostClip} and {@link tech.elonext.ai.design.GhostGesture}: read off the main thread, and only the last few kept (2 to 3 MB a state, about 1 MB a gesture). */
 final class GhostFrames {
     private GhostFrames() {}
 
-    private static final int KEEP = 3;
-    private static final Map<GhostClip, Bitmap> SHEETS = new LinkedHashMap<>(8, .75f, true);
-    private static final Map<GhostClip, java.util.List<Runnable>> COMING = new java.util.EnumMap<>(GhostClip.class);   // who waits for each
+    private static final int KEEP = 4;
+    private static final Map<GhostSheet, Bitmap> SHEETS = new LinkedHashMap<>(8, .75f, true);
+    private static final Map<GhostSheet, java.util.List<Runnable>> COMING = new java.util.HashMap<>();   // who waits for each
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ThreadPoolExecutor READER = new ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> new Thread(r, "ghost-quadros"));
     static { READER.allowCoreThreadTimeOut(true); }
 
     /** Main thread. False while the sheet is still being read: {@code ready} runs when it can be drawn. */
-    static boolean ready(Context c, GhostClip clip, Runnable ready) {
+    static boolean ready(Context c, GhostSheet clip, Runnable ready) {
         if (SHEETS.get(clip) != null) return true;
         java.util.List<Runnable> waiting = COMING.get(clip);
         if (waiting != null) { waiting.add(ready); return false; }
@@ -45,7 +46,7 @@ final class GhostFrames {
                 java.util.List<Runnable> all = COMING.remove(clip);
                 if (read == null) return;   // the still picture of the state stays
                 SHEETS.put(clip, read);
-                for (Iterator<GhostClip> i = SHEETS.keySet().iterator(); SHEETS.size() > KEEP && i.hasNext(); ) { i.next(); i.remove(); }
+                for (Iterator<GhostSheet> i = SHEETS.keySet().iterator(); SHEETS.size() > KEEP && i.hasNext(); ) { i.next(); i.remove(); }
                 if (all != null) for (Runnable r : all) r.run();
             });
         });
@@ -54,7 +55,7 @@ final class GhostFrames {
 
     private static final Rect FROM = new Rect();
 
-    static boolean draw(Canvas c, GhostClip clip, int frame, RectF at, Paint paint) {
+    static boolean draw(Canvas c, GhostSheet clip, int frame, RectF at, Paint paint) {
         Bitmap b = SHEETS.get(clip);
         if (b == null) return false;
         int s = GhostClip.SIDE, x = frame % GhostClip.COLUMNS * s, y = frame / GhostClip.COLUMNS * s;

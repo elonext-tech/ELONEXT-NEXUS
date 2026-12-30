@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { css, type RobotState } from '../src/index.ts';
-import { AWAKE, BREATH, breath, CLIPS, frame, LOOK, PAUSE, SIZE, type Clip } from '../src/ghost.ts';
+import { alone, AWAKE, BREATH, breath, CLIPS, DEEP, frame, GESTURES, LOOK, NAP, PAUSE, SLEEP, SIZE, type Clip } from '../src/ghost.ts';
 const all: RobotState[] = ['idle', 'listening', 'thinking', 'executing', 'speaking', 'confirm', 'done', 'error', 'offline'];
 test('cada estado tem o seu movimento, e a folha de quadros existe no tamanho certo', () => {
   expect(new Set(all.map((s) => LOOK[s].clip)).size).toBe(all.length);
@@ -12,3 +12,9 @@ test('só o som escolhe a altura das barras', () => { const c: Clip = CLIPS.list
 test('em repouso respira e depois descansa entre os fôlegos', () => { expect(breath(BREATH / 2).rise).toBeCloseTo(1); expect(breath(AWAKE + 100)).toEqual({ rise: 0, next: PAUSE - 100 }); expect(breath(AWAKE + PAUSE + BREATH / 2).rise).toBeCloseTo(1); });
 test('a cápsula tem no Web a medida que ela desenha', () => { expect(css()).toContain(`width:${SIZE.width}px;height:${SIZE.height}px`); });
 test('ativação abre a cápsula com luz própria, sem usar o quadro de quem já está ouvindo', () => { expect(LOOK.waking.open).toBe(true); expect(LOOK.waking.clip).not.toBe(LOOK.listening.clip); });
+test('cada gesto tem a folha de quadros no tamanho certo', () => {
+  for (const [name, [frames]] of Object.entries(GESTURES)) { const b = readFileSync(new URL(`../../../apps/web/public/ghost/gesto_${name}.webp`, import.meta.url)); expect([b.toString('latin1', 12, 16), 1 + b.readUIntLE(24, 3), 1 + b.readUIntLE(27, 3)], name).toEqual(['VP8X', 768, Math.ceil(frames / 8) * 96]); }
+});
+test('sozinho, só descansa depois de uma hora e só se concentra quando o trabalho demora; nunca enquanto ouve', () => {
+  expect([alone('idle', NAP - 1), alone('idle', NAP), alone('idle', SLEEP), alone('thinking', DEEP - 1), alone('thinking', DEEP), alone('listening', SLEEP), alone('confirm', SLEEP), alone('offline', SLEEP)]).toEqual([null, 'nap', 'sleep', null, 'deep', null, null, null]);
+});

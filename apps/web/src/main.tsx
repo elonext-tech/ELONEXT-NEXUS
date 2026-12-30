@@ -10,6 +10,8 @@ import { Offline } from './offline.ts';
 import { newer, platform, type Background, type Files, type Found, type Platform } from './platform.ts';
 import { Diary, allow, coming, notify, type Ring } from './diary.ts';
 import { Store, type Item, type Outcome } from './store.ts';
+import { GESTURES, type Gesture } from '@nexus/design/ghost';
+import { deed, gesture, reply, tone } from './gestos.ts';
 import { Brand, Edit, Field, Icon, Loading, Markdown, Notice, Picture, Robot, Source, Sure, formData } from './ui.tsx';
 import { mood } from './mood.ts';
 import { LABEL, Operations } from './operations.ts';
@@ -70,7 +72,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   // Pergunta nova desce a tela; texto chegando só acompanha quem já está no fim, sem puxar quem voltou para ler.
   useEffect(() => { const m = end.current?.closest('main'), added = turns.length !== count.current; count.current = turns.length; if (m && (added || m.scrollHeight - m.scrollTop - m.clientHeight < 200)) end.current!.scrollIntoView({ block: 'end' }); }, [turns]); const hush = useRef<(() => void) | null>(null); useEffect(() => () => { hush.current?.(); stop.current?.abort(); silence(); }, []);
   const [online, setOnline] = useState(navigator.onLine), [fresh, setFresh] = useState(false), was = useRef(false);
-  useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
+  useEffect(() => { const f = () => setOnline(navigator.onLine); f(); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
   useEffect(() => { const ended = was.current && !busy; was.current = busy; setFresh(ended); if (!ended) return; const t = setTimeout(() => setFresh(false), 1900); return () => clearTimeout(t); }, [busy]);
   const shared = !!settings.sync_operations, [mates, setMates] = useState<{ me: string; items: Device[] }>({ me: '', items: [] }), [stamp, setStamp] = useState(0), watch = useRef(0), changed = () => setStamp((n) => n + 1);
   // Sem consulta contínua: ao abrir, ao voltar para a tela, ao voltar a rede e, por até dois minutos, enquanto se acompanha um pedido feito aqui.
@@ -81,10 +83,13 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   const again = useRef<(() => void) | null>(null), all = useRef(turns), work = useRef<Promise<void> | null>(null); all.current = turns;
   const finish = (t: Partial<Turn>) => { setTurns((all) => { const { status: _, ...old } = all.at(-1)!, n = [...all.slice(0, -1), { ...old, ...t }]; void app.store.put('conversation', { turns: n.slice(-40).map(({ q, a, text }) => ({ q, text, ...(a ? { a: { ...a, steps: undefined } } : {}) })) }, id, !settings.sync_conversations); return n; }); if (aloud.current && t.text) speak(t.text, () => { if (handsFree() && aloud.current && !document.hidden) setTimeout(() => again.current?.(), 350); }); };
 
+  /** O gesto do resultado espera a tela sair do “pensando”. */ const after = useRef<Gesture | null>(null); useEffect(() => { if (fresh && !turns.at(-1)?.problem) gesture(after.current); if (fresh) after.current = null; }, [fresh]);
+  useEffect(() => { const k = 'nexus-visto', old = Number(localStorage.getItem(k) ?? 0), mark = () => localStorage.setItem(k, String(Date.now())), t = old && Date.now() - old > 1_800_000 ? setTimeout(() => gesture('welcome'), 900) : 0; mark(); document.addEventListener('visibilitychange', mark); return () => { clearTimeout(t); document.removeEventListener('visibilitychange', mark); }; }, []);
+  const asked = shared ? app.ops.incoming(mates.me, () => true).length : 0, knew = useRef(asked); useEffect(() => { if (asked > knew.current) gesture('message'); knew.current = asked; }, [asked]);
   const [doing, setDoing] = useState(false), [talking, setTalking] = useState(false); useEffect(() => onTalk(setTalking), []);
   const face = mood({ ears: !!ears && open, waking: !!ears && !open && !writing, busy: busy || writing, doing, talking, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem });
   const float = app.host.ghost; useEffect(() => { float?.show(face, 0); return float && onSound((v) => float.show(face, v)); }, [face]); useEffect(() => () => float?.show('idle', 0), []);
-  async function execute(c: Command): Promise<string> { setDoing(true); try { return await perform(c) ?? 'Este comando não existe aqui. No Android, use o aplicativo ELONEXT.'; } finally { setDoing(false); } }
+  async function execute(c: Command): Promise<string> { setDoing(true); try { const s = await perform(c); if (s) after.current = deed(c); return s ?? 'Este comando não existe aqui. No Android, use o aplicativo ELONEXT.'; } finally { setDoing(false); } }
   async function perform(c: Command): Promise<string | null> {
     const t = String(c.args.text ?? '');
     if (c.name === 'create_note') { const how = await app.store.keep({ text: t, ...(c.args.about ? { about: String(c.args.about) } : {}) }); return c.args.about ? `${how === 'changed' ? 'Atualizei' : 'Guardei'}. ${yours(t)}` : 'Anotado.'; }
@@ -104,18 +109,18 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   async function send(raw: string) { const q = raw.trim(); if (!q) return; silence(); while (work.current) { stop.current?.abort(); await work.current; await new Promise((f) => setTimeout(f)); } const w = handle(q); work.current = w; try { await w; } finally { if (work.current === w) work.current = null; } }
   async function handle(q: string) {
     const history = all.current.slice(-6).filter((t) => t.text && !t.problem).flatMap((t) => [{ role: 'user' as const, text: t.q.slice(0, 4000) }, { role: 'assistant' as const, text: t.text.slice(0, 4000) }]);
-    setText(''); setNote(''); setTurns((t) => [...t, { q, text: '' }]); setBusy(true); const sent = files; setFiles([]);
-    const settle = async (a: Answer) => { if (a.command?.name === 'forget' && !app.store.find(String(a.command.args.query)).length) return finish({ a, text: await execute(a.command) }); if (a.command) { if (shared && others.some((d) => runs(d, a.command!)) && a.command.name !== 'operation' && !OWN.includes(a.command.name) && a.command.name !== 'search_files' && !app.host.can(a.command.name)) return last((t) => ({ ...t, a, offer: a.command! })); return app.host.needsConfirmation(a.command) ? last((t) => ({ ...t, a, pending: a.command! })) : finish({ a, text: await execute(a.command) }); } finish({ a, text: a.text }); };
+    setText(''); setNote(''); setTurns((t) => [...t, { q, text: '' }]); setBusy(true); after.current = tone(q); const sent = files; setFiles([]);
+    const settle = async (a: Answer) => { if (a.command?.name === 'forget' && !app.store.find(String(a.command.args.query)).length) return finish({ a, text: await execute(a.command) }); if (a.command) { if (shared && others.some((d) => runs(d, a.command!)) && a.command.name !== 'operation' && !OWN.includes(a.command.name) && a.command.name !== 'search_files' && !app.host.can(a.command.name)) return last((t) => ({ ...t, a, offer: a.command! })); return app.host.needsConfirmation(a.command) ? last((t) => ({ ...t, a, pending: a.command! })) : finish({ a, text: await execute(a.command) }); } after.current ??= reply(a); finish({ a, text: a.text }); };
     try {
       const own = sent.length || !app.host.version ? null : desk(q); if (own && app.host.can(own.name)) { finish({ text: await execute(own) }); setBusy(false); return; }
-      const dates = sent.length ? null : await app.diary.speak(q); if (dates !== null) { finish({ text: dates }); setBusy(false); return; }
+      const dates = sent.length ? null : await app.diary.speak(q); if (dates !== null) { if (/^Pronto:/.test(dates)) after.current = 'proud'; finish({ text: dates }); setBusy(false); return; }
       const near = sent.length ? null : app.offline.answer(q, history.length > 0);
       if (near && (near.command || !near.notice)) await settle(near);                                   // conta, conversa curta e comando: na hora, sem rede
       else if (!sent.length && detectIntent(q).type === 'personal') { const own = app.store.find(q); finish({ text: own.length > 1 ? own.slice(0, 5).map((i) => '- ' + yours(String(i.data.text))).join('\n') : own.length ? yours(String(own[0]!.data.text)) : 'Não encontrei isso no que você guardou.' }); }
       else {
         stop.current = new AbortController();
         const a = await app.client.ask({ question: q, language: 'pt', ...(history.length ? { history } : {}), ...(sent.length ? { attachments: sent } : {}), ...(settings.share_default ? { share: true } : {}) },
-          { status: (status) => last((t) => ({ ...t, status })), delta: (d) => last((t) => ({ ...t, text: t.text + d })), replace: (d) => last((t) => ({ ...t, text: d })) }, stop.current.signal);
+          { status: (status) => { if (/^(?:pesquis|procur)/.test(status)) gesture('search'); last((t) => ({ ...t, status })); }, delta: (d) => last((t) => ({ ...t, text: t.text + d })), replace: (d) => last((t) => ({ ...t, text: d })) }, stop.current.signal);
         void app.offline.remember(q, a); await settle(a);
       }
     } catch (x) {
@@ -127,7 +132,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   const show = async () => { try { const f = await look(); setFiles((l) => [...l, f].slice(-4)); setNote('A imagem da tela só sai daqui quando você tocar em Enviar.'); } catch (x) { setNote((x as { name?: string } | null)?.name === 'NotAllowedError' ? 'Você não autorizou ver a tela.' : say(x)); } };
   const attach = async (e: Event) => { const i = e.currentTarget as HTMLInputElement; try { const next = await Promise.all([...i.files ?? []].slice(0, 4).map(readFile)); setFiles(next); setNote(''); } catch (x) { setNote(say(x)); } i.value = ''; };
   const central = app.host.name === 'windows', hear = () => {
-    if (ears) { ears(); setEars(null); return; } if (central && !voiceOn()) { setAsking(true); return; } silence(); stop.current?.abort(); setNote(''); setOpen(false); setWriting(false);
+    if (ears) { ears(); setEars(null); setTimeout(() => gesture('privacy'), 60); return; } if (central && !voiceOn()) { setAsking(true); return; } silence(); stop.current?.abort(); setNote(''); setOpen(false); setWriting(false);
     const on = { start: () => setOpen(true), wait: () => { setOpen(false); setWriting(true); }, text: (t: string, final: boolean) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p?: string) => { hush.current = null; setEars(null); setOpen(false); setWriting(false); if (p) setNote(p); } };
     const off = central ? record(on, async (wav, signal) => (await app.client.transcribe(wav, voiceOn(), [], signal)).text) : listen(on); hush.current = off; setEars(() => off);
   }; again.current = ears || busy ? null : hear;
@@ -208,6 +213,11 @@ function About({ app }: { app: App }) {
   return <><h2>Sobre</h2><p class="soft">{app.host.name === 'web' ? 'ELONEXT no navegador' : `ELONEXT para ${PLACE[app.host.name]}`}{v && `, versão ${v}`}.</p><div class="row"><button onClick={() => void app.host.run({ name: 'open_site', args: { url: new URL(app.host.base + '/privacidade', location.href).href }, confirm: false } as Command)}>Política de privacidade</button></div></>;
 }
 
+/** Todos os movimentos, para ver. Tocar aqui não liga microfone nem executa nada. */
+function Moves() {
+  const [on, setOn] = useState(false);
+  return <><h2>Movimentos do robô</h2>{on ? <><Robot state="idle" /><div class="row">{(Object.keys(GESTURES) as Gesture[]).map((g) => <button key={g} onClick={() => gesture(g)}>{GESTURES[g][2]}</button>)}</div></> : <div class="row"><button onClick={() => setOn(true)}>Ver os movimentos</button></div>}</>;
+}
 function Preferences({ app, settings, onSettings, onOut, onNew }: { app: App; settings: Settings; onSettings(s: Settings): void; onOut(): void; onNew(id?: string): void }) {
   const [drop, undo] = useUndo(app.store), [code, setCode] = useState(''), [problem, setProblem] = useState(''), [sure, setSure] = useState(false), [devices, setDevices] = useState<Awaited<ReturnType<NexusClient['devices']>>>(), [login, setLogin] = useState(false);
   const load = () => app.client.devices().then(setDevices, (x) => setProblem(say(x))); useEffect(() => { void load(); if (app.host.name === 'web') app.client.config().then((c) => setLogin(!!c.firebase), () => {}); }, []);
@@ -225,18 +235,19 @@ function Preferences({ app, settings, onSettings, onOut, onNew }: { app: App; se
     <h2>Conversas</h2><div class="row"><button onClick={() => onNew()}>Nova conversa</button></div>{app.store.list('conversation').slice(0, 20).map((c) => <div class="card row" key={c.id}><button class="plain grow left" onClick={() => onNew(c.id)}>{c.data.turns?.[0]?.q?.slice(0, 80) ?? 'Conversa'}</button><button class="plain danger" onClick={() => drop(c)}>Apagar</button></div>)}
     <h2>Aparelhos</h2>{!devices && !problem && <Loading />}{devices?.items.map((d) => <div class="card row" key={d.id}><span class="grow">{called(d)}{d.id === devices.current && <span class="soft"> (este)</span>}</span>{d.id !== devices.current && <Sure label="Retirar" ask="Retirar de vez" onYes={() => app.client.removeDevice(d.id).then(load, (x) => setProblem(say(x)))} />}</div>)}<div class="row"><button onClick={() => app.client.link().then((r) => setCode(r.code), (x) => setProblem(say(x)))}>Conectar outro aparelho</button>{code && <strong>{code}</strong>}</div>{code && <p class="soft">Vale por 10 minutos e uma vez só.</p>}
     <Installers app={app} />
+    <Moves />
     {login && <><h2>Conta Google</h2><p class="soft">Para recuperar seus dados ao trocar de aparelho.</p><div class="row"><a class="button" href="/entrar">Abrir</a></div></>}
     <h2>Seus dados</h2><div class="row"><button onClick={save}>Baixar tudo</button>{sure ? <><button class="danger" onClick={erase}>Apagar de vez</button><button onClick={() => setSure(false)}>Cancelar</button></> : <button class="danger" onClick={() => setSure(true)}>Apagar conta</button>}</div><About app={app} />{undo()}</div></main>;
 }
 
 function Root({ app }: { app: App }) {
   const [view, setView] = useState(location.hash.slice(1)), [settings, setSettings] = useState<Settings | null | undefined>(undefined), [, draw] = useState(0), [sync, setSync] = useState<Outcome['state'] | 'busy'>('ok'), [talk, setTalk] = useState(() => app.store.list('conversation')[0]?.id ?? crypto.randomUUID());
-  const run = async () => { setSync('busy'); try { const r = await app.store.sync(); setSync(r.state); if (r.state === 'signed-out') setSettings(null); } catch { setSync('error'); } };
+  const run = async () => { setSync('busy'); if (app.store.pending) gesture('sync'); try { const r = await app.store.sync(); setSync(r.state); if (r.state === 'signed-out') setSettings(null); } catch { setSync('error'); } };
   const begin = () => app.client.account().then(async (a) => { const before = localStorage.getItem('nexus-account'); if (before && before !== a.id) await app.store.adopt(); localStorage.setItem('nexus-account', a.id); localStorage.setItem('nexus-settings', JSON.stringify(a.settings)); setSettings(a.settings); void run(); }, (x) => { if (x instanceof NexusError && x.code === 'offline') setSync('offline'); setSettings(x instanceof NexusError && x.code === 'unauthorized' ? null : JSON.parse(localStorage.getItem('nexus-settings') ?? 'null')); });
   // Nem todo sistema avisa que a rede voltou, e a central pode cair sozinha: sem conexão, tenta de novo a cada meio minuto com a tela à vista.
   useEffect(() => { if (sync !== 'offline') return; const t = setInterval(() => { if (!document.hidden) void begin(); }, 30_000); return () => clearInterval(t); }, [sync]);
   useEffect(() => { void begin(); let t = 0; const hash = () => { setView(location.hash.slice(1)); if (location.hash === '#memoria') void run(); }, soon = () => { draw((n) => n + 1); clearTimeout(t); if (app.store.pending) t = window.setTimeout(run, 1500); }, back = () => { if (!document.hidden) void run(); }, cut = () => setSync('offline'); const off = app.store.onChange(soon); addEventListener('hashchange', hash); addEventListener('online', begin); addEventListener('offline', cut); document.addEventListener('visibilitychange', back); return () => { off(); removeEventListener('hashchange', hash); removeEventListener('online', begin); removeEventListener('offline', cut); document.removeEventListener('visibilitychange', back); }; }, []);
-  const [rings, setRings] = useState<Ring[]>([]); useEffect(() => { if (!settings) return; const look = () => { const l = app.diary.due(); if (!l.length) return; setRings((o) => [...o, ...l].slice(-5)); for (const r of l) void notify(r.late ? 'Lembrete atrasado' : 'Lembrete', r.text); }; look(); const t = setInterval(look, 10_000); return () => clearInterval(t); }, [!!settings]);
+  const [rings, setRings] = useState<Ring[]>([]); useEffect(() => { if (!settings) return; const look = () => { const l = app.diary.due(); if (!l.length) return; gesture('reminder'); setRings((o) => [...o, ...l].slice(-5)); for (const r of l) void notify(r.late ? 'Lembrete atrasado' : 'Lembrete', r.text); }; look(); const t = setInterval(look, 10_000); return () => clearInterval(t); }, [!!settings]);
   const title = settings ? VIEWS.find(([v]) => v === view)?.[1] ?? 'Conversa' : ''; useEffect(() => { document.title = title ? `${title} | ELONEXT` : 'ELONEXT'; }, [title]);
   if (settings === undefined) return <main><div class="column"><Loading>Abrindo…</Loading></div></main>; if (!settings) return <Enter app={app} onDone={begin} />;
   const at = VIEWS.some(([v]) => v === view) ? view : 'conversa', change = (s: Settings) => { localStorage.setItem('nexus-settings', JSON.stringify(s)); setSettings(s); };

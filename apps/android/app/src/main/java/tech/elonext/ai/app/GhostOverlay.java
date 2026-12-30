@@ -20,6 +20,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import tech.elonext.ai.design.GhostGesture;
 import tech.elonext.ai.design.GhostState;
 import tech.elonext.ai.design.Palette;
 import tech.elonext.ai.governor.VisualPolicy;
@@ -80,6 +81,8 @@ final class GhostOverlay {
         place();
     }
 
+    void gesture(GhostGesture g) { if (pill != null) pill.gesture(g); }
+    void afterwards(GhostGesture g) { if (pill != null) pill.afterwards(g); }
     void level(float v) { GhostPill p = pill; if (p != null) p.level(v); }
 
     /** Animations off, saving battery, hot or in a game: the picture of each state, without the movement. */
@@ -304,7 +307,7 @@ final class GhostOverlay {
         final GhostOverlay over;
         private final Runnable after;
         private final Handler main = new Handler(Looper.getMainLooper());
-        private int step = -1;
+        private int step = -1, shown;
         private long began;
 
         Demo(Context c, Runnable after) {
@@ -325,7 +328,14 @@ final class GhostOverlay {
 
         @Override public void run() {
             main.removeCallbacks(voice);
-            if (++step == ORDER.length) { end(); return; }
+            if (step + 1 == ORDER.length) {   // the states first, then each gesture over the resting capsule
+                if (shown == GhostGesture.values().length) { end(); return; }
+                GhostGesture g = GhostGesture.values()[shown++];
+                over.gesture(g);
+                main.postDelayed(this, g.ms + 700);
+                return;
+            }
+            step++;
             began = SystemClock.uptimeMillis();
             over.show(ORDER[step]);
             if (ORDER[step] == GhostState.CONFIRM) over.ask("Demonstração: aqui aparece o que vai ser feito. Nada será executado.");

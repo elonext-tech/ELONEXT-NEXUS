@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.22.3
+
+- GHOST ONE ganhou 24 movimentos novos na cápsula sobre os outros aplicativos: pisca, comemora a resposta com fonte, avisa lembrete e volta da rede, descansa depois de uma hora sem uso. Cada um segue algo que aconteceu; microfone, fala, confirmação e erro continuam aparecendo na hora.
+- "Ver todas as animações" mostra os estados e os movimentos novos.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.2
 
 - Entrada com Google: quando o Google recusa a entrada, o aplicativo diz isso e oferece o navegador, em vez de avisar que você cancelou.

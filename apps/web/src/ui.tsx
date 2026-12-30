@@ -2,6 +2,8 @@ import { blocks, spans } from './markdown.ts';
 import { secured } from '@nexus/core';
 import { identity, type RobotState } from '@nexus/design';
 import type { ComponentChildren } from 'preact';
+import type { Gesture } from '@nexus/design/ghost';
+import { onGesture } from './gestos.ts';
 import { onSound } from './voice.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 const safe = secured(location.href); if (safe) location.replace(safe);   // quem digitou http:// não fica numa página sem cifra
@@ -10,8 +12,8 @@ export const Icon = ({ name }: { name: string }) => { const i = identity.icons[n
 export const Brand = ({ title }: { title: string }) => <h1>{identity.logo && title === 'ELONEXT' ? <span class="brand" role="img" aria-label={title} /> : title}</h1>;
 /** GHOST ONE: a cápsula do Android, com os mesmos quadros do robô original. O som chega por `sound`, de quem já está ouvindo ou falando. */
 export function Robot({ state }: { state: RobotState }) {
-  const el = useRef<HTMLCanvasElement>(null), first = useRef(state), live = useRef<{ state(s: RobotState): void; level(v: number): void; stop(): void } | null>(null), r = identity.robot;
-  useEffect(() => { let gone = false; void r?.load().then((m) => { if (!gone && el.current) { live.current = m.mount(el.current); live.current.state(first.current); } }, () => {}); const off = onSound((v) => live.current?.level(v)); return () => { gone = true; off(); live.current?.stop(); }; }, []);
+  const el = useRef<HTMLCanvasElement>(null), first = useRef(state), live = useRef<{ state(s: RobotState): void; level(v: number): void; gesture(g: Gesture): void; stop(): void } | null>(null), r = identity.robot;
+  useEffect(() => { let gone = false; void r?.load().then((m) => { if (!gone && el.current) { live.current = m.mount(el.current); live.current.state(first.current); } }, () => {}); const off = onSound((v) => live.current?.level(v)), quiet = onGesture((g) => live.current?.gesture(g)); return () => { gone = true; off(); quiet(); live.current?.stop(); }; }, []);
   useEffect(() => { first.current = state; live.current?.state(state); }, [state]);
   /* O leitor de tela já ouve o resultado na conversa; repetir aqui seria ruído. */
   return r ? <div class="robot" data-state={state} aria-hidden="true"><canvas ref={el} /></div> : null;
