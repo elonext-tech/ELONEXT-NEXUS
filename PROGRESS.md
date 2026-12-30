@@ -4,6 +4,7 @@ Atualizado em 30/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Concluído
 
+- 30/12/2026, auditoria das áreas: com a memória sincronizada cheia ainda dá para editar e apagar (tetos: 5.000 itens vivos, 20.000 linhas com os apagados; mudança em conflito não abre vaga). No Windows, tocar e pausar usam o controle de mídia do sistema, com prazo e leitura do estado; a prova com um programa de música aberto ainda depende de um computador real. Site: o robô mede o próprio ritmo e desenha menor ou para (PR 35).
 - 30/12/2026, computador: organizar janelas e desfazer, modo silencioso, abrir programas conhecidos, voz ao tocar em Falar, estados do robô iguais aos do celular e cápsula que volta quando um monitor some. Provado no Windows do GitHub (execução 52692269615: 40 testes e 11 provas de instalação). Falta um computador real: microfone, som, troca de monitor e escala. Ainda não atende pelo nome.
 - 30/12/2026, revisão independente da voz e dos pacotes: teto diário de tentativas antes de ler o áudio, consentimento exigido em cada envio, prova do aplicativo com a mesma regra das perguntas, soma do arquivo inteiro conferida em etapas (`verify`) antes de publicar, falhas do provedor numa janela de até uma hora, chaves de repetição antigas aceitas por 24 horas e contadores apagados com a conta. Falta nova revisão.
 

@@ -31,6 +31,8 @@ pub enum Action {
     Timer(u64),
     /// Tecla de mídia do Windows.
     Key(u8),
+    /// Tocar ou pausar no Windows.
+    Play(bool),
     Volume(Option<u8>, Option<i8>),
     Mute(bool),
     Folder(Folder),
@@ -96,8 +98,8 @@ pub fn plan(os: Os, c: &Command) -> Result<Action, String> {
         Command::SetTimer { .. } => Err("O temporizador vai de um segundo a um dia.".into()),
         Command::Media { action } => match os {
             Os::Linux => Ok(Action::Program(vec![p("playerctl", &[match action { Media::Play => "play", Media::Pause => "pause", Media::Next => "next", Media::Previous => "previous" }])])),
-            // O Windows tem uma tecla só para tocar e pausar.
-            Os::Windows => Ok(Action::Key(match action { Media::Play | Media::Pause => 0xB3, Media::Next => 0xB0, Media::Previous => 0xB1 })),
+            // A tecla do Windows é uma só para tocar e pausar: "pausa" com a música parada faria tocar. Estes dois vão pelo controle de mídia.
+            Os::Windows => Ok(match action { Media::Play => Action::Play(true), Media::Pause => Action::Play(false), Media::Next => Action::Key(0xB0), Media::Previous => Action::Key(0xB1) }),
             Os::Macos => Err("Controle de mídia ainda não existe no macOS.".into()),
         },
         Command::Volume { level, step } => volume(os, *level, *step),
@@ -130,6 +132,11 @@ fn volume(os: Os, level: Option<u8>, step: Option<i8>) -> Result<Action, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pausar_nunca_vira_tocar_no_windows() {
+        let of = |action| plan(Os::Windows, &Command::Media { action }).unwrap();
+        assert_eq!([of(Media::Play), of(Media::Pause)], [Action::Play(true), Action::Play(false)]);
+    }
     const ALL: [Os; 3] = [Os::Linux, Os::Windows, Os::Macos];
     fn parse(s: &str) -> Result<Command, serde_json::Error> { serde_json::from_str(s) }
 
