@@ -19,8 +19,12 @@ const turn = (a: number[], b: ArrayLike<number>, i: number): number[] => { const
  * pose. As primeiras voltas não contam (a página ainda está abrindo).
  */
 export function folego(): (gap: number) => 'segue' | 'menor' | 'para' {
-  let skip = 3, n = 0, sum = 0, cuts = 0;
-  return (gap) => { if (skip > 0) { skip--; return 'segue'; } sum += gap; if (++n < 5) return 'segue'; const slow = sum / n > 45; if (sum / n > 150) return 'para'; n = sum = 0; if (!slow) return 'segue'; skip = 2; return ++cuts > 2 ? 'para' : 'menor'; };
+  let skip = 3, cuts = 0, gaps: number[] = [];
+  return (gap) => {
+    if (skip > 0) { skip--; return 'segue'; } if (gaps.push(gap) < 5) return 'segue';
+    const usual = gaps.sort((a, b) => a - b)[2]!; gaps = []; if (usual <= 45) { cuts = 0; return 'segue'; }   // a do meio: um travamento isolado não conta
+    skip = 2; return usual > 150 || ++cuts > 2 ? 'para' : 'menor';
+  };
 }
 
 export async function robo(canvas: HTMLCanvasElement, o: { still?: boolean; yaw?: number } = {}): Promise<Robo> {
@@ -75,8 +79,10 @@ export async function robo(canvas: HTMLCanvasElement, o: { still?: boolean; yaw?
       for (const [first, count, base, glow, surface] of h.nodes[i]!.m) { gl!.uniform4fv(uBase, base); gl!.uniform4fv(uGlow, glow); gl!.uniform4fv(uSurface, surface); gl!.drawElements(gl!.TRIANGLES, count, gl!.UNSIGNED_SHORT, first * 2); } }
   }
   /** Trinta quadros por segundo; doze depois de vinte segundos só respirando, sem ninguém mexer; e nenhum quando o robô não está à vista. */
-  const frame = (now: number): void => { timer = 0; if (dead || !visible || document.hidden) { beat = 0; return; } if (beat && !o.still) { const w = breath(now - beat); if (w === 'menor') sharp *= 0.6; else if (w === 'para') { o = { ...o, still: true }; last = 0; } } beat = 0; if (now - last > (clip === 'IDLE' && now - stirred > 20_000 ? 78 : 30)) { draw(now); beat = now; } if (!o.still) timer = requestAnimationFrame(frame); }, wake = (): void => { if (!timer && !dead) timer = requestAnimationFrame(frame); };
-  new IntersectionObserver(([e]) => { visible = !!e?.isIntersecting; wake(); }).observe(canvas); new ResizeObserver(wake).observe(canvas); document.addEventListener('visibilitychange', wake); canvas.addEventListener('webglcontextlost', () => { dead = true; canvas.dispatchEvent(new Event('parado')); });
+  /** Daqui em diante só poses, como para quem pede menos movimento: sem ficar no meio de uma troca de rosto nem de um gesto. */
+  const settle = (now: number): void => { o = { ...o, still: true }; leaving = null; if (after) { clip = after; after = null; once = false; } started = now; last = 0; };
+  const frame = (now: number): void => { timer = 0; if (dead || !visible || document.hidden) { beat = 0; return; } if (beat && !o.still) { const w = breath(now - beat); if (w === 'menor') sharp = Math.max(0.36, sharp * 0.6); else if (w === 'para') settle(now); } beat = 0; if (now - last > (clip === 'IDLE' && now - stirred > 20_000 ? 78 : 30)) { draw(now); beat = now; } if (!o.still) timer = requestAnimationFrame(frame); }, wake = (): void => { if (!timer && !dead) timer = requestAnimationFrame(frame); };
+  new IntersectionObserver(([e]) => { visible = !!e?.isIntersecting; beat = 0; wake(); }).observe(canvas); new ResizeObserver(wake).observe(canvas); document.addEventListener('visibilitychange', () => { beat = 0; wake(); }); canvas.addEventListener('webglcontextlost', () => { dead = true; canvas.dispatchEvent(new Event('parado')); });
   last = performance.now() - 40; draw(performance.now()); wake();
   return { play(c, one = false) { if (c === clip && !one) return; after = one ? 'IDLE' : null; stirred = performance.now(); begin(c, one, stirred); last = 0; wake(); }, level(v) { target = Math.min(1, v); heard = performance.now(); }, look(a, b) { stirred = performance.now(); aim = [Math.max(-1, Math.min(1, a)), Math.max(-1, Math.min(1, b))]; wake(); }, stop() { dead = true; } };
 }
