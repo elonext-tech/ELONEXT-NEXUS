@@ -13,6 +13,16 @@ const unit = (v: number[]): number[] => { const l = Math.hypot(...v); return v.m
 const times = (a: ArrayLike<number>, b: ArrayLike<number>, out: Float32Array): void => { for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) out[c * 4 + r] = a[r]! * b[c * 4]! + a[4 + r]! * b[c * 4 + 1]! + a[8 + r]! * b[c * 4 + 2]! + a[12 + r]! * b[c * 4 + 3]!; };
 const turn = (a: number[], b: ArrayLike<number>, i: number): number[] => { const [x, y, z, w] = a as [number, number, number, number], X = b[i]!, Y = b[i + 1]!, Z = b[i + 2]!, W = b[i + 3]!; return [w * X + x * W + y * Z - z * Y, w * Y - x * Z + y * W + z * X, w * Z + x * Y - y * X + z * W, w * W - x * X - y * Y - z * Z]; };
 
+/**
+ * Quem não tem placa de vídeo para o 3D não pode ficar com a página travada. Recebe quanto demorou a volta seguinte a cada desenho e diz o que fazer: seguir, desenhar menor ou, se
+ * nem isso resolve ou a demora é extrema, parar numa
+ * pose. As primeiras voltas não contam (a página ainda está abrindo).
+ */
+export function folego(): (gap: number) => 'segue' | 'menor' | 'para' {
+  let skip = 3, n = 0, sum = 0, cuts = 0;
+  return (gap) => { if (skip > 0) { skip--; return 'segue'; } sum += gap; if (++n < 5) return 'segue'; const slow = sum / n > 45; if (sum / n > 150) return 'para'; n = sum = 0; if (!slow) return 'segue'; skip = 2; return ++cuts > 2 ? 'para' : 'menor'; };
+}
+
 export async function robo(canvas: HTMLCanvasElement, o: { still?: boolean; yaw?: number } = {}): Promise<Robo> {
   const gl = canvas.getContext('webgl2', { alpha: true, antialias: true, powerPreference: 'low-power' }); if (!gl) throw new Error('sem WebGL 2');
   const packed = await fetch(file); if (!packed.ok || !packed.body) throw new Error('modelo indisponível');
@@ -40,11 +50,11 @@ export async function robo(canvas: HTMLCanvasElement, o: { still?: boolean; yaw?
     }
   };
   let clip: Clip = 'IDLE', after: Clip | null = null, once = false, leaving: Clip | null = null, leftAt = 0, started = performance.now(), last = 0, timer = 0, visible = true, dead = false, side = 0, target = 0, heard = 0, aim = [0, 0], head = [0, 0]; const height = new Float32Array(7), from = new Float32Array(7), body = new Float32Array(7);
-  let stirred = started; const moment = (t: number): number => (t <= 0 ? 0 : once ? Math.min(t, seconds[clip]!) : t % seconds[clip]!);
+  let stirred = started, sharp = 1, beat = 0; const breath = folego(); const moment = (t: number): number => (t <= 0 ? 0 : once ? Math.min(t, seconds[clip]!) : t % seconds[clip]!);
   const begin = (c: Clip, one: boolean, now: number): void => { from.set(body); leaving = o.still ? null : clip; leftAt = moment((now - started) / 1000); clip = c; once = one; started = o.still ? now : now + CLOSE; height.fill(0); };
 
   function draw(now: number): void {
-    const px = Math.round(Math.min(canvas.clientWidth, canvas.clientHeight) * Math.min(2, devicePixelRatio)); if (!px) return; if (px !== side) { side = canvas.width = canvas.height = px; gl!.viewport(0, 0, px, px); }
+    const px = Math.round(Math.min(canvas.clientWidth, canvas.clientHeight) * Math.min(2, devicePixelRatio) * sharp); if (!px) return; if (px !== side) { side = canvas.width = canvas.height = px; gl!.viewport(0, 0, px, px); }
     let t = (now - started) / 1000; if (once && after && t >= seconds[clip]!) { const next = after; after = null; begin(next, false, now); t = (now - started) / 1000; }
     const closing = !!leaving && t < 0; if (closing) fill(leaving!, leftAt); else { fill(clip, o.still ? seconds[clip]! * STILL : moment(t)); if (t * 1000 >= OPEN) leaving = null; }
     if (leaving) { const lid = Math.max(0.05, closing ? -t * 1000 / CLOSE : t * 1000 / OPEN); if (lid < 1) for (let i = 0; i < n; i++) if (face[i]) pose[i * 10 + 8]! *= lid; }
@@ -65,7 +75,7 @@ export async function robo(canvas: HTMLCanvasElement, o: { still?: boolean; yaw?
       for (const [first, count, base, glow, surface] of h.nodes[i]!.m) { gl!.uniform4fv(uBase, base); gl!.uniform4fv(uGlow, glow); gl!.uniform4fv(uSurface, surface); gl!.drawElements(gl!.TRIANGLES, count, gl!.UNSIGNED_SHORT, first * 2); } }
   }
   /** Trinta quadros por segundo; doze depois de vinte segundos só respirando, sem ninguém mexer; e nenhum quando o robô não está à vista. */
-  const frame = (now: number): void => { timer = 0; if (dead || !visible || document.hidden) return; if (now - last > (clip === 'IDLE' && now - stirred > 20_000 ? 78 : 30)) draw(now); if (!o.still) timer = requestAnimationFrame(frame); }, wake = (): void => { if (!timer && !dead) timer = requestAnimationFrame(frame); };
+  const frame = (now: number): void => { timer = 0; if (dead || !visible || document.hidden) { beat = 0; return; } if (beat && !o.still) { const w = breath(now - beat); if (w === 'menor') sharp *= 0.6; else if (w === 'para') { o = { ...o, still: true }; last = 0; } } beat = 0; if (now - last > (clip === 'IDLE' && now - stirred > 20_000 ? 78 : 30)) { draw(now); beat = now; } if (!o.still) timer = requestAnimationFrame(frame); }, wake = (): void => { if (!timer && !dead) timer = requestAnimationFrame(frame); };
   new IntersectionObserver(([e]) => { visible = !!e?.isIntersecting; wake(); }).observe(canvas); new ResizeObserver(wake).observe(canvas); document.addEventListener('visibilitychange', wake); canvas.addEventListener('webglcontextlost', () => { dead = true; canvas.dispatchEvent(new Event('parado')); });
   last = performance.now() - 40; draw(performance.now()); wake();
   return { play(c, one = false) { if (c === clip && !one) return; after = one ? 'IDLE' : null; stirred = performance.now(); begin(c, one, stirred); last = 0; wake(); }, level(v) { target = Math.min(1, v); heard = performance.now(); }, look(a, b) { stirred = performance.now(); aim = [Math.max(-1, Math.min(1, a)), Math.max(-1, Math.min(1, b))]; wake(); }, stop() { dead = true; } };
