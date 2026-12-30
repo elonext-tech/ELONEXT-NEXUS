@@ -3,9 +3,9 @@ import type { RobotState } from '@nexus/design';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { CROWD, ago, free, layout, type Box, plays, start, step, type Layout, type LiveNode, type NodeState, type RunState, type Runner, type Trace } from './live-data.ts';
 
-export const SAY: Record<NodeState | 'done' | 'failed', string> = { available: 'Disponível', processing: 'Processando', waiting: 'Aguardando', limit: 'Limite atingido', unavailable: 'Indisponível', disconnected: 'Desconectado', done: 'Concluído', failed: 'Falhou' };
+export const SAY: Record<NodeState | 'done' | 'failed', string> = { available: 'Disponível', processing: 'Processando', waiting: 'Aguardando', limit: 'Limite atingido', degraded: 'Degradado', unavailable: 'Indisponível', disconnected: 'Desconectado', unknown: 'Sem evidência', done: 'Concluído', failed: 'Falhou' };
 /** Cada estado tem um desenho próprio: dá para distinguir sem ver a cor. */
-const MARK: Record<string, string> = { available: 'M8 5.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2', processing: 'M8 2.5a5.5 5.5 0 1 1-5.5 5.5M8 8h.01', waiting: 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M8 5v3.2l2 1.3', limit: 'M2.5 13V9.5M6.2 13V7M9.8 13V4.5M13.5 13V2.5M2 15h12', unavailable: 'M4 4l8 8M12 4l-8 8', disconnected: 'M6.5 4.5H5a3.5 3.5 0 0 0 0 7h1.5M9.5 4.5H11a3.5 3.5 0 0 1 0 7H9.5M8 2v2M8 12v2', done: 'M3 8.5l3.3 3.3L13 5', failed: 'M4 4l8 8M12 4l-8 8' };
+const MARK: Record<string, string> = { available: 'M8 5.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2', processing: 'M8 2.5a5.5 5.5 0 1 1-5.5 5.5M8 8h.01', waiting: 'M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M8 5v3.2l2 1.3', limit: 'M2.5 13V9.5M6.2 13V7M9.8 13V4.5M13.5 13V2.5M2 15h12', degraded: 'M8 2.5L14 13.5H2zM8 6.5v3M8 11.6h.01', unknown: 'M5.8 6a2.2 2.2 0 1 1 3.3 1.9c-.8.5-1.1.9-1.1 1.8M8 12.4h.01', unavailable: 'M4 4l8 8M12 4l-8 8', disconnected: 'M6.5 4.5H5a3.5 3.5 0 0 0 0 7h1.5M9.5 4.5H11a3.5 3.5 0 0 1 0 7H9.5M8 2v2M8 12v2', replay: 'M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3', done: 'M3 8.5l3.3 3.3L13 5', failed: 'M4 4l8 8M12 4l-8 8' };
 export const Mark = ({ state }: { state: string }) => <svg class="mark" data-state={state} viewBox="0 0 16 16" aria-hidden="true"><path d={MARK[state] ?? MARK.waiting} /></svg>;
 export const runMark = (s: RunState): keyof typeof SAY => s === 'running' ? 'processing' : s;
 const calm = (): boolean => matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -23,11 +23,11 @@ function Ghost({ state }: { state: RobotState }) {
 }
 
 const path = (p: Array<{ x: number; y: number }>): string => 'M' + p.map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('L'), DOTS = Array.from({ length: CROWD }, (_, i) => i), TAGS = 3;
-const PAID = 'Bloqueado: pago';
+const PAID = 'Bloqueado: pago', /** O motivo cabe no cartão; "desconectado" sozinho não diz o que fazer. */ WHY: Record<string, string> = { [PAID]: PAID, 'Sem chave configurada': 'Sem credencial', 'Desligado no painel': 'Desativado', 'Desligada no painel': 'Desativada', 'Todos os modelos estão desligados': 'Desativado' }, stateText = (n: LiveNode): string => n.state === 'disconnected' && WHY[n.detail ?? ''] || SAY[n.state] || n.state;
 /** O que a segunda linha do cartão diz. Um pedido só aparece pelo código dele. Quem está bem não pede atenção: fica só o sinal. */
-const under = (n: LiveNode, traces: Trace[]): string => n.running === 1 ? `${traces.find((t) => t.state === 'running' && t.hops.some((h) => h.node === n.id && h.state === 'running'))?.id ?? '1'} em curso` : n.running > 0 ? `${n.running} em curso` : n.detail === PAID ? PAID : n.state === 'available' ? '' : SAY[n.state] ?? n.state;
+const under = (n: LiveNode, traces: Trace[]): string => n.running === 1 ? `${traces.find((t) => t.state === 'running' && t.hops.some((h) => h.node === n.id && h.state === 'running'))?.id ?? '1'} em curso` : n.running > 0 ? `${n.running} em curso` : n.state === 'available' ? '' : stateText(n);
 export interface Replay { trace: Trace; turn: number }
-export function LiveMap({ nodes, traces, clock, online, chosen, replay, onNode, onTrace, onPlaying }: { nodes: LiveNode[]; traces: Trace[]; /** Hora da central agora. */ clock(): number; online: boolean; chosen: Trace | undefined; replay: Replay | undefined; onNode(id: string): void; onTrace(id: string): void; onPlaying(n: number, hidden: number): void }) {
+export function LiveMap({ nodes, traces, clock, online, chosen, replay, onNode, onTrace, onPlaying }: { nodes: LiveNode[]; traces: Trace[]; /** Hora da central agora. */ clock(): number; online: boolean; chosen: Trace | undefined; replay: Replay | undefined; onNode(id: string): void; onTrace(id: string): void; onPlaying(n: number, hidden: number, /** O pedido antigo que o dono mandou repetir. */ replay: string): void }) {
   const box = useRef<HTMLDivElement>(null), [width, setWidth] = useState(0), shape = nodes.map((n) => n.id + n.kind).join(), l = useMemo<Layout | null>(() => width ? layout(nodes, width) : null, [shape, width]);
   const run = useRef(new Map<string, Runner>()), seen = useRef(new Set<string>()), now = useRef({ l, clock, chosen, online, onPlaying }), wake = useRef<() => void>(() => {}); now.current = { l, clock, chosen, online, onPlaying };
   useLayoutEffect(() => { const e = box.current!, fit = () => setWidth(Math.round(e.clientWidth)); fit(); const o = new ResizeObserver(fit); o.observe(e); return () => o.disconnect(); }, []);
@@ -55,7 +55,7 @@ export function LiveMap({ nodes, traces, clock, online, chosen, replay, onNode, 
       if (lit.size) for (const [id] of l.places) if (nodes0().get(id) === 'core') lit.add(id);
       root.querySelectorAll<HTMLElement>('[data-node]').forEach((e) => { const on = String(lit.has(e.dataset.node!)); if (e.dataset.lit !== on) e.dataset.lit = on; });
       const full = String(run.current.size > 12); if (root.dataset.full !== full) root.dataset.full = full;
-      const say = `${run.current.size} ${Math.max(0, i - dots.length)}`; if (say !== told) { told = say; onPlaying(run.current.size, Math.max(0, i - dots.length)); }
+      const old = [...run.current.values()].find((r) => r.replay)?.trace.id ?? '', say = `${run.current.size} ${Math.max(0, i - dots.length)} ${old}`; if (say !== told) { told = say; onPlaying(run.current.size, Math.max(0, i - dots.length), old); }
       /* Todos à espera da próxima leitura: parar de desenhar até ela chegar. */
       if (moving && online) { if (still) { clearTimeout(timer); timer = window.setTimeout(wake.current, 200); } else raf = requestAnimationFrame(draw); }
     };
@@ -72,7 +72,7 @@ export function LiveMap({ nodes, traces, clock, online, chosen, replay, onNode, 
       <g class="dots">{DOTS.map((i) => <g class="dot" key={i} onClick={(e) => { const id = e.currentTarget.dataset.id; if (id) onTrace(id); }}><circle class="halo" r="9" /><circle class="bead" r="5" /><path class="broke" d="M-3.5-3.5l7 7M3.5-3.5l-7 7" /><text x="12" y="4" /></g>)}</g>
     </svg>
     {l.columns.map((c) => <p class="soft side" key={c.label} style={{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px' }}>{c.label}</p>)}
-    {nodes.map((n) => { const p = l.places.get(n.id); if (!p) return null; const more = under(n, traces); return <button type="button" key={n.id} class={n.kind === 'core' ? 'node core' : 'node'} data-node={n.id} data-kind={n.kind} data-lit="false" data-state={n.state} title={n.label} aria-label={`${n.label}: ${n.detail === PAID ? PAID : SAY[n.state] ?? n.state}${n.running ? `, ${n.running} em andamento` : ''}. Ver detalhes`} onClick={() => onNode(n.id)} style={{ left: p.x - p.w / 2 + 'px', top: p.y - p.h / 2 + 'px', width: p.w + 'px', height: p.h + 'px' }}>
+    {nodes.map((n) => { const p = l.places.get(n.id); if (!p) return null; const more = under(n, traces); return <button type="button" key={n.id} class={n.kind === 'core' ? 'node core' : 'node'} data-node={n.id} data-kind={n.kind} data-lit="false" data-state={n.state} title={n.label} aria-label={`${n.label}: ${stateText(n)}${n.running ? `, ${n.running} em andamento` : ''}. Ver detalhes`} onClick={() => onNode(n.id)} style={{ left: p.x - p.w / 2 + 'px', top: p.y - p.h / 2 + 'px', width: p.w + 'px', height: p.h + 'px' }}>
       {n.kind === 'core' ? <Ghost state={!online ? 'offline' : n.state === 'unavailable' ? 'error' : busy ? 'executing' : 'idle'} /> : <><Mark state={n.state} /><span class="name" data-long={n.label.length > 12}><span>{n.label}</span>{more && <small>{more}</small>}</span></>}</button>; })}
   </>}</div>;
 }

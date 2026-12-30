@@ -140,6 +140,8 @@ export const OPERATIONS: Op[] = [
   ['post', '/admin/v1/confirm', 'Repete o código de 6 dígitos para liberar ações sensíveis por cinco minutos', 'AdminConfirm', 'Any', 'admin'],
   ['delete', '/admin/v1/sessions', 'Encerra todas as sessões do painel', null, 'Any', 'admin'],
   ['get', '/admin/v1/overview', 'Indicadores, cotas, provedores, agentes, incidentes', null, 'Any', 'admin'],
+  ['get', '/admin/v1/window', 'Pedidos, erros e tempos de uma janela: 15m, 1h, 24h ou 7d. O que não foi medido vem nulo', null, 'Any', 'admin'],
+  ['get', '/admin/v1/voice', 'Somas da transcrição, pacotes de voz e papéis da central', null, 'Any', 'admin'],
   ['get', '/admin/v1/live', 'O que a central está fazendo agora: componentes, trajetos reais sem conteúdo, totais e alertas de cota', null, 'Any', 'admin'],
   ['get', '/admin/v1/live/{id}', 'Um componente: estado, cota, histórico de 14 dias e últimos trajetos', null, 'Any', 'admin'],
   ['get', '/admin/v1/accounts', 'Contas, sem nome nem e-mail', null, 'Any', 'admin'],
@@ -158,6 +160,7 @@ export const OPERATIONS: Op[] = [
   ['post', '/admin/v1/diagnostics/{id}', 'Testa uma integração com uma chamada mínima (10 por dia)', null, 'Any', 'admin'],
   ['get', '/admin/v1/releases', 'Versões do aplicativo', null, 'Any', 'admin'],
   ['post', '/admin/v1/releases', 'Começa o envio de uma versão', 'AdminRelease', 'Any', 'admin'],
+  ['get', '/admin/v1/releases/{id}', 'Baixa o arquivo publicado, para conferir a entrega', null, 'File', 'admin'],
   ['put', '/admin/v1/releases/{id}', 'Envia um pedaço do arquivo (?part=0…)', null, 'Any', 'admin'],
   ['post', '/admin/v1/releases/{id}', 'Confere e publica, retira ou descarta', 'AdminReleaseAction', 'Any', 'admin'],
   ['get', '/admin/v1/packs', 'Pacotes de dados e leituras de hoje', null, 'Any', 'admin'],
@@ -171,7 +174,7 @@ export const OPERATIONS: Op[] = [
 const QUERY: Record<string, Array<[string, Schema]>> = {
   '/v1/updates': [['platform', str(10, { enum: ['android', 'windows', 'linux', 'macos'] })], ['package', str(200)], ['channel', str(10, { enum: ['stable', 'beta'] })], ['version_code', int()], ['sdk', int()], ['abi', str(100, { description: 'Separados por vírgula, na ordem de preferência.' })]],
   ...Object.fromEntries(['/v1/packs', '/v1/packs/{name}', '/v1/packs/{name}/pieces'].map((p) => [p, [['channel', str(10, { enum: ['stable', 'beta'] })], ...(p === '/v1/packs' ? [] : [['sha256', str(64, { pattern: '^[0-9a-f]{64}$', description: 'Exatamente este arquivo.' })]])] as Array<[string, Schema]>])), '/v1/publisher/packs/{id}': [['part', int({ minimum: 0 })]],
-  '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/live': [['after', int({ minimum: 0 })]], '/admin/v1/accounts': [['cursor', str(64)]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher': [['platform', str(10)]],
+  '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/live': [['after', int({ minimum: 0 })]], '/admin/v1/window': [['span', str(3, { enum: ['15m', '1h', '24h', '7d'] })]], '/admin/v1/accounts': [['cursor', str(64)], ['q', str(64, { description: 'Parte do código da conta.' })], ['platform', str(10, { enum: ['android', 'windows', 'linux', 'macos', 'web'] })], ['state', str(10, { enum: ['blocked', 'open', 'idle'] })]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher': [['platform', str(10)]],
 };
 const problem = { description: 'Erro padronizado', content: { 'application/problem+json': { schema: ref('Problem') } } };
 export const openapi = {
