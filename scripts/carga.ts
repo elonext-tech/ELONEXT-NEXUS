@@ -7,7 +7,6 @@
  *   node scripts/carga.ts falhas                   provedor em 429, provedor fora do ar e cota de remoção do KV esgotada
  *   node scripts/carga.ts tamanho                  linhas lidas por busca conforme o conhecimento cresce, e bytes por item
  *   ... --tetos=reais                              mantém os tetos diários da central (o padrão os levanta só aqui, para medir o mecanismo)
- *   ... --medidas=0                                cada pedido grava os próprios contadores (o custo de quem pergunta sozinho)
  *   ... --tipo=provedor  --json=/caminho.json      só um tipo de pedido; grava o resultado
  *
  * Nunca fala com a internet: toda saída da central cai no simulador abaixo. Não mede a Cloudflare, a rede nem o celular.
@@ -21,8 +20,7 @@ import { split } from '../apps/api/test/harness.ts';
 
 const API = new URL('../apps/api/', import.meta.url), ORIGIN = 'https://nexus.test', LEVELS = [1, 10, 50, 100, 500, 1000];
 const args = process.argv.slice(2), opt = (k: string): string | undefined => args.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3), mode = args.find((a) => !a.startsWith('--')) ?? '';
-/** Os contadores esperam 4 s e vão juntos. Com --medidas=0, cada pedido grava os seus: é o custo de quem pergunta sozinho. */
-const ALONE = opt('medidas') === '0', real = opt('tetos') === 'reais', only = opt('tipo');
+const real = opt('tetos') === 'reais', only = opt('tipo');
 const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms)), sha = (t: string): string => createHash('sha256').update(t).digest('hex');
 
 /** Envolve o Worker de verdade: conta banco, KV, IA e rede de cada pedido, inclusive o que roda depois da resposta. */
@@ -67,7 +65,7 @@ class Lab {
   mf!: Miniflare; net = { wiki: 0, groq: 0, groq429: 0 }; seq = 0; accounts = 0; subject = 100_000;
   static async start(secrets: Record<string, string> = {}): Promise<Lab> {
     const l = new Lab();
-    l.mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: await bundle(), compatibilityDate: '2026-12-01', compatibilityFlags: ['nodejs_als'], cf: false, d1Databases: ['DB'], kvNamespaces: ['HOT'], bindings: { ...secrets, ...(ALONE ? { MEASURE_MS: '0' } : {}) },
+    l.mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: await bundle(), compatibilityDate: '2026-12-01', compatibilityFlags: ['nodejs_als'], cf: false, d1Databases: ['DB'], kvNamespaces: ['HOT'], bindings: { ...secrets },
       outboundService: async (req: any) => {
         const u = new URL(req.url); await req.text();
         if (u.hostname === 'pt.wikipedia.org') {
@@ -98,7 +96,7 @@ class Lab {
       JSON.stringify([...Array(Math.min(500, from + n - at))].map((_, i) => { const t = word(at + i + 60).replace(/^./, (x) => x.toUpperCase()); return { h: sha(t), t, b: text(t) }; })));
   }
   /** Um dia novo: zera cotas, disjuntores e filas. */
-  reset = async (): Promise<void> => { for (const t of ['quota', 'breakers', 'turns', 'asks', 'measures']) await this.sql('DELETE FROM ' + t); };
+  reset = async (): Promise<void> => { for (const t of ['quota', 'breakers', 'turns', 'measures', 'metrics']) await this.sql('DELETE FROM ' + t); };
   counts = async (sim?: object): Promise<Counts[]> => (await (await this.mf.dispatchFetch(ORIGIN + '/__carga', sim ? { method: 'POST', body: JSON.stringify(sim) } : {})).json()) as Counts[];
   /** Cada pedido vem de uma conta e de um endereço diferentes, com a chave de repetição que os aplicativos enviam. */
   async ask(question: string, extra: object = {}): Promise<Reply> {
@@ -110,7 +108,7 @@ class Lab {
   async run(name: string, level: number, total: number, q: (i: number) => string, extra: object = {}): Promise<Record<string, unknown>> {
     await this.reset(); await this.counts(); this.net = { wiki: 0, groq: 0, groq429: 0 }; const out: Reply[] = []; let next = 0; const c0 = this.cpu(), own = process.cpuUsage(), t = performance.now();
     await Promise.all([...Array(level)].map(async () => { for (let i = next++; i < total; i = next++) out.push(await this.ask(q(i), extra)); }));
-    const secs = (performance.now() - t) / 1000; await sleep(ALONE ? 600 : 4800); const cpu = this.cpu() - c0, gen = process.cpuUsage(own), c = await this.counts(), n = c.length, avg = (k: keyof Counts): number => Number((c.reduce((a, x) => a + x[k], 0) / n).toFixed(2));
+    const secs = (performance.now() - t) / 1000; await sleep(600); const cpu = this.cpu() - c0, gen = process.cpuUsage(own), c = await this.counts(), n = c.length, avg = (k: keyof Counts): number => Number((c.reduce((a, x) => a + x[k], 0) / n).toFixed(2));
     const codes: Record<string, number> = {}, routes: Record<string, number> = {}; for (const r of out) { codes[r.code] = (codes[r.code] ?? 0) + 1; if (r.route) routes[r.route] = (routes[r.route] ?? 0) + 1; } const ms = out.map((r) => r.ms);
     return { tipo: name, nivel: level, pedidos: total, ok: codes.ok ?? 0, outros: Object.entries(codes).filter(([k]) => k !== 'ok').map(([k, v]) => `${k}=${v}`).join(' '), p50: pct(ms, 0.5), p95: pct(ms, 0.95), p99: pct(ms, 0.99), por_s: Math.round(total / secs), idas_d1: avg('idas'), comandos: avg('comandos'), lidas: avg('lidas'), gravadas: avg('gravadas'), sql_ms: avg('sql_ms'), max_idas: Math.max(...c.map((x) => x.idas)), kv_le: avg('kv_le'), kv_grava: avg('kv_grava'), kv_apaga: avg('kv_apaga'), ia: avg('ia'), rede: avg('rede'), tokens: avg('tokens'), cpu_workerd_ms: Number((cpu / total).toFixed(2)), ia_total: c.reduce((a, x) => a + x.ia, 0), cpu_gerador_pct: Math.round((gen.user + gen.system) / 10_000 / secs), rotas: routes };
   }

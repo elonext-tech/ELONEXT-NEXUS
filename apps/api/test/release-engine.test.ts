@@ -80,6 +80,11 @@ describe('compilação vinda do GitHub', () => {
     expect((await send(token, signed({ code: 1802 }))).r.status).toBe(200); expect(await list()).toEqual([['beta', TEST, 1802]]);   // publicar o oficial não tira o de teste da fila
     expect((await send(token, trial({ code: 1802 }), 'beta')).r.status).toBe(200); expect(await list()).toEqual([]);
   });
+  test.each([['Android', {}, FLOW, { platform: 'android' }], ['computador', { repository_id: '1515089211' }, WIN + REF, { platform: 'windows' }]])('o ramo de homologação do %s entrega Beta e nunca Stable', async (_, who, flow, o) => {
+    await start(); const ref = 'refs/heads/homologacao', go = (from: string, workflow: string) => n.call('POST', '/v1/builds', build(Buffer.from('x'), o), { token: oidc({ ...who, ref: from, job_workflow_ref: workflow }) });
+    const r = await go(ref, flow.replace(REF, ref)); expect(r.status, r.text).toBe(200); expect(r.json.channel).toBe('beta'); expect((await go(REF, flow)).json.channel).toBe('stable');
+    expect((await go(ref, flow)).status).toBe(401); for (const x of ['refs/tags/homologacao', 'refs/heads/homologacao-2', 'refs/heads/x/homologacao']) expect((await go(x, flow.replace(REF, x))).status, x).toBe(401);
+  });
   test('entrega do Beta feita antes da separação, com o pacote oficial, não é assinada como teste nem trava a próxima', async () => {
     await start(); const { token } = await paired(), f = Buffer.from('x'), old = (channel: string) => JSON.stringify({ ...build(f, { version_code: 1900 }), channel, commit: 'c', at: 1 }), hot = await n.mf.getKVNamespace('HOT'), list = async () => (await n.call('GET', '/v1/publisher', undefined, { token })).json.builds.map((b: any) => [b.package, b.version_code]);
     await hot.put('build:android:beta', old('beta')); await hot.put('build:android:stable', old('stable')); expect(await list()).toEqual([[MAIN, 1900]]); expect((await n.call('POST', '/v1/builds', build(f), { token: working() })).status).toBe(200); expect(await list()).toEqual([[MAIN, 1900], [TEST, 1802]]);

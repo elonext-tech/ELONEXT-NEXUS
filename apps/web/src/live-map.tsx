@@ -10,13 +10,14 @@ export const Mark = ({ state }: { state: string }) => <svg class="mark" data-sta
 export const runMark = (s: RunState): keyof typeof SAY => s === 'running' ? 'processing' : s;
 const calm = (): boolean => matchMedia('(prefers-reduced-motion:reduce)').matches;
 
-/** GHOST ONE, os mesmos quadros da cápsula, no tamanho em que foram desenhados. Só redesenha quando o quadro muda. */
+/** GHOST ONE, os mesmos quadros da cápsula, no tamanho em que foram desenhados. Acorda só na hora do próximo quadro, e nem isso quando não está à vista. */
 function Ghost({ state }: { state: RobotState }) {
   const el = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const g = el.current?.getContext('2d'); if (!g) return; const name = LOOK[state].clip, c: Clip = CLIPS[name], img = new Image(); let raf = 0, shown = -1, t0 = 0;
-    const draw = (now: number) => { t0 ||= now; const f = calm() ? Math.round(c.frames * 0.37) : frame(c, now - t0, 0); if (f !== shown) { shown = f; g.clearRect(0, 0, 96, 96); g.drawImage(img, f % 8 * 96, Math.floor(f / 8) * 96, 96, 96, 0, 0, 96, 96); } if (!calm()) raf = requestAnimationFrame(draw); };
-    img.onload = () => { raf = requestAnimationFrame(draw); }; img.src = `/ghost/${name}.webp`; return () => { img.onload = null; cancelAnimationFrame(raf); };
+    const g = el.current?.getContext('2d'); if (!g) return; const name = LOOK[state].clip, c: Clip = CLIPS[name], img = new Image(); let raf = 0, timer = 0, shown = -1, t0 = 0, near = true;
+    const wake = () => { clearTimeout(timer); if (!raf && img.naturalWidth && near && !document.hidden) raf = requestAnimationFrame(draw); }, draw = (now: number) => { raf = 0; t0 ||= now; const f = calm() ? Math.round(c.frames * 0.37) : frame(c, now - t0, 0); if (f !== shown) { shown = f; g.clearRect(0, 0, 96, 96); g.drawImage(img, f % 8 * 96, Math.floor(f / 8) * 96, 96, 96, 0, 0, 96, 96); } if (!calm()) timer = window.setTimeout(wake, c.ms / c.frames - (now - t0) % (c.ms / c.frames)); };
+    const see = new IntersectionObserver(([e]) => { near = !!e?.isIntersecting; wake(); }); see.observe(el.current!); document.addEventListener('visibilitychange', wake);
+    img.onload = wake; img.src = `/ghost/${name}.webp`; return () => { img.onload = null; see.disconnect(); document.removeEventListener('visibilitychange', wake); clearTimeout(timer); cancelAnimationFrame(raf); near = false; };
   }, [state]);
   return <canvas ref={el} width={96} height={96} aria-hidden="true" />;
 }

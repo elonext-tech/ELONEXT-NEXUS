@@ -1,4 +1,4 @@
-import { now, today, type Env } from './env.ts';
+import { today, type Env } from './env.ts';
 import { measured, percentile } from './limits.ts';
 import type { Model, Provider } from './registry.ts';
 /** O que o pedido pede do modelo. Sai da forma do pedido, nunca de quem pediu. */
@@ -33,6 +33,3 @@ export function skillOf(question: string, o: { image?: boolean; sources?: boolea
   if (o.image) return 'image'; if (/```|\b(?:c[oó]digo|programa(?:r|[cç][aã]o)|fun[cç][aã]o em|javascript|typescript|python|java|sql|html|css|regex|script|bug|compilar)\b/i.test(question)) return 'code';
   if (/\b(?:por ?qu[eê]|compar\w+|diferen[cç]a|vantage\w+|analis\w+|calcul\w+|prov[ae]|passo a passo|planej\w+)\b/i.test(question)) return 'reason'; return o.sources ? 'sources' : o.creative ? 'write' : null;
 }
-/** A cota gratuita da Cloudflare acabou na conta, contada por ela: nenhum modelo da borda responde até a meia-noite UTC. */
-export const spentToday = (x: unknown): boolean => /\b4006\b|daily free allocation|used up your/i.test(x instanceof Error ? x.message : String(x));
-export const untilMidnight = (): number => 86_400 - (now() % 86_400);

@@ -40,7 +40,7 @@ export async function robo(canvas: HTMLCanvasElement, o: { still?: boolean; yaw?
     }
   };
   let clip: Clip = 'IDLE', after: Clip | null = null, once = false, leaving: Clip | null = null, leftAt = 0, started = performance.now(), last = 0, timer = 0, visible = true, dead = false, side = 0, target = 0, heard = 0, aim = [0, 0], head = [0, 0]; const height = new Float32Array(7), from = new Float32Array(7), body = new Float32Array(7);
-  const moment = (t: number): number => (t <= 0 ? 0 : once ? Math.min(t, seconds[clip]!) : t % seconds[clip]!);
+  let stirred = started; const moment = (t: number): number => (t <= 0 ? 0 : once ? Math.min(t, seconds[clip]!) : t % seconds[clip]!);
   const begin = (c: Clip, one: boolean, now: number): void => { from.set(body); leaving = o.still ? null : clip; leftAt = moment((now - started) / 1000); clip = c; once = one; started = o.still ? now : now + CLOSE; height.fill(0); };
 
   function draw(now: number): void {
@@ -64,9 +64,9 @@ export async function robo(canvas: HTMLCanvasElement, o: { still?: boolean; yaw?
       sized.set(m); for (let q = 0; q < 12; q++) sized[q]! *= h.scale; gl!.uniformMatrix4fv(uModel, false, sized); gl!.uniformMatrix3fv(uNormal, false, normal);
       for (const [first, count, base, glow, surface] of h.nodes[i]!.m) { gl!.uniform4fv(uBase, base); gl!.uniform4fv(uGlow, glow); gl!.uniform4fv(uSurface, surface); gl!.drawElements(gl!.TRIANGLES, count, gl!.UNSIGNED_SHORT, first * 2); } }
   }
-  /** Trinta quadros por segundo, e nenhum quando o robô não está à vista. */
-  const frame = (now: number): void => { timer = 0; if (dead || !visible || document.hidden) return; if (now - last > 30) draw(now); if (!o.still) timer = requestAnimationFrame(frame); }, wake = (): void => { if (!timer && !dead) timer = requestAnimationFrame(frame); };
+  /** Trinta quadros por segundo; doze depois de vinte segundos só respirando, sem ninguém mexer; e nenhum quando o robô não está à vista. */
+  const frame = (now: number): void => { timer = 0; if (dead || !visible || document.hidden) return; if (now - last > (clip === 'IDLE' && now - stirred > 20_000 ? 78 : 30)) draw(now); if (!o.still) timer = requestAnimationFrame(frame); }, wake = (): void => { if (!timer && !dead) timer = requestAnimationFrame(frame); };
   new IntersectionObserver(([e]) => { visible = !!e?.isIntersecting; wake(); }).observe(canvas); new ResizeObserver(wake).observe(canvas); document.addEventListener('visibilitychange', wake); canvas.addEventListener('webglcontextlost', () => { dead = true; canvas.dispatchEvent(new Event('parado')); });
   last = performance.now() - 40; draw(performance.now()); wake();
-  return { play(c, one = false) { if (c === clip && !one) return; after = one ? 'IDLE' : null; begin(c, one, performance.now()); last = 0; wake(); }, level(v) { target = Math.min(1, v); heard = performance.now(); }, look(a, b) { aim = [Math.max(-1, Math.min(1, a)), Math.max(-1, Math.min(1, b))]; wake(); }, stop() { dead = true; } };
+  return { play(c, one = false) { if (c === clip && !one) return; after = one ? 'IDLE' : null; stirred = performance.now(); begin(c, one, stirred); last = 0; wake(); }, level(v) { target = Math.min(1, v); heard = performance.now(); }, look(a, b) { stirred = performance.now(); aim = [Math.max(-1, Math.min(1, a)), Math.max(-1, Math.min(1, b))]; wake(); }, stop() { dead = true; } };
 }

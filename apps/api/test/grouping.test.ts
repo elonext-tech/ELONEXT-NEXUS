@@ -1,19 +1,22 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { rank, skillOf, spentToday, type Candidate, type Signal } from '../src/router.ts';
+import { rank, skillOf, type Candidate, type Signal } from '../src/router.ts';
+import { edgeError } from '../src/providers.ts';
 import { Nexus, chat, empty, wiki } from './harness.ts';
 let n: Nexus; afterEach(() => n?.stop());
 const flag = (k: string, v: string) => n.sql('INSERT INTO flags(key,value) VALUES(?,?)', k, v), poem = 'escreve um poema sobre o mar';
+/** A linha da conta guarda dia, minuto e quantas no minuto. */
+const ASKS = "SELECT substr(bucket,5) account_id,used/100000000 day_used,used%10000 minute_used FROM quota WHERE bucket LIKE 'ask:%'";
 const until = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 60; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 50)); } throw new Error('não chegou'); };
 
 describe('gravações juntas', () => {
   test('uma linha por conta guarda o minuto e o dia; o limite do minuto não deixa passar a mais, nem em paralelo', async () => {
     n = await Nexus.start(); const a = await n.device(), b = await n.device(); await flag('limits.ask_per_minute', '5');
     const all = await Promise.all(Array.from({ length: 12 }, () => n.ask(a.token, 'liga a lanterna'))); expect(all.filter((r) => r.status === 200)).toHaveLength(5); expect(all.filter((r) => r.json.code === 'rate_limited')).toHaveLength(7);
-    expect(await n.sql('SELECT account_id,minute_used,day_used FROM asks')).toEqual([{ account_id: a.account_id, minute_used: 5, day_used: 5 }]); expect((await n.sql("SELECT used FROM quota WHERE bucket='global'"))[0].used).toBe(5); expect((await n.ask(b.token, 'liga a lanterna')).status).toBe(200);
+    expect(await n.sql(ASKS)).toEqual([{ account_id: a.account_id, minute_used: 5, day_used: 5 }]); expect((await n.sql("SELECT used FROM quota WHERE bucket='global'"))[0].used).toBe(5); expect((await n.ask(b.token, 'liga a lanterna')).status).toBe(200);
   });
   test('minuto novo zera só o minuto; dia cheio diz que a cota acabou; o total de todas as contas também vale', async () => {
-    n = await Nexus.start(); const { token } = await n.device(); await flag('limits.ask_per_day', '3'); for (let i = 0; i < 2; i++) await n.ask(token, 'liga a lanterna'); await n.sql('UPDATE asks SET minute=minute-1');
-    expect((await n.ask(token, 'liga a lanterna')).status).toBe(200); expect(await n.sql('SELECT minute_used,day_used FROM asks')).toEqual([{ minute_used: 1, day_used: 3 }]); const r = await n.ask(token, 'liga a lanterna'); expect(r.json.code).toBe('quota_exhausted');
+    n = await Nexus.start(); const { token } = await n.device(); await flag('limits.ask_per_day', '3'); for (let i = 0; i < 2; i++) await n.ask(token, 'liga a lanterna'); await n.sql("UPDATE quota SET used=used-10000 WHERE bucket LIKE 'ask:%'");
+    expect((await n.ask(token, 'liga a lanterna')).status).toBe(200); expect(await n.sql(ASKS)).toMatchObject([{ minute_used: 1, day_used: 3 }]); const r = await n.ask(token, 'liga a lanterna'); expect(r.json.code).toBe('quota_exhausted');
     await n.sql("UPDATE quota SET used=4500 WHERE bucket='global'"); expect((await n.ask((await n.device()).token, 'liga a lanterna')).json.code).toBe('quota_exhausted');
   });
   test('os contadores do dia somam numa linha só, e o painel lê a mesma conta de antes', async () => {
@@ -34,7 +37,7 @@ describe('escolha do modelo', () => {
     expect(order(list, true, 'code')[0]).toBe('b'); expect(order(list, true, null, { a: { calls: 20, fail: 0, ms: 5000 } })[0]).toBe('b'); expect(order(list, true, null, { a: { calls: 20, fail: 8, ms: 300 } }).at(-1)).toBe('a'); expect(order(list, true, null, { a: { calls: 3, fail: 3, ms: 9000 } })[0]).toBe('a');
   });
   test('a forma do pedido diz a especialidade', () => { expect(skillOf('escreva uma função em python que ordena')).toBe('code'); expect(skillOf('compare gato e cachorro')).toBe('reason'); expect(skillOf('um poema', { creative: true })).toBe('write'); expect(skillOf('o que é isto', { image: true })).toBe('image'); expect(skillOf('oi')).toBeNull(); });
-  test('a cota da Cloudflare é reconhecida', () => { expect(spentToday(new Error('4006: you have used up your daily free allocation of 10,000 neurons'))).toBe(true); expect(spentToday(new Error('timeout'))).toBe(false); });
+  test('a cota da Cloudflare é reconhecida', () => { expect(edgeError(new Error('4006: you have used up your daily free allocation of 10,000 neurons')).shared).toBe(true); expect(edgeError(new Error('timeout')).shared).toBe(false); });
   test('quem falhou descansa e o próximo responde; só um provedor é perguntado por vez', async () => {
     n = await Nexus.start({ AI: 'on', GROQ_API_KEY: 'a' }); const { token } = await n.device(); n.net = (u) => (u.hostname === 'api.groq.com' ? { status: 429, headers: { 'retry-after': '600' } } : u.hostname === 'ai.test' ? { json: { response: 'O mar canta baixo.' } } : empty);
     expect((await n.ask(token, 'compare e explique: ' + poem)).json.route).toBe('model'); n.calls = []; expect((await n.ask(token, poem + ' azul')).json.text).toContain('mar canta'); expect(n.calls).toEqual(['ai.test']);
@@ -84,6 +87,6 @@ describe('uma conta nunca alcança a outra, e o que é pessoal não vira conheci
   });
   test('apagar a conta leva os contadores dela e não toca nos da outra', async () => {
     n = await Nexus.start(); const a = await n.device(), b = await n.device(); for (const x of [a, b]) await n.ask(x.token, 'liga a lanterna', {}, { 'idempotency-key': 'z' }); expect((await n.call('DELETE', '/v1/account', undefined, { token: a.token })).status).toBe(200);
-    expect(await n.sql('SELECT account_id FROM asks')).toEqual([{ account_id: b.account_id }]); const keys = (await n.sql('SELECT key FROM replays')).map((x) => x.key).join(); expect(keys).not.toContain(a.account_id); expect(keys).toContain(b.account_id);
+    expect(await n.sql(ASKS)).toMatchObject([{ account_id: b.account_id }]); const keys = (await n.sql('SELECT key FROM replays')).map((x) => x.key).join(); expect(keys).not.toContain(a.account_id); expect(keys).toContain(b.account_id);
   });
 });

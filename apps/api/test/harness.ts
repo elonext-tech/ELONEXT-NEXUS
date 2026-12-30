@@ -24,7 +24,7 @@ export class Nexus {
     const n = new Nexus();
     n.mf = new Miniflare(convertV4MiniflareOptions({
       modules: true, script: await (AI ? aiCode() : code()), compatibilityDate: '2026-12-01', d1Databases: ['DB'], kvNamespaces: ['HOT'],
-      bindings: { ...SECRETS, FLAGS_TTL_MS: '0', MEASURE_MS: '0', ...vars },
+      bindings: { ...SECRETS, FLAGS_TTL_MS: '0', ...vars },
       outboundService: async (req: any) => {
         const url = new URL(req.url); n.calls.push(url.hostname);
         const text = await req.text(); let body: any; try { body = JSON.parse(text); } catch { body = text; }

@@ -11,8 +11,8 @@ import { PART, packageOf } from './releases.ts';
  */
 const ISSUER = 'https://token.actions.githubusercontent.com', DAYS = 14, KEEP = DAYS * 86_400;
 const SOURCES: Record<string, { platforms: string[]; workflow: string; refs: Record<string, 'stable' | 'beta'> }> = {
-  '1507911531': { platforms: ['android'], workflow: 'POCO/.github/workflows/versao.yml', refs: { 'refs/heads/main': 'stable', 'refs/heads/claude/intelligent-wright-0x9t47': 'beta' } },
-  '1515089211': { platforms: ['windows'], workflow: 'ELONEXT-NEXUS/.github/workflows/versao-computador.yml', refs: { 'refs/heads/main': 'stable', 'refs/heads/claude/intelligent-wright-0x9t47': 'beta' } },
+  '1507911531': { platforms: ['android'], workflow: 'POCO/.github/workflows/versao.yml', refs: { 'refs/heads/main': 'stable', 'refs/heads/claude/intelligent-wright-0x9t47': 'beta', 'refs/heads/homologacao': 'beta' } },
+  '1515089211': { platforms: ['windows'], workflow: 'ELONEXT-NEXUS/.github/workflows/versao-computador.yml', refs: { 'refs/heads/main': 'stable', 'refs/heads/claude/intelligent-wright-0x9t47': 'beta', 'refs/heads/homologacao': 'beta' } },
 };
 /** `package` diz a quem assina qual chave usar. Quem define é a central, pelo canal. */
 export interface Build { platform: string; channel: 'stable' | 'beta'; package: string; version_code: number; version_name: string; size: number; sha256: string; hashes: string[]; notes: string; proof: string; commit: string; at: number }

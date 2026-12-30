@@ -1,7 +1,8 @@
 import { randomId, sha256 } from './crypto.ts';
 import { databaseSize, db, now, today, type Env } from './env.ts';
 import { ApiError } from './http.ts';
-import { audit, later, limitOf, measured, percentile } from './limits.ts';
+import { audit, limitOf, measured, percentile } from './limits.ts';
+import { trail } from './ledger.ts';
 import { modelOf, usable } from './providers.ts';
 import { pending } from './builds.ts';
 import { PROVIDERS } from './registry.ts';
@@ -11,10 +12,8 @@ export interface Hop { node: string; at: number; ms: number | null; state: HopSt
 export interface TraceRow { seq: number; id: string; at: number; ended: number | null; platform: string; route: string | null; state: HopState; hops: Hop[] }
 
 /** Quem está com o painel aberto renova este aviso. Sem ninguém olhando, cada pedido grava uma linha só, no fim. */
-const WATCH = 'painel-ao-vivo', KEEP_DAYS = 2, SLOW = /^(?:p-|research|voice)/, SAMPLE = 0.25;
+const WATCH = 'painel-ao-vivo', KEEP_DAYS = 2, SLOW = /^(?:p-|research|voice)/;
 let eyes: { at: number; for: Env; on: boolean } | undefined;
-/** A última resposta sobre haver alguém olhando, sem ir ao banco. */
-export const watched = (): boolean => !!eyes?.on && Date.now() - eyes.at < 45_000;
 async function watching(e: Env): Promise<boolean> {
   if (eyes && eyes.for === e && Date.now() - eyes.at < 5000) return eyes.on;
   const on = !!(await db.one(e, 'SELECT 1 FROM leases WHERE key=? AND until>?', WATCH, now())); eyes = { at: Date.now(), for: e, on }; return on;
@@ -31,19 +30,19 @@ export class Trace {
     return (ok = true) => { if (h.state !== 'running') return; h.ms = Date.now() - this.at - h.at; h.state = ok ? 'done' : 'failed'; };
   }
   async run<T>(node: string, what: () => Promise<T>, good: (x: T) => boolean = () => true): Promise<T> { const end = this.hop(node); try { const r = await what(); end(good(r)); return r; } catch (x) { end(false); throw x; } }
-  end(route: string | null, ok: boolean): Promise<unknown> { for (const h of this.hops) if (h.state === 'running') { h.ms = Date.now() - this.at - h.at; h.state = 'failed'; }
-    if (ok) this.hops.push({ node: 'user', at: Date.now() - this.at, ms: 0, state: 'done' });   // entregue
+  /** {@code at}: quando a resposta saiu. O que é gravado depois dela não conta como espera. */
+  end(route: string | null, ok: boolean, at = Date.now()): Promise<unknown> { for (const h of this.hops) if (h.state === 'running') { h.ms = Date.now() - this.at - h.at; h.state = 'failed'; }
+    if (ok) this.hops.push({ node: 'user', at: at - this.at, ms: 0, state: 'done' });   // entregue
     return this.push(ok ? 'done' : 'failed', route); }
   /** Uma gravação por vez, na ordem, sem atrasar a resposta. Falhar aqui nunca derruba o pedido. */
   private push(state: HopState, route: string | null): Promise<unknown> {
     const hops = JSON.stringify(this.hops), ended = state === 'running' ? null : Date.now();
     return (this.line = this.line.then(async () => {
-      const open = await watching(this.e); if (state === 'running' && !open) return;
-      const next = '(SELECT COALESCE(MAX(seq),0)+1 FROM traces)', made = `INSERT INTO traces(seq,id,at,ended,platform,route,state,hops,who) VALUES(${next},?,?,?,?,?,?,?,?)`;
-      // Com o painel fechado, comando e conta entram por amostra: os contadores já dizem quantos foram. Falha, pesquisa e IA entram sempre.
-      if (!open && !this.seq) { if (route === 'local' && Math.random() >= SAMPLE) return; later(db.st(this.e, made, this.id, this.at, ended, this.platform, route, state, hops, await this.who)); return; }
+      if (state === 'running' && !(await watching(this.e))) return;
+      const next = '(SELECT COALESCE(MAX(seq),0)+1 FROM traces)';
       if (this.seq) this.seq = (await db.one<{ seq: number }>(this.e, `UPDATE traces SET seq=${next},ended=?,route=?,state=?,hops=? WHERE seq=? RETURNING seq`, ended, route, state, hops, this.seq))?.seq ?? 0;
-      else this.seq = (await db.one<{ seq: number }>(this.e, made + ' RETURNING seq', this.id, this.at, ended, this.platform, route, state, hops, await this.who))?.seq ?? 0;
+      else if (state !== 'running') trail(this.e, { id: this.id, at: this.at, ended, platform: this.platform, route, state, hops, who: await this.who });   // vai com as medidas
+      else this.seq = (await db.one<{ seq: number }>(this.e, `INSERT INTO traces(seq,id,at,ended,platform,route,state,hops,who) VALUES(${next},?,?,?,?,?,?,?,?) RETURNING seq`, this.id, this.at, ended, this.platform, route, state, hops, await this.who))?.seq ?? 0;
     }).catch(() => {}));
   }
 }
@@ -79,7 +78,7 @@ let counted: { at: number; for: Env; v: Slow } | undefined;
 async function totalsOf(e: Env): Promise<Slow> {
   if (counted && counted.for.DB === e.DB && Date.now() - counted.at < (e.FLAGS_TTL_MS === '0' ? 0 : 60_000)) return counted.v; const d = today();
   const [accounts, asks, devices, operations, open, versions, backup, incidents, upkeep, packs] = (await e.DB.batch<any>([
-    db.st(e, 'SELECT COUNT(*) n FROM accounts'), db.st(e, 'SELECT COUNT(*) today,COALESCE(SUM(minute>?2),0) recent FROM asks WHERE day=?1', d, Math.floor(now() / 60) - 5), db.st(e, 'SELECT platform,COUNT(*) total,SUM(last_seen_day>=?) active FROM devices GROUP BY platform ORDER BY active DESC,total DESC', d),
+    db.st(e, 'SELECT COUNT(*) n FROM accounts'), db.st(e, 'SELECT COUNT(*) today,COALESCE(SUM(used/10000%10000>?2),0) recent FROM quota WHERE bucket>=\'ask:\' AND bucket<\'ask;\' AND win=?1', d, Math.floor(now() % 86_400 / 60) - 5), db.st(e, 'SELECT platform,COUNT(*) total,SUM(last_seen_day>=?) active FROM devices GROUP BY platform ORDER BY active DESC,total DESC', d),
     db.st(e, "SELECT state,COUNT(*) n FROM operations WHERE state IN ('queued','running','waiting','paused') GROUP BY state"), db.st(e, "SELECT (SELECT COUNT(*) FROM reviews WHERE status='open') reviews,(SELECT COUNT(*) FROM releases WHERE status='uploading')+(SELECT COUNT(*) FROM packs WHERE status='uploading') uploads"),
     db.st(e, "SELECT platform,channel,version_name,version_code,size,downloads,published_at FROM releases WHERE status='published' ORDER BY platform,channel DESC,version_code DESC LIMIT 12"), db.st(e, 'SELECT at,ok FROM backups ORDER BY id DESC LIMIT 1'), db.st(e, 'SELECT COUNT(*) n FROM incidents WHERE at>?', now() - 86_400), db.st(e, "SELECT MAX(day) day FROM metric_days WHERE day>? AND name='cron.maintenance'", d - 3), db.st(e, "SELECT name,version,channel,size,downloads FROM packs WHERE status='published' ORDER BY name,version DESC LIMIT 12"),
   ])).map((r) => r.results);

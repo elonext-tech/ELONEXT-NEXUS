@@ -3,7 +3,7 @@ import { db, now, type Env } from './env.ts';
 import { ApiError, readBytes } from './http.ts';
 import { count, latencyBucket, limitOf, take, takeAll } from './limits.ts';
 import { FREE_NEURONS } from './registry.ts';
-import { spentToday, untilMidnight } from './router.ts';
+import { edgeError } from './providers.ts';
 import type { Principal } from './auth.ts';
 /**
  * Voz em texto, em português. O áudio existe só na memória deste pedido: não é guardado, não vai para o rastro nem para o log, e o texto só volta para quem mandou.
@@ -52,6 +52,7 @@ export function spoken(r: { text?: unknown; segments?: unknown }, names: string[
   const seg = (Array.isArray(r.segments) ? r.segments : []) as Array<{ no_speech_prob?: number; avg_logprob?: number }>;
   return seg.length && seg.every((s) => (s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1) ? '' : text;
 }
+const untilMidnight = (): number => 86_400 - (now() % 86_400);
 const HINT = 'Nomes que podem aparecer:';
 
 export async function transcribe(e: Env, f: Record<string, string>, who: Principal, r: Request): Promise<Transcript> {
@@ -73,7 +74,7 @@ export async function transcribe(e: Env, f: Record<string, string>, who: Princip
     const text = spoken(x, names); await count(e, ['voice.ok', 'voice.ms.' + latencyBucket(Date.now() - t0), 'role.voice'], { 'voice.neurons': cost, 'voice.tenths': Math.round(seconds * 10) }); return done(text);
   } catch (x) {
     // O erro do modelo pode repetir parte da entrada: daqui só sai a classe dele.
-    await count(e, ['voice.fail']); if (spentToday(x)) { await db.run(e, "INSERT INTO breakers(provider,failures,open_until,last_error) VALUES('whisper',1,?1,'HTTP 429') ON CONFLICT(provider) DO UPDATE SET open_until=?1,last_error='HTTP 429'", now() + untilMidnight()); over(ALL); }
+    await count(e, ['voice.fail']); if (edgeError(x).shared) { await db.run(e, "INSERT INTO breakers(provider,failures,open_until,last_error) VALUES('whisper',1,?1,'HTTP 429') ON CONFLICT(provider) DO UPDATE SET open_until=?1,last_error='HTTP 429'", now() + untilMidnight()); over(ALL); }
     end?.(false); throw new ApiError('unavailable', 'A transcrição falhou agora. Tente de novo ou use o reconhecimento do aparelho.');
   } finally { clearTimeout(timer); }
 }
