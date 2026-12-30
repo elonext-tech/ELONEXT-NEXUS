@@ -52,15 +52,15 @@ describe('Firebase', () => {
   const good = { iss: 'https://securetoken.google.com/p1', aud: 'p1', sub: 'uid-9', iat: now - 5, exp: now + 3000, auth_time: now - 5 }, link = (token: string, id_token: string) => n.call('POST', '/v1/account/firebase', { id_token }, { token });
   test('vincular conta exige login recente', async () => {
     await start({ FIREBASE_PROJECT_ID: 'p1' }); n.net = () => jwks; const { token } = await n.device();
-    expect((await link(token, jwt({ ...good, auth_time: now - 3600 }))).status).toBe(401); expect((await link(token, jwt(good))).status).toBe(200);
+    expect((await link(token, jwt({ ...good, auth_time: now - 3600 }))).status).toBe(403); expect((await link(token, jwt(good))).status).toBe(200);
   });
   test('com a chave pública do projeto, conta desativada ou sessão revogada é recusada', async () => {
     await start({ FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: 'publica' }); let user: any; n.net = (u) => (u.hostname === 'identitytoolkit.googleapis.com' ? { json: user } : jwks); const { token } = await n.device(), u = (o: object) => ({ users: [{ localId: 'uid-9', validSince: String(now - 100), ...o }] });
-    for (user of [u({ disabled: true }), u({ validSince: String(now) }), u({ localId: 'outro' }), { users: [] }]) expect((await link(token, jwt(good))).status, JSON.stringify(user)).toBe(401);
+    for (user of [u({ disabled: true }), u({ validSince: String(now) }), u({ localId: 'outro' }), { users: [] }]) expect((await link(token, jwt(good))).status, JSON.stringify(user)).toBe(403);
     user = u({}); expect((await link(token, jwt(good))).status).toBe(200);
   });
   test('chave desconhecida não faz a central buscar as chaves do Google a cada pedido', async () => {
-    await start({ FIREBASE_PROJECT_ID: 'p1' }); n.net = () => jwks; const { token } = await n.device(); for (let i = 0; i < 5; i++) expect((await link(token, jwt(good, 'k' + (i + 5)))).status).toBe(401); expect(n.calls.length).toBeLessThanOrEqual(1);
+    await start({ FIREBASE_PROJECT_ID: 'p1' }); n.net = () => jwks; const { token } = await n.device(); for (let i = 0; i < 5; i++) expect((await link(token, jwt(good, 'k' + (i + 5)))).status).toBe(403); expect(n.calls.length).toBeLessThanOrEqual(1);
   });
 });
 

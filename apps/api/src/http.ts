@@ -12,7 +12,9 @@ export const BASE_HEADERS = { 'cache-control': 'no-store', 'x-content-type-optio
 export const json = (v: unknown, headers: Record<string, string> = {}): Response => new Response(JSON.stringify(v), { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', ...headers } });
 export function problem(e: ApiError, requestId: string): Response {
   const status = ERRORS[e.code] ?? 500;
-  return new Response(JSON.stringify({ type: 'about:blank', title: TITLES[e.code] ?? 'Erro', status, code: e.code, ...(e.message && e.message !== TITLES[e.code] ? { detail: e.message } : {}), ...(e.retryAfter ? { retry_after: e.retryAfter } : {}), request_id: requestId }),
+  // O aplicativo Android já instalado mostra só o título: o motivo precisa estar nele, senão toda recusa vira "Sem permissão.".
+  const title = e.message && status > 400 && status !== 500 ? e.message : TITLES[e.code] ?? 'Erro';
+  return new Response(JSON.stringify({ type: 'about:blank', title, status, code: e.code, ...(e.message && e.message !== TITLES[e.code] ? { detail: e.message } : {}), ...(e.retryAfter ? { retry_after: e.retryAfter } : {}), request_id: requestId }),
     { status, headers: { ...BASE_HEADERS, 'content-type': 'application/problem+json; charset=utf-8', ...(e.retryAfter ? { 'retry-after': String(e.retryAfter) } : {}) } });
 }
 /** Lê no máximo {@code max} bytes, mesmo quando o cliente mente no Content-Length. */
