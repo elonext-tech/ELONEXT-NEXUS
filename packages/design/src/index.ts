@@ -1,5 +1,5 @@
 /**
- * Contrato entre as telas e o design. As telas usam só estes nomes (docs/DESIGN_HANDOFF.md). Os valores são os da identidade oficial que o
+ * Contrato entre as telas e o design. As telas usam só estes nomes. Os valores são os da identidade oficial que o
  * Android usa: Palette.java, Ui.java e os ícones em res/drawable. Mude nos dois lugares.
  */
 export const COLORS = ['bg', 'surface', 'raised', 'line', 'text', 'soft', 'accent', 'onAccent', 'success', 'warning', 'danger'] as const;

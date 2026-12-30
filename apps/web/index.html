@@ -1,4 +1,4 @@
-<!--topo titulo="ELONEXT, assistente em português para Android e Windows" descricao="Abre aplicativos, cria lembretes, guarda anotações e responde em português. Boa parte funciona sem internet." caminho="/" -->
+<!--topo titulo="ELONEXT, assistente pessoal em português" descricao="Abre aplicativos, cria lembretes, guarda anotações e responde em português. Boa parte funciona sem internet." caminho="/" -->
 <main id="conteudo">
   <div class="historia">
     <div class="texto">
@@ -6,10 +6,10 @@
         <h1>Peça do seu jeito. O&nbsp;ELONEXT faz.</h1>
         <p>Um assistente em português para o celular e o computador. Abre aplicativos, cria lembretes, guarda anotações e responde perguntas. Boa parte funciona sem internet.</p>
         <div class="linha"><a class="botao forte" href="/baixar">Baixar o ELONEXT</a><a class="botao" href="#experimente">Experimentar aqui</a></div>
-        <p class="fato">Android 8.1 ou mais novo e Windows 10 ou 11.</p>
+        <p class="fato">Para Android 8.1 ou mais novo.</p>
       </section>
       <section class="cena" id="experimente" data-robo="LISTENING">
-        <h2>Faça um pedido agora</h2>
+        <h2>Peça e veja a resposta</h2>
         <p>Sem conta e sem instalar nada. A demonstração funciona dentro desta página, e o que você escreve não é enviado.</p>
         <div class="pedido">
           <form id="pedido"><label class="pular" for="frase">Seu pedido</label><input id="frase" name="frase" maxlength="160" autocomplete="off" enterkeyhint="send" placeholder="Quanto é 18% de 240?"><button class="botao forte">Pedir</button></form>
@@ -23,24 +23,16 @@
           </ul>
         </div>
       </section>
-      <section class="cena" data-robo="EXECUTING">
-        <h2>O que já faz e o que ainda está em teste</h2>
-        <h3>Pronto</h3>
-        <ul class="lista">
-          <li>Abrir aplicativos, tocar música, ligar a lanterna, mudar o volume e criar alarmes.</li>
-          <li>Notas, tarefas e lembretes que avisam na hora certa.</li>
-          <li>Agenda do dia, contas, conversões e respostas rápidas sem internet.</li>
-          <li>Memória que você pode ver, corrigir, exportar e apagar.</li>
-          <li>Conta opcional para levar notas e lembretes do celular ao computador.</li>
-        </ul>
-        <h3>Em teste</h3>
-        <ul class="lista beta">
-          <li>Pedidos por voz e respostas faladas, com as vozes TITAN e NOVA.</li>
-          <li>Chamar pelo nome e continuar ouvindo com a tela apagada. Depende de como cada fabricante trata a bateria.</li>
-          <li>O robô GHOST ONE sobre os outros aplicativos.</li>
-          <li>Pesquisa online com fontes e descrição de imagens.</li>
-          <li>Rotinas por horário, lugar e bateria.</li>
-          <li>ELONEXT para Windows.</li>
+      <section class="cena" id="conheca">
+        <h2>Conheça o ELONEXT</h2>
+        <ul class="recursos">
+          <li data-robo="LISTENING"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3Z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><div><h3>Assistente por voz</h3><p>Chame pelo nome ou toque no robô e peça falando. A resposta sai em voz alta.</p></div></li>
+          <li data-robo="EXECUTING"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><path d="M14 17l2.2 2.2L20.5 14.5"/></svg><div><h3>Controle de aplicativos</h3><p>Abre aplicativos, toca música, acende a lanterna e muda o volume.</p><button type="button" class="testar" data-pedido="Abre o WhatsApp">Testar: “Abre o WhatsApp”</button></div></li>
+          <li data-robo="SUCCESS"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8.5 3v4M15.5 3v4M8.5 14.5h4"/></svg><div><h3>Organização pessoal</h3><p>Agenda, tarefas, notas e lembretes que avisam na hora certa.</p><button type="button" class="testar" data-pedido="Me lembra de beber água em 10 segundos">Testar: “Me lembra de beber água em 10 segundos”</button></div></li>
+          <li data-robo="IDLE"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.5h10.5a1.5 1.5 0 0 1 1.5 1.5v14l-6-3.6L6 20Z"/><path d="M9.5 9h5M9.5 12.2h3"/></svg><div><h3>Memória inteligente</h3><p>Guarda o que você pedir. Você vê, corrige e apaga quando quiser.</p><button type="button" class="testar" data-pedido="Anota: comprar café e pão">Testar: “Anota: comprar café e pão”</button></div></li>
+          <li data-robo="THINKING"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 3.5v5.9M12 14.6v5.9M4.6 7.8l5.1 2.9M14.3 13.3l5.1 2.9M4.6 16.2l5.1-2.9M14.3 10.7l5.1-2.9"/></svg><div><h3>Inteligência conectada à NEXUS</h3><p>Com a sua conta, a central do ELONEXT ajuda nas perguntas que o celular não resolve sozinho.</p></div></li>
+          <li data-robo="EXECUTING"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 11a7.5 7.5 0 0 0-13.3-3.7L4 9.5M4 4.5v5h5"/><path d="M4.5 13a7.5 7.5 0 0 0 13.3 3.7l2.2-2.2M20 19.5v-5h-5"/></svg><div><h3>Sincronização entre dispositivos</h3><p>Notas, tarefas e lembretes iguais no celular e no computador.</p></div></li>
+          <li data-robo="SPEAKING"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg><div><h3>Personalização do assistente</h3><p>Escolha o nome, a voz, o jeito de falar e a aparência.</p></div></li>
         </ul>
       </section>
       <section class="cena" data-robo="SILENT">
@@ -55,7 +47,8 @@
   </div>
   <section class="faixa" id="baixar">
     <h2>Baixar o ELONEXT</h2>
-    <div class="duas"><div class="versao" data-baixar="android"></div><div class="versao" data-baixar="windows"></div></div>
+    <div class="duas" data-espera><div class="versao" data-baixar="android"></div><div class="versao" data-baixar="windows"></div></div>
+    <p class="quieto">Precisa de ajuda? Veja <a href="/baixar#ajuda">como instalar</a> ou abra o <a href="/suporte">suporte</a>.</p>
   </section>
 </main>
 <!--rodape-->

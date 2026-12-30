@@ -38,7 +38,7 @@ export async function downloadPack(e: Env, account: string, name: string, q: URL
 /** Quem publica: o computador que assina ou o fluxo aprovado do repositório no GitHub Actions, que só alcança o canal do próprio ramo. */
 export async function packer(e: Env, r: Request): Promise<{ actor: string; channel: string | null }> {
   if (/^Bearer nxp_/.test(r.headers.get('authorization') ?? '')) return { actor: 'assinador ' + (await publisher(e, r)).name, channel: null };
-  const from = await origin(e, r); if (!from.platforms.includes('android')) throw new ApiError('forbidden'); return { actor: 'github ' + from.commit.slice(0, 12), channel: from.channel };
+  const from = await origin(e, r); if (!from.platforms.some((x) => x === 'android' || x === 'pack')) throw new ApiError('forbidden'); return { actor: 'github ' + from.commit.slice(0, 12), channel: from.channel };
 }
 type Packer = Awaited<ReturnType<typeof packer>>;
 const load = async (e: Env, by: Packer, id: string): Promise<Pack> => { const p = await db.one<Pack>(e, 'SELECT * FROM packs WHERE id=?', id); if (!p) throw new ApiError('not_found'); if (by.channel && by.channel !== p.channel) throw new ApiError('forbidden'); return p; };

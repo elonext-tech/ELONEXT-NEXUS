@@ -33,6 +33,9 @@ describe('pacotes', () => {
     const { token } = await n.device(), h = await n.admin(); expect((await n.call('POST', '/v1/publisher/packs', about(f), { token })).status).toBe(401); expect((await n.call('POST', '/v1/publisher/packs', about(f), { headers: h })).status).toBe(401);
     for (const o of [{ repository_id: '1' }, { event_name: 'pull_request' }, { runner_environment: 'self-hosted' }, { job_workflow_ref: 'outro/POCO/.github/workflows/versao.yml@' + MAIN }, { aud: 'https://outro.test' }]) expect((await n.call('POST', '/v1/publisher/packs', about(f, { version: 2 }), { token: oidc(MAIN, o) })).status).toBe(401);
     expect((await n.call('POST', '/v1/publisher/packs', about(f, { version: 2 }), { token: oidc(MAIN, { repository_id: '1515089211', job_workflow_ref: 'elonext-tech/ELONEXT-NEXUS/.github/workflows/versao-computador.yml@' + MAIN }) })).status).toBe(403);
+    // O fluxo de pacotes da central publica pacote e nada mais.
+    const only = oidc(MAIN, { repository_id: '1515089211', job_workflow_ref: 'elonext-tech/ELONEXT-NEXUS/.github/workflows/pacotes-de-voz.yml@' + MAIN }); expect((await publish(only, f, { version: 2 })).status).toBe(200);
+    expect((await raw('PUT', '/v1/builds/' + sha(f), only, {}, f)).status).toBe(403); expect((await n.call('POST', '/v1/builds', { platform: 'windows', version_code: 1, version_name: '0.0.1', size: f.length, sha256: sha(f), hashes: [sha(f)], notes: '', proof: only }, { token: only })).status).toBe(403);
   });
   test('o ramo de trabalho só alcança o canal de teste', async () => {
     await start(); const f = file(200), t = oidc(WORK); expect((await publish(t, f)).status).toBe(403); expect((await publish(t, f, { channel: 'beta' })).status).toBe(200); const { token } = await n.device();
