@@ -160,6 +160,7 @@ export const OPERATIONS: Op[] = [
   ['post', '/admin/v1/diagnostics/{id}', 'Testa uma integração com uma chamada mínima (10 por dia)', null, 'Any', 'admin'],
   ['get', '/admin/v1/releases', 'Versões do aplicativo', null, 'Any', 'admin'],
   ['post', '/admin/v1/releases', 'Começa o envio de uma versão', 'AdminRelease', 'Any', 'admin'],
+  ['get', '/admin/v1/releases/{id}', 'Baixa o arquivo publicado, para conferir a entrega', null, 'File', 'admin'],
   ['put', '/admin/v1/releases/{id}', 'Envia um pedaço do arquivo (?part=0…)', null, 'Any', 'admin'],
   ['post', '/admin/v1/releases/{id}', 'Confere e publica, retira ou descarta', 'AdminReleaseAction', 'Any', 'admin'],
   ['get', '/admin/v1/packs', 'Pacotes de dados e leituras de hoje', null, 'Any', 'admin'],
