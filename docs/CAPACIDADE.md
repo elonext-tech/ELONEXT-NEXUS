@@ -1,10 +1,60 @@
 # Capacidade da central
 
-Medido em 29/12/2026 com `node scripts/carga.ts`. A primeira seção é a medida mais nova; as tabelas de "Resultados" em diante são a primeira medição, do commit `197c770`, salvo quando dizem outra coisa.
+Medido em 29 e 30/12/2026 com `node scripts/carga.ts`. A primeira seção é a medida mais nova; as tabelas de "Resultados" em diante são a primeira medição, do commit `197c770`, salvo quando dizem outra coisa.
 
 **O que está demonstrado:** num computador, a central respondeu a 1.000 pedidos simultâneos sem erro HTTP, com espera de 8 a 14 segundos nos tipos comuns e de quase 2 minutos em pesquisa nova. **O que não está:** nenhuma medição foi feita na Cloudflare, com IA real, na rede ou em celular, e 1 milhão de usuários é conta feita no papel. No plano gratuito, a central atende centenas de pessoas ativas por dia, não 1 milhão.
 
-## Menos idas ao banco (medida mais nova)
+## Menos linhas gravadas (medida mais nova)
+
+Medido em 30/12/2026. Antes é o commit `214d942`, com os números da seção seguinte; depois, a união `fe0fccf`. Só as contagens são comparáveis: a máquina fazia outros trabalhos pesados, e os tempos podem mudar bastante numa nova medição.
+
+| Por pedido, um de cada vez | Idas ao D1 | Linhas gravadas | Linhas lidas |
+|---|---|---|---|
+| Conta ou comando | 3,0 → 3,0 | 10,1 → **7,1** | 27 → 41 |
+| Resposta pronta | 5,0 → 5,0 | 13,1 → **9,1** | 32 → 52 |
+| Conhecimento guardado | 6,0 → 6,0 | 18,1 → **14,1** | 35 → 58 |
+| Texto pela IA | 5,3 → 5,3 | 22,3 → **10,6** | 64 → 100 |
+| Pesquisa nova + IA | 10,2 → 10,3 | 55,0 → **31,8** | 129 → 154 |
+| Pergunta complexa | 11,5 | **31,8** | 379 |
+| Mistura | 4,3 → 4,4 | 15,7 → **10,6** | 39 → 93 |
+
+| p50 / p95 / p99, ms | 1 | 10 | 50 | 100 | 500 | 1.000 |
+|---|---|---|---|---|---|---|
+| Conta ou comando | 8 / 13 / 17 | 50 / 73 / 75 | 173 / 212 / 215 | 166 / 216 / 220 | 1.142 / 1.148 / 1.148 | 2.370 / 2.394 / 2.395 |
+| Resposta pronta | 10 / 17 / 18 | 55 / 95 / 96 | 153 / 212 / 214 | 289 / 328 / 332 | 1.510 / 1.518 / 1.519 | 3.390 / 3.403 / 3.404 |
+| Conhecimento guardado | 10 / 18 / 21 | 75 / 117 / 125 | 268 / 357 / 384 | 406 / 496 / 499 | 2.052 / 2.061 / 2.061 | 4.397 / 4.428 / 4.430 |
+| Texto pela IA | 784 / 1.501 / 1.501 | 920 / 1.833 / 3.012 | 938 / 2.190 / 3.013 | 1.018 / 2.226 / 3.161 | 1.807 / 2.872 / 3.491 | 2.977 / 4.271 / 5.097 |
+| Pesquisa nova + IA | 1.478 / 2.297 / 2.297 | 1.221 / 2.394 / 3.003 | 1.383 / 2.660 / 3.520 | 1.312 / 2.489 / 3.338 | 3.821 / 5.007 / 5.957 | 8.587 / 9.486 / 10.162 |
+| Pergunta complexa | 1.345 / 3.262 / 3.262 | 1.304 / 2.593 / 3.237 | 1.309 / 2.608 / 3.406 | 1.768 / 3.276 / 3.734 | 6.685 / 7.891 / 8.736 | 16.776 / 17.146 / 17.644 |
+| Mistura | 12 / 1.505 / 3.271 | 24 / 1.367 / 2.077 | 96 / 1.373 / 2.158 | 285 / 2.058 / 2.714 | 1.162 / 2.595 / 3.529 | 2.418 / 4.220 / 5.017 |
+
+| Pedidos por segundo | 1 | 10 | 50 | 100 | 500 | 1.000 |
+|---|---|---|---|---|---|---|
+| Conta ou comando | 123 | 204 | 289 | 567 | 435 | 417 |
+| Resposta pronta | 95 | 171 | 312 | 347 | 328 | 294 |
+| Conhecimento guardado | 90 | 131 | 178 | 243 | 243 | 209 |
+| Texto pela IA | 1 | 9 | 35 | 51 | 110 | 129 |
+| Pesquisa nova + IA | 1 | 7 | 28 | 42 | 84 | 84 |
+| Pergunta complexa | 1 | 7 | 31 | 36 | 52 | 49 |
+| Mistura | 4 | 23 | 79 | 73 | 112 | 143 |
+
+Os 15.550 pedidos foram respondidos, sem erro. Tokens por pedido na IA simulada: 106 no texto, 326 na pesquisa, 433 na complexa e 31 na mistura. O KV lê uma vez por pergunta de conhecimento e quase não grava.
+
+- **Uma linha para os contadores do dia:** dez contadores custavam dez linhas e agora custam uma.
+- **Pesquisa nova:** guarda três artigos em vez de seis, mais os títulos exatos.
+- **Custo da troca:** mais linhas lidas nas perguntas simples. A pergunta complexa lê cerca de 2.100 linhas com movimento, porque procura cada palavra importante.
+
+### O que cabe no plano gratuito
+
+- **Gravação no D1 (100 mil linhas por dia):** cerca de 9.400 perguntas da mistura. O teto da central continua em 4.500 por dia, que gasta umas 48 mil.
+- **Leitura no D1 (5 milhões por dia):** cerca de 2.300 perguntas complexas. Um dia só com elas esgotaria a leitura antes da gravação.
+- **Voz:** 46,63 neurônios por minuto de áudio. O teto de 2.500 por dia dá uns 600 comandos de cinco segundos para todos, e 240 por conta, uns 60. A cota da conta Cloudflare é de 10 mil neurônios por dia, dividida com o texto.
+- **Pacotes de voz no KV:** dividem os 850 MB com as versões do aplicativo. O APK atual (394 MB) e os pacotes previstos (333 MB) somam 727 MB. Uma segunda versão inteira do APK não cabe junto; só cabe se repetir a maior parte dos pedaços.
+- **Um milhão de contas:** com dez perguntas por pessoa ativa, 4.500 por dia atendem 450 pessoas ativas. Se 10% de um milhão usarem no dia, são um milhão de perguntas e 10,6 milhões de linhas, 106 vezes a cota gratuita. Mil pedidos simultâneos em laboratório não mudam essa conta.
+
+**Não medido:** Cloudflare real, IA real, qualidade da transcrição em português, rede e celular.
+
+## Menos idas ao banco (medida anterior, 29/12/2026)
 
 Antes é o commit `8857507`; depois, este. As duas versões rodaram em seguida, na mesma máquina, com a mesma carga. As contagens não dependem da máquina; os tempos, sim.
 
