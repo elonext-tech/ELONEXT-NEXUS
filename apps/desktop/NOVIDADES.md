@@ -16,3 +16,4 @@
 - Procurar atualização, no menu perto do relógio: confere o arquivo antes de abrir e mantém sua conta e seus dados.
 - Abre qualquer programa que esteja no menu Iniciar, pelo nome. Se houver dois parecidos, pergunta qual.
 - Reconhecimento de voz do Windows, se você quiser: fica desligado até você aceitar no menu perto do relógio, porque o Windows manda o áudio à Microsoft.
+- Notícias do dia da Agência Brasil, com data e link, e "pesquisa receita de pão no Google" abre o Google no seu navegador.

@@ -26,7 +26,7 @@ interface Out { state: State; detail: Record<string, unknown>; keep?: Record<str
 interface Ctx { e: Env; f: Record<string, string>; kept: Record<string, any>; /** Perguntas feitas e tokens gastos no passo, contados onde acontecem. */ used: { asks: number; tokens: number } }
 const out = (ok: boolean, detail: Record<string, unknown>, keep?: Record<string, unknown>): Out => ({ state: ok ? 'ok' : 'failed', detail, ...(keep ? { keep } : {}) });
 const person = (c: Ctx, k: 'a' | 'b'): Principal => { const p = c.kept[k]; if (!p) throw new Error('sem contas de teste'); return { accountId: p.account, deviceId: p.device, platform: 'web', settings: {} }; };
-const EXTERNAL = /^(?:modelo:(?!quota_exhausted|no_provider)|wikipedia|wikidata|crossref|commons|ibge|worldbank)/;
+const EXTERNAL = /^(?:modelo:(?!quota_exhausted|no_provider)|wikipedia|wikidata|crossref|commons|ibge|worldbank|noticias)/;
 const measured = (a: Answer) => ({ route: a.route, ms: a.latency_ms, external: a.steps!.filter((s) => EXTERNAL.test(s)).length, tokens: a.steps!.reduce((n, s) => n + (Number(s.match(/^tokens:(\d+)$/)?.[1]) || 0), 0), sources: a.citations.length, learned: a.learned, steps: a.steps });
 const say = async (c: Ctx, who: 'a' | 'b', question: string, f = c.f): Promise<Answer> => { const a = await ask(c.e, f, person(c, who), { question }); c.used.asks++; c.used.tokens += tokensOf(a); return a; };
 /** Passos que conferem o conteúdo da resposta. Os outros provam que o serviço funciona, não que uma resposta está certa. */

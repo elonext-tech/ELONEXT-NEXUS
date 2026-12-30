@@ -7,6 +7,7 @@ import { generate, type Message, type NoModel } from './providers.ts';
 import { forget, safeBody, search, type Hit, type Item } from './knowledge.ts';
 import { EXACT, graphOf, imageSubject, lookUp, pictures, relation, research, terms } from './research.ts';
 import { limitOf, take, takeStatement } from './limits.ts';
+import { news, newsAbout } from './news.ts';
 import { disputeOf, readDispute } from './review.ts';
 import { publishable, redact, scan, shareable } from './privacy.ts';
 import { skillOf, windowOf } from './router.ts';
@@ -113,6 +114,15 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   const isPrivate = privacy.kinds.length > 0 || privacy.personal || attached.length > 0;
   const common = intent.type === 'knowledge' && !contextual && !isPrivate;
   if (!common) return write(e, f, who, { req, question: clean, isPrivate, evidence: [], v, id, steps, intent, lang, key: null }, done, s);
+
+  // Notícia não vem do acervo nem do modelo: é a lista da fonte, com data, e vale só agora.
+  const topic = newsAbout(question); if (topic !== null && req.mode !== 'stored_only' && f['research.enabled'] !== 'off') {
+    let list: Awaited<ReturnType<typeof news>> = [], why = 'not_found';
+    if (await take(e, 'research', limitOf(f, 'research_per_day'))) { s?.status('procurando notícias'); try { list = await (who.trace ? who.trace.run('research', () => news(e, topic, s?.signal)) : news(e, topic, s?.signal)); } catch (x) { if (s?.signal?.aborted) throw x; why = 'provider_failed'; } } else why = 'quota_exhausted';
+    steps.push(why === 'provider_failed' ? 'noticias:falhou' : 'noticias:' + list.length); const when = (t: number): string => new Date(t).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+    const text = list.length ? `Da Agência Brasil (horário de Brasília):\n${list.map((h, i) => `- ${h.title} (${when(h.at)}) [${i + 1}]`).join('\n')}` : why === 'provider_failed' ? 'Não consegui falar com a Agência Brasil agora. Tente de novo daqui a pouco.' : why === 'quota_exhausted' ? 'As pesquisas novas de hoje acabaram.' : `Não achei notícia das últimas 48 horas${topic ? ' sobre isso' : ''} na Agência Brasil.`; s?.delta(text);
+    return done({ id, kind: list.length ? 'answer' : 'unavailable', text, route: list.length ? 'research' : 'none', confidence: list.length ? 0.8 : 0, verified: list.length > 0, direct: true, citations: list.map((h, i) => ({ n: i + 1, title: h.title, excerpt: h.title, url: h.url, source: 'Agência Brasil', license: 'Título e link, com citação da fonte', date: new Date(h.at).toISOString().slice(0, 10) })), learned: false, steps, ...(list.length ? {} : { notice: why }) });
+  }
 
   // 4-5. Cache exato e por equivalência de sentido.
   const sig = signature(question), key = await cacheKey(sig, lang), words = (await sha256(normalize(question))).slice(0, 16);
