@@ -20,11 +20,22 @@ const CALLED = /^(?:(?:ei|ok|oi),? )?(?:(?:it|elonext)\b[,:]? ?|por favor,? )+/i
 const WHO = /^(?:el[ae]s?|ess[ae]|est[ae]|aquel[ae]|voce)(?: (?:pessoa|contato|numero|cara))?$/;
 const QUESTION = /^(?:o que|que|qual|quais|quem|quando|onde|como|por que|quant)\b/;
 
+/** A hora e a data de agora, do jeito que se fala. Quem responde é o relógio do aparelho, no fuso dele; "que horas abre o banco" é outra pergunta. */
+const CLOCK = /^(?:(?:e|entao|oi|ola) )?(?:(?:(?:voce|vc|tu) )?(?:pode|poderia|consegue|sabe|saberia) )?(?:(?:me|mim) )?(?:(?:dizer|falar|informar|diz|diga|fala|fale|ve|ver|olha) )?(?:que horas?(?: que)?(?: (?:sao|e|eh|ta|esta|tem))?|quantas horas(?: sao)?|(?:qual|quais) (?:(?:e|eh|sao) )?(?:(?:a|o|as) )?(?:horas?|horario|data)(?: (?:de hoje|atual|certa))?|as horas|a (?:hora|data)(?: (?:de hoje|atual|certa))?|(?:hoje (?:e|eh) )?(?:que dia|dia quanto)(?: (?:da semana|do mes))?(?: (?:e|eh|estamos))?|que data (?:e|eh)|(?:em )?que (?:ano|mes|dia) (?:(?:nos |a gente )?(?:estamos|esta|ta)|e|eh))(?: (?:e|eh|hoje|agora|ai|aqui|mesmo|por favor|neste momento|nesse momento))*$/;
+/** Pedaços que sozinhos falam de outra coisa: "que dia?" depois de combinar um encontro. */
+const BARE = /^(?:(?:e|entao) )?(?:que (?:horas?|dia)|as horas|a (?:hora|data))$/;
+/**
+ * "Pesquisa onde fica o Brasil" pergunta onde fica o Brasil: a ordem de pesquisar não faz parte do assunto. "Pesquisa" e "busca" também são coisas
+ * ("pesquisa de mercado"), então só saem quando o que vem depois é mesmo a pergunta.
+ */
+const LOOK = /^(?:(?:elonext|it|por favor|voc[eê]|vc),? )*(?:(?:pode|consegue) )?(?:(?:me )?(?:pesquise|pesquisar|procure|procurar?|busque|buscar)(?: (?:(?:para|pra) mim|na internet|na web|na net|no google))*(?: (?:sobre|por))?|(?:pesquisa|busca)(?: (?:(?:para|pra) mim|na internet|na web|na net|no google))*(?:(?: (?:sobre|por))|(?= (?:o que|que|qual|quais|quem|quando|onde|como|por que|quant[oa]s?|[oa]s?) )))[:,]? (?=\S)/iu;
+export const topicOfSearch = (q: string): string => q.trim().replace(LOOK, '');
+
 function command(raw: string): Intent | null {
   if (raw.length > 700) return null;   // o maior comando tem 500 caracteres de texto
   const f = fold(raw).replace(/[?!]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[ .]+$/, ''), n = called(f);
   let m: RegExpMatchArray | null;
-  if (/^(?:que horas (?:sao|e)|que dia e hoje|qual a (?:hora|data)(?: de hoje)?)$/.test(n)) return cmd('show_time');
+  if (CLOCK.test(n.replace(/,/g, '')) && !BARE.test(n)) return cmd('show_time');
   if (/^(?:o )?que (?:e que )?(?:voce|vc|tu) (?:(?:esta|ta|tava|estava) fazendo|fazia)(?: agora| ai)?$/.test(n)) return cmd('operation', { action: 'status' });
   if (QUESTION.test(n)) return null;
   if (/^(?:cancela|cancele|cancelar)(?: (?:isso|tudo|a operacao|essa operacao|a tarefa))?$/.test(n)) return cmd('operation', { action: 'cancel' });

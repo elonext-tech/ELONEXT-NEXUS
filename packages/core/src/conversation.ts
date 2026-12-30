@@ -1,11 +1,14 @@
 import { normalize, fold } from './text.ts';
 const REPLIES: Array<[RegExp, string]> = [
   [/^(?:(?:oi|ola|opa|e ai|eai|salve|hey|hello|hi)\b ?)?(?:tudo (?:bem|bom|certo)|como (?:voce )?(?:vai|esta)|beleza)(?: com voce)?$/, 'Tudo certo por aqui. E com você?'],
-  [/^(?:oi|ola|opa|e ai|eai|salve|hey|hello|hi)(?: elonext)?$/, 'Olá!'],
+  [/^(?:oi|ola|opa|e ai|eai|salve|hey|hello|hi)(?: elonext)?$/, 'Oi! O que você precisa?'],
   [/^bom dia$/, 'Bom dia!'], [/^boa tarde$/, 'Boa tarde!'], [/^boa noite$/, 'Boa noite!'],
   [/^(?:muito )?(?:obrigad[oa]|valeu|agradeco)(?: elonext)?$/, 'De nada!'], [/^(?:tchau|ate logo|ate mais|falou)$/, 'Até logo!'],
-  [/^(?:quem e voce|o que e voce|qual (?:e )?o? ?seu nome)$/, 'Sou o ELONEXT, seu assistente. Respondo com conhecimento verificado, mostro as fontes e digo quando não sei.'],
-  [/^(?:o que voce (?:faz|sabe fazer|consegue fazer)|ajuda|help)$/, 'Posso responder perguntas com fontes, fazer contas, traduzir, escrever textos, guardar notas, tarefas e compromissos e analisar arquivos que você enviar.'],
+  [/^(?:quem e voce|o que e voce|qual (?:e )?o? ?seu nome)$/, 'Sou o ELONEXT, seu assistente. Tiro dúvidas, pesquiso, faço contas e guardo o que você pedir. Quando não souber, eu falo.'],
+  // O que ele diz que faz é o que existe: pesquisa em `sources.ts`, comandos em `intent.ts`, memória e arquivos. Um modelo, perguntado, nega ou inventa.
+  [/^(?:(?:e )?(?:voce|vc|tu) )?(?:pode|consegue|sabe|tem (?:acesso|como)) (?:a |ao |de |para |pra )?(?:(?:pesquisar|buscar|procurar|usar|acessar)(?: (?:alguma coisa|algo|coisas))? )?(?:no |o )?google(?: (?:para|pra) mim)?$/, 'O Google, não. Mas pesquiso em fontes abertas, como Wikipédia, Wikidata, IBGE e Banco Mundial, e mostro de onde veio. O que você quer saber?'],
+  [/^(?:(?:e )?(?:voce|vc|tu) )?(?:pode|consegue|sabe|faz|e capaz de|tem (?:acesso|como|permissao|ferramentas?|capacidade)) ?(?:a |de |para |pra )?(?:fazer )?(?:pesquisar?|pesquisas|buscas?|buscar|procurar|(?:acessar )?(?:a )?internet)(?: (?:alguma coisa|algo|coisas|uma coisa|informac(?:ao|oes)|na internet|na web|na net|para mim|pra mim))*$/, 'Consigo, sim. Pesquiso em fontes abertas, como Wikipédia, Wikidata, IBGE e Banco Mundial, e mostro de onde veio. O que você quer saber?'],
+  [/^(?:(?:e )?o que (?:e que )?(?:voce|vc|tu) (?:faz|sabe fazer|consegue fazer|pode fazer)|(?:quais|que|qual) (?:sao |e )?(?:as |os |a )?(?:suas?|tuas?|seus) (?:ferramentas?|funcoes|funcao|habilidades|capacidades|recursos)|(?:quais|que) (?:ferramentas|funcoes|recursos) (?:voce|vc|tu) tem|ajuda|help)$/, 'Pesquiso e mostro as fontes, faço contas, digo a hora e a data, traduzo, escrevo textos, leio arquivos que você enviar e guardo notas, tarefas e compromissos. No aplicativo do celular e do computador, também abro programas e controlo som e música.'],
 ];
 export function smallTalk(text: string): string | null {
   const raw = fold(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim(), n = normalize(text);

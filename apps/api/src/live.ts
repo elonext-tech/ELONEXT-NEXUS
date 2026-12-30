@@ -54,7 +54,7 @@ export class Trace {
 const ROLES: Array<{ id: string; label: string; node?: RegExp; step?: RegExp }> = [
   { id: 'intent', label: 'Entender o pedido', step: /^intent:/ }, { id: 'planner', label: 'Separar perguntas juntas', step: /^plan:/ }, { id: 'memory', label: 'Memória da pessoa', step: /^memoria:/ },
   { id: 'cache', label: 'Respostas prontas', node: /^cache$/, step: /^(?:cache:achou|fila:aproveitou)/ }, { id: 'knowledge', label: 'Conhecimento guardado', node: /^knowledge$/, step: /^conhecimento:/ },
-  { id: 'research', label: 'Pesquisa em fontes', node: /^research$/, step: /^(?:wikipedia|wikidata|crossref|commons):/ }, { id: 'router', label: 'Escolha do modelo', node: /^p-/, step: /^modelo:/ },
+  { id: 'research', label: 'Pesquisa em fontes', node: /^research$/, step: /^(?:wikipedia|wikidata|crossref|commons|ibge|worldbank):/ }, { id: 'router', label: 'Escolha do modelo', node: /^p-/, step: /^modelo:/ },
   { id: 'verify', label: 'Conferência da resposta', node: /^verify$/, step: /^(?:verificacao|sintese):/ }, { id: 'learning', label: 'Guardar para todos', node: /^d1$/ }, { id: 'review', label: 'Respostas contestadas', step: /^revisao:/ }, { id: 'voice', label: 'Transcrição de voz', node: /^voice$/ },
 ];
 export const rolesIn = (a: { steps?: string[]; learned: boolean }): string[] => ROLES.filter((r) => r.id === 'learning' ? a.learned : r.step && a.steps?.some((s) => r.step!.test(s))).map((r) => 'role.' + r.id);

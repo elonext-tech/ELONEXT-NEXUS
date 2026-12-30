@@ -9,7 +9,8 @@ export interface Found { name: string; path: string }
 export interface Files { folders(): Promise<string[]>; pick(): Promise<string[]>; forget(path: string): Promise<string[]>; search(query: string): Promise<Found[]>; open(path: string): Promise<void> }
 declare global { interface Window { __TAURI__?: { core: { invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> }; event: { listen<T>(name: string, on: (e: { payload: T }) => void): Promise<() => void> } } } }
 
-const clock = (): string => new Date().toLocaleString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+/** O relógio e o fuso de quem está usando. */
+export const clock = (at = new Date()): string => `${at.getHours() === 1 ? 'É' : 'São'} ${at.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} de ${at.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`;
 const browser: Platform = {
   name: 'web', base: '', can: (n) => ['show_time', 'open_site'].includes(n), needsConfirmation: (c) => c.confirm || c.name === 'open_site',
   async run(c) {
