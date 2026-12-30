@@ -10,3 +10,6 @@
 - A cápsula some quando há jogo, vídeo ou apresentação em tela cheia.
 - Arraste a cápsula: ela lembra o lugar em cada monitor. A tecla Home volta ao alto e ao centro.
 - Botão direito na cápsula: desligar o microfone, ver o uso do computador e limpar temporários, sempre com prévia e confirmação.
+- Menu perto do relógio: divide a tela entre duas janelas, passa uma janela para o outro monitor e desfaz.
+- Diga "coloca a janela na esquerda", "abre a pasta Downloads" ou "modo silencioso". Ele só confirma depois de conferir no Windows.
+- Voz por escolha sua: o microfone só abre quando você toca em Falar.

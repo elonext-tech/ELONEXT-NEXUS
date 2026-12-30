@@ -12,7 +12,7 @@ export const CLIPS = {
 export type ClipName = keyof typeof CLIPS;
 const BLUE = '#A0CCEF', ORANGE = '#FF973F', GREEN = '#9ED0B1', ROSE = '#F19986', ASH = '#A3AFA9';
 export const LOOK: Record<RobotState, { clip: ClipName; light: string; open: boolean }> = {
-  idle: { clip: 'idle', light: GREEN, open: false }, listening: { clip: 'listening', light: BLUE, open: true }, thinking: { clip: 'thinking', light: BLUE, open: true }, executing: { clip: 'executing', light: BLUE, open: true },
+  idle: { clip: 'idle', light: GREEN, open: false }, waking: { clip: 'idle', light: BLUE, open: true }, listening: { clip: 'listening', light: BLUE, open: true }, thinking: { clip: 'thinking', light: BLUE, open: true }, executing: { clip: 'executing', light: BLUE, open: true },
   speaking: { clip: 'speaking', light: ORANGE, open: true }, confirm: { clip: 'warning', light: ORANGE, open: true }, done: { clip: 'success', light: GREEN, open: true }, error: { clip: 'error', light: ROSE, open: true }, offline: { clip: 'silent', light: ASH, open: false },
 };
 /** O quadro de um momento. Resultado toca uma vez e fica no último. */
@@ -43,6 +43,7 @@ export function mount(cv: HTMLCanvasElement): Ghost {
   function sign(x: number, y: number, t: number, moves: boolean, c: string, a: number): void {
     line(c, 3, a);
     if (now === 'listening' || now === 'speaking') for (let i = 0; i < 5; i++) { const h = Math.max(0.4, 8.5 * level * (1 - 0.22 * Math.abs(i - 2)) * (moves ? 0.72 + 0.28 * Math.sin(t / 95 + i * 1.7) : 1)), at = x + (i - 2) * 5.6; seg(at, y - h, at, y + h); }
+    else if (now === 'waking') { const p = moves ? ease(t / OPEN) : 1; line(c, 2.4, a); g.beginPath(); g.arc(x, y, 2 + 5.5 * p, 0, 7); g.stroke(); g.beginPath(); g.arc(x, y, 2, 0, 7); g.fill(); }   // abriu, mas ainda não ouve
     else if (now === 'thinking') for (let i = 0; i < 3; i++) { const p = moves ? 0.5 - 0.5 * Math.cos(2 * Math.PI * (t / 1100 - i * 0.18)) : 1; g.globalAlpha = a * (0.35 + 0.65 * p); g.beginPath(); g.arc(x + (i - 1) * 8.5, y - 2.5 * p, 2.4, 0, 7); g.fill(); }
     else if (now === 'executing') { line(c, 2.6, a * 0.25); g.beginPath(); g.arc(x, y, 7.5, 0, 7); g.stroke(); const s = moves ? t * 0.36 * Math.PI / 180 : -Math.PI / 2; line(ORANGE, 2.6, a); g.beginPath(); g.arc(x, y, 7.5, s, s + 1.92); g.stroke(); }
     else if (now === 'done') { const p = moves ? Math.min(1, t / 420) : 1, q = Math.min(1, p * 2.5), b = Math.max(0, (p - 0.4) / 0.6); seg(x - 6, y, x - 6 + 4 * q, y + 4 * q, ...(b ? [x - 2 + 8 * b, y + 4 - 9 * b] : [])); }
@@ -62,12 +63,12 @@ export function mount(cv: HTMLCanvasElement): Ghost {
     cell(look.clip, !moves ? still + clip.frames * Math.round(level * (clip.levels - 1)) : now === 'idle' && !rise ? 0 : frame(clip, t, level), left + r, cy, size, change);
     if (open > 0.35 && look.open) { g.save(); box(0); g.clip(); sign(left + TALL + (SIGN - 6) / 2, cy, t, moves, look.light, Math.min(1, (open - 0.35) / 0.5)); g.restore(); }
     g.globalAlpha = 1; if (document.hidden) return;
-    if (o < 1 || ring < 1 || change < 1) again(); else if (clip.levels > 1) later(33); else if (!moves) return; else if (now === 'idle') later(air.next); else if (now === 'thinking' || now === 'executing' || clip.once && t < clip.ms) later(33);
+    if (o < 1 || ring < 1 || change < 1) again(); else if (clip.levels > 1 && (moves || level > 0.01 || ms - heardAt < 400)) later(33); else if (!moves) return; else if (now === 'idle') later(air.next); else if (now === 'thinking' || now === 'executing' || clip.once && t < clip.ms) later(33);
   }
   const seen = () => { if (!document.hidden) again(); }; document.addEventListener('visibilitychange', seen); again();
   return {
     state(s) { if (s === now) return; const ms = performance.now(), was = LOOK[now].open; if (LOOK[s].open && !was || ['done', 'confirm', 'error'].includes(s)) pulse = ms; from = open; turned = since = ms; before = LOOK[now].clip; now = s; level = heard = 0; again(); },
-    level(v) { if (v >= 0) { heard = Math.min(1, v); heardAt = performance.now(); } },
+    level(v) { if (v >= 0) { heard = Math.min(1, v); heardAt = performance.now(); if (calm.matches && CLIPS[LOOK[now].clip].levels > 1) again(); } },
     stop() { dead = true; cancelAnimationFrame(raf); clearTimeout(timer); document.removeEventListener('visibilitychange', seen); },
   };
 }
