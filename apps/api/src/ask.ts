@@ -10,7 +10,9 @@ import { generate, type Message, type NoModel } from './providers.ts';
 import { forget, safeBody, search, type Hit, type Item } from './knowledge.ts';
 import { EXACT, graphOf, imageSubject, lookUp, pictures, relation, research, terms } from './research.ts';
 import { limitOf, take, takeStatement } from './limits.ts';
+import { betaTalk, on } from './channels.ts';
 import { news, newsAbout } from './news.ts';
+import { forecast, place, told, weatherAsked } from './weather.ts';
 import { disputeOf, readDispute } from './review.ts';
 import { publishable, redact, scan, shareable } from './privacy.ts';
 import { skillOf, windowOf } from './router.ts';
@@ -104,6 +106,7 @@ type Done = (a: Omit<Answer, 'latency_ms' | 'language'>) => Answer;
 async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRequest & { language?: string }, done: Done, s?: Stream): Promise<Answer> {
   const lang = req.language!, steps: string[] = [], id = randomId('an_');
   const local = (text: string, extra: Partial<Answer> = {}): Answer => { s?.delta(text); return done({ id, kind: 'answer', text, route: 'local', confidence: 1, verified: false, direct: true, citations: [], learned: false, steps, ...extra }); };
+  const beta = req.attachments?.length ? null : await betaTalk(e, f, who, req.question); if (beta) { steps.push('canal:beta'); return local(beta); }
   // 1-2. Intenção e comando local: não gastam rede, cota nem modelo.
   const attached = req.attachments ?? [], intent: Intent = attached.length ? { type: 'creative' } : refineAppIntent(detectIntent(req.question, !!req.history?.length)); steps.push('intent:' + intent.type);
   if (intent.command) return local(describe(intent.command), { kind: 'command', command: intent.command });
@@ -116,10 +119,19 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   const { question, contextual } = resolve(req.question, req.history), privacy = scan(question), clean = redact(question), v = volatility(question);
   const isPrivate = privacy.kinds.length > 0 || privacy.personal || attached.length > 0;
   const common = intent.type === 'knowledge' && !contextual && !isPrivate;
+  // A previsão também é da fonte, com a hora dela, e nunca do modelo. Da pergunta só saem as coordenadas da cidade.
+  const sky = attached.length ? null : weatherAsked(question), where = sky?.city ? place(sky.city) : null; if (sky && (where || !sky.city || sky.sure) && req.mode !== 'stored_only' && f['research.enabled'] !== 'off' && f['weather.enabled'] !== 'off' && on(f, who, 'clima.1')) {
+    steps.push('clima:' + (where ? 'cidade' : 'sem cidade'));
+    if (!where) return local(sky.city ? `Não achei a cidade “${sky.city}” no Brasil. Diga o nome completo e, se houver mais de uma, o estado: “clima em Bom Jesus PI”.` : 'De qual cidade? Peça assim: “clima em Itajaí”.');
+    let text = '', why = 'provider_failed', at = 0;
+    if (await take(e, 'research', limitOf(f, 'research_per_day'))) { s?.status('procurando a previsão'); try { const w = await (who.trace ? who.trace.run('research', () => forecast(e, where, sky.tomorrow, s?.signal)) : forecast(e, where, sky.tomorrow, s?.signal)); text = told(w); at = w.updated; } catch (x) { if (s?.signal?.aborted) throw x; steps.push('clima:falhou'); } } else why = 'quota_exhausted';
+    const said = text || (why === 'quota_exhausted' ? 'As pesquisas novas de hoje acabaram.' : 'Não consegui a previsão do tempo agora. Tente de novo daqui a pouco.'); s?.delta(said);
+    return done({ id, kind: text ? 'answer' : 'unavailable', text: said, route: text ? 'research' : 'none', confidence: text ? 0.85 : 0, verified: !!text, direct: true, citations: text ? [{ n: 1, title: `Previsão para ${where.name} (${where.uf})`, excerpt: text, url: 'https://www.yr.no/en', source: 'MET Norway', license: 'CC BY 4.0', date: new Date(at).toISOString().slice(0, 10) }] : [], learned: false, steps, ...(text ? {} : { notice: why }) });
+  }
   if (!common) return write(e, f, who, { req, question: clean, isPrivate, evidence: [], v, id, steps, intent, lang, key: null }, done, s);
 
   // Notícia não vem do acervo nem do modelo: é a lista da fonte, com data, e vale só agora.
-  const topic = newsAbout(question); if (topic !== null && req.mode !== 'stored_only' && f['research.enabled'] !== 'off') {
+  const topic = newsAbout(question); if (topic !== null && req.mode !== 'stored_only' && f['research.enabled'] !== 'off' && f['news.enabled'] !== 'off') {
     let list: Awaited<ReturnType<typeof news>> = [], why = 'not_found';
     if (await take(e, 'research', limitOf(f, 'research_per_day'))) { s?.status('procurando notícias'); try { list = await (who.trace ? who.trace.run('research', () => news(e, topic, s?.signal)) : news(e, topic, s?.signal)); } catch (x) { if (s?.signal?.aborted) throw x; why = 'provider_failed'; } } else why = 'quota_exhausted';
     steps.push(why === 'provider_failed' ? 'noticias:falhou' : 'noticias:' + list.length); const when = (t: number): string => new Date(t).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '');

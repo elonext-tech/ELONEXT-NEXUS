@@ -13,6 +13,7 @@ export const CONNECTORS = [
   { id: 'ibge', source: 'IBGE', entity: 'Instituto Brasileiro de Geografia e Estatística', license: 'Dados abertos governamentais', attribution: 'fonte e link em cada número', status: 'implemented' },
   { id: 'worldbank', source: 'Banco Mundial', entity: 'World Bank', license: 'CC BY 4.0', attribution: 'fonte e link em cada número', status: 'implemented' },
   { id: 'agenciabrasil', source: 'Agência Brasil', entity: 'EBC', license: 'Título e link, com citação da fonte', attribution: 'só título, data e link; a matéria fica no site dela', status: 'implemented' },
+  { id: 'metno', source: 'MET Norway', entity: 'Instituto Meteorológico da Noruega', license: 'CC BY 4.0', attribution: 'fonte e hora da previsão na resposta', status: 'implemented' },
   { id: 'owner', source: 'Proprietário', entity: 'ELONEXT', license: 'Autorizado pelo proprietário', attribution: 'conforme cada documento', status: 'implemented' },
   { id: 'commons', source: 'Wikimedia Commons', entity: 'Wikimedia Foundation', license: 'por arquivo', attribution: 'autor, link e licença em cada imagem', status: 'implemented' },
   { id: 'openalex', source: 'OpenAlex', entity: 'OurResearch', license: 'CC0 1.0', attribution: 'não exigida', status: 'pending' },

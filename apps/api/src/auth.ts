@@ -2,13 +2,14 @@ import { db, now, today, type Env } from './env.ts';
 import { randomId, sameSecret, sha256, totpStep } from './crypto.ts';
 import { ApiError, egress } from './http.ts';
 import { appCheck } from './appcheck.ts';
+import { meet } from './channels.ts';
 import { verifyJwt } from './jwt.ts';
 import { audit, burst, count, flags, incident, limitOf, take } from './limits.ts';
 
 export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean; personality?: { style?: string; humor?: number; vocative?: string; name?: string; vocative_consent?: boolean } }
 import type { Tail } from './ledger.ts';
 import type { Trace } from './live.ts';
-export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean; /** O trajeto do pedido atual, para o painel ao vivo. */ trace?: Trace; /** O que este pedido ainda vai gravar, num lote só. */ tail?: Tail[] }
+export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean; /** UID do Firebase desta conta. Nunca sai em resposta. */ uid?: string | null; /** O trajeto do pedido atual, para o painel ao vivo. */ trace?: Trace; /** O que este pedido ainda vai gravar, num lote só. */ tail?: Tail[] }
 export const COOKIE = '__Host-nexus', ADMIN_COOKIE = '__Host-nexus-admin';
 export const DESKTOP_ORIGINS = new Set(['tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']);
 export const cookie = (r: Request, name: string): string => (r.headers.get('cookie') ?? '').split(/;\s*/).find((c) => c.startsWith(name + '='))?.slice(name.length + 1) ?? '';
@@ -31,13 +32,13 @@ export async function principal(e: Env, r: Request): Promise<Principal> {
   if (!h && !token) { const u = new URL(r.url); if (u.pathname === '/v1/operations' && u.searchParams.get('since') === '9007199254740991') { if (burst('early', 20)) await count(e, ['credential.early']); throw new ApiError('forbidden', 'Entre novamente.'); } }
   if (!/^nxd_[\w-]{40,60}$/.test(token)) throw new ApiError('unauthorized');
   const hash = await sha256(token), gone = async (why: string): Promise<never> => { if (burst('g' + hash, 1) && burst('gone', 20)) await count(e, ['credential.' + why]); throw new ApiError('unauthorized'); }; if (!burst('d' + hash, 120)) throw new ApiError('rate_limited', '', 60);
-  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; google: number; blocked_at: number | null }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid IS NOT NULL google,a.blocked_at FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
+  const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; uid: string | null; blocked_at: number | null }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid uid,a.blocked_at FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
   if (!d) return gone('unknown'); if (d.last_seen_day < today() - IDLE_DAYS) return gone('idle');
   // Mesmo suspensa, a pessoa continua podendo ver, levar e apagar o que é dela.
   const own = /^\/v1\/account(?:\/export)?$/.test(new URL(r.url).pathname) && (r.method === 'GET' || r.method === 'DELETE');
   if (d.blocked_at != null && !own) throw new ApiError('forbidden', 'O acesso desta conta está suspenso. Fale com o suporte.');
   if (d.last_seen_day !== today()) await db.run(e, 'UPDATE devices SET last_seen_day=? WHERE id=?', today(), d.id);
-  return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings), google: !!d.google };
+  return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings), google: !!d.uid, uid: d.uid };
 }
 
 export interface Register { platform: string; app_version?: string; name?: string; invite?: string; link_code?: string; id_token?: string; cookie?: boolean }
@@ -45,7 +46,7 @@ export async function register(e: Env, r: Request, b: Register): Promise<{ devic
   if (!(await take(e, 'register:' + await address(r), 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
   await appCheck(e, await flags(e), r, b.platform);   // depois do limite por endereço, porque grava medida
   let account = '', uid: string | null = null, user: FirebaseUser | null = null;
-  if (b.id_token && !b.link_code) { user = await login(e, b.id_token, new URL(r.url).origin); uid = user.sub; account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
+  if (b.id_token && !b.link_code) { user = await login(e, b.id_token, new URL(r.url).origin); uid = user.sub; await known(e, user); account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
   if (b.link_code) {
     const c = await db.one<{ account_id: string }>(e, 'DELETE FROM link_codes WHERE code_hash=? AND expires_at>? RETURNING account_id', await sha256(b.link_code.toUpperCase().replace(/[^A-Z0-9]/g, '')), now());
     if (!c) throw new ApiError('forbidden', 'Código inválido ou vencido.'); account = c.account_id;
@@ -81,7 +82,7 @@ const RECENT = 600;
 export const firebaseUid = async (e: Env, token: string, origin = ''): Promise<string> => (await firebaseUser(e, token, origin)).sub;
 /** Login recusado de quem está entrando ou vinculando: 403. O 401 é só da credencial do aparelho, porque com ele o aplicativo a apaga. */
 export const login = async (e: Env, token: string, origin = ''): Promise<FirebaseUser> => { try { return await firebaseUser(e, token, origin); } catch (x) { if (!(x instanceof ApiError) || x.code !== 'unauthorized') throw x; await count(e, ['firebase.login_refused']); throw new ApiError('forbidden', x.message); } };
-interface FirebaseUser { sub: string; email?: unknown; email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }
+export interface FirebaseUser { sub: string; email?: unknown; email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }
 async function firebaseUser(e: Env, token: string, origin: string): Promise<FirebaseUser> {
   const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'A entrada com Google não está disponível agora.');
   const c = await verifyJwt(token, 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', (c) => c.iss === 'https://securetoken.google.com/' + p && c.aud === p && c.exp > t && c.iat <= t + 60 && c.auth_time <= t + 60 && c.auth_time > t - RECENT && typeof c.sub === 'string' && !!c.sub);
@@ -116,6 +117,8 @@ const CONFIRMED = 300;
 /** Resumo do e-mail autorizado: o endereço não fica escrito no código. */
 const OWNER = 'b445a9a008fc12b8ad60054b6f9202fb92834a1168bb3f77ee16a0f73bd0b2c2';
 const verified = (u: FirebaseUser): boolean => typeof u.email === 'string' && u.email_verified === true && u.firebase?.sign_in_provider === 'google.com';
+/** Reconhece a conta de teste por este login, e só por ele: o e-mail vem do token assinado, nunca do aplicativo. */
+export const known = async (e: Env, u: FirebaseUser): Promise<void> => meet(e, u.sub, verified(u) ? await sha256(String(u.email).trim().toLowerCase()) : null);
 /** A conta principal: e-mail autorizado, verificado, vindo do Google. O primeiro acesso fixa o UID. */
 async function isOwner(e: Env, u: FirebaseUser): Promise<boolean> {
   const owner = e.ADMIN_EMAIL ? await sha256(e.ADMIN_EMAIL.trim().toLowerCase()) : OWNER; if (!verified(u) || await sha256(String(u.email).trim().toLowerCase()) !== owner) return false;

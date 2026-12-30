@@ -6,7 +6,7 @@ import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
 import { transcribe } from './transcribe.ts';
 import { beginPack, changePack, downloadPack, listPacks, ownerPacks, packPieces, packer, putPackPart } from './packs.ts';
 import { ask, checkFiles, instant, type Answer, type AskRequest } from './ask.ts';
-import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings, login } from './auth.ts';
+import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, linkCode, known, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings, login } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, metered, now, type Ctx, type Env } from './env.ts';
 import { OLD_REPLAY, admit, flush, note, settle } from './ledger.ts';
@@ -14,6 +14,8 @@ import { listReviews, resolveReview } from './review.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
+import { changeChannel, channelsView, mine } from './channels.ts';
+import { recordUpdate, current, updates } from './updates.ts';
 import { audit, burst, count, flags, latencyBucket, setFlag, take } from './limits.ts';
 import { diagnose, diagnostics } from './diagnostics.ts';
 import { advance, homologation, homologationOpen } from './homologation.ts';
@@ -99,7 +101,7 @@ const isPublic = ([k]: [string, unknown]): boolean => !/^\/admin|^Admin|^\/v1\/(
 const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/health': { GET: async (c) => { let ok = false; try { ok = !!(await db.one(c.e, 'SELECT 1')); } catch { /* informado abaixo */ } return json({ status: ok ? 'ok' : 'degraded', database: ok ? 'ok' : 'indisponível', time: now() }); } },
   '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
-  '/v1/capabilities': { GET: async (c) => json(capabilities(c.e, await flags(c.e))) },
+  '/v1/capabilities': { GET: async (c) => json({ ...capabilities(c.e, await flags(c.e)), update: await current(c.e) }) },
   '/v1/config': { GET: async (c) => json(webConfig(await withAppId(c.e))) },
   '/v1/homologation': { GET: async (c) => { if (!(await homologationOpen(c.e, await flags(c.e)))) await admin(c.e, c.r); return json(await homologation(c.e)); } },
   '/v1/openapi.json': { GET: async () => json(PUBLIC_API) },
@@ -145,12 +147,12 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/models': { GET: device(async (c) => { const f = await flags(c.e); return json({ items: providersView(c.e, f).filter((p) => p.available) }); }) },
   '/v1/knowledge/status': { GET: device(async (c) => json(await knowledgeStatus(c.e))) },
   '/v1/account': {
-    GET: device(async (c, who) => { const t = c.r.headers.get('authorization') ? '' : cookie(c.r, COOKIE); return json({ id: who.accountId, device_id: who.deviceId, google: !!who.google, settings: who.settings }, t ? { 'set-cookie': setCookie(COOKIE, t, SESSION) } : {}); }),
+    GET: device(async (c, who) => { const t = c.r.headers.get('authorization') ? '' : cookie(c.r, COOKIE); return json({ id: who.accountId, device_id: who.deviceId, google: !!who.google, settings: who.settings, ...mine(await flags(c.e), who) }, t ? { 'set-cookie': setCookie(COOKIE, t, SESSION) } : {}); }),
     PATCH: device(async (c, who) => { const { body } = await readBody<Settings>(c.r, 'Settings', 4 * KB), settings = { ...who.settings, ...body, ...(body.personality ? { personality: chosen(body.personality) } : {}) }; await db.run(c.e, 'UPDATE accounts SET settings=? WHERE id=?', JSON.stringify(settings), who.accountId); return json({ id: who.accountId, settings }); }),
     DELETE: device(async (c, who) => { await deleteAccount(c.e, who); return json({ ok: true }, { 'set-cookie': setCookie(COOKIE, '', 0) }); }),
   },
   '/v1/account/export': { GET: device(async (c, who) => json(await exportAccount(c.e, who), { 'content-disposition': 'attachment; filename="elonext-dados.json"' })) },
-  '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); if (who.platform === 'web') await appCheck(c.e, await flags(c.e), c.r, 'web'); const account_id = await linkFirebase(c.e, who, (await login(c.e, body.id_token, c.url.origin)).sub); await count(c.e, ['firebase.login']); return json({ account_id }); }) },
+  '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); if (who.platform === 'web') await appCheck(c.e, await flags(c.e), c.r, 'web'); const user = await login(c.e, body.id_token, c.url.origin), account_id = await linkFirebase(c.e, who, user.sub); await known(c.e, user); await count(c.e, ['firebase.login']); return json({ account_id }); }) },
 
   '/admin/v1/login': { POST: async (c) => { const { body } = await readBody<{ token: string; totp: string }>(c.r, 'AdminLogin', 2 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminLogin(c.e, c.r, body), 3600) }); } },
   '/admin/v1/google': { POST: async (c) => { const { body } = await readBody<{ id_token: string }>(c.r, 'AdminGoogle', 8 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminGoogle(c.e, c.r, body.id_token), 3600) }); } },
@@ -171,7 +173,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/flags': { POST: sensitive(async (c) => { const { body } = await readBody<{ key: string; value: string }>(c.r, 'AdminFlag', 2 * KB); await setFlag(c.e, body.key, body.value); await audit(c.e, 'administrador', 'ajuste', body.key, body.value); return json({ ok: true }); }) },
   '/admin/v1/personality': { GET: owner(async (c) => json(await personalityView(c.e))), POST: sensitive(async (c) => json(await changePersonality(c.e, (await readBody<any>(c.r, 'AdminPersonality', KB)).body))) },
   '/admin/v1/personality/preview': { POST: owner(async (c) => json(await previewPersonality(c.e, (await readBody<any>(c.r, 'AdminPersonalityPreview', KB)).body))) },
-  '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100') })) },
+  '/admin/v1/channels': { GET: owner(async (c) => json(await channelsView(c.e, await flags(c.e, true)))), POST: sensitive(async (c) => json(await changeChannel(c.e, await flags(c.e, true), (await readBody<any>(c.r, 'AdminChannel', 4 * KB)).body))) },
+  '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100'), updates: await updates(c.e) })) },
   '/admin/v1/export': { GET: sensitive(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },
   '/admin/v1/restore': { POST: sensitive(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },
   '/admin/v1/diagnostics': { GET: owner(async (c) => json(await diagnostics(c.e, await flags(c.e, true)))) },
@@ -218,5 +221,5 @@ export default {
     for (const [k, v] of Object.entries({ ...cors, 'x-request-id': id, 'strict-transport-security': 'max-age=31536000' })) res.headers.set(k, v);
     return res;
   },
-  async scheduled(at: { cron?: string }, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(withDatabase(e).then((x): Promise<unknown> => (at.cron === '*/2 * * * *' ? advance : maintain)(x)).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
+  async scheduled(at: { cron?: string }, e: Env, ctx: Ctx): Promise<void> { ctx.waitUntil(withDatabase(e).then((x): Promise<unknown> => (at.cron === '*/2 * * * *' ? recordUpdate(x).catch((y) => log({ url: new URL('https://cron/') }, y)).then(() => advance(x)) : maintain(x))).then(() => undefined).catch((x) => log({ url: new URL('https://cron/') }, x))); },
 };
