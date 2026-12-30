@@ -1,11 +1,14 @@
-# Testes → instalador do Windows → prova de instalação. A publicação passa pelo computador que assina.
+# Testes → instaladores do Windows (ELONEXT.exe e ELONEXT-TESTE.exe) e pacote da Microsoft Store → provas. A publicação passa pelo computador que assina.
+# A versão oficial só é entregue com assinatura digital válida. Sem identidade nos segredos nada é assinado, e a oficial fica de fora.
+#   Segredos: ASSINATURA_PFX (base64) e ASSINATURA_SENHA. Variável: ASSINATURA_EDITOR, o nome que aparece no certificado.
+#   Loja, sem segredo, em variáveis: LOJA_NOME, LOJA_EDITOR e LOJA_EDITOR_NOME, como em Identidade do produto no Partner Center. Quem assina é a Loja.
 # homologacao entrega o Beta. A main só entrega o Estável à mão, com a aprovação do proprietário marcada. Outros ramos só provam.
 # Sem segredo: o Actions se identifica com uma credencial de curta duração, e só o segundo trabalho pode pedi-la.
 name: Versão para computador
 on:
   push:
     branches: [main, homologacao, 'claude/**']
-    paths: ['apps/desktop/**', 'apps/web/src/**', 'apps/web/*.html', 'packages/**', '.github/workflows/versao-computador.yml']
+    paths: ['apps/desktop/**', 'scripts/entregar.py', 'apps/web/src/**', 'apps/web/*.html', 'packages/**', '.github/workflows/versao-computador.yml']
   workflow_dispatch:
     inputs:
       oficial_aprovado: { description: 'O proprietário aprovou publicar o Estável', type: boolean, default: false }
@@ -30,7 +33,9 @@ jobs:
       - run: npm run check
   compilar:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    outputs:
+      assinado: ${{ steps.instaladores.outputs.assinado }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
@@ -40,21 +45,65 @@ jobs:
       - run: node scripts/versao-computador.ts saida
       - run: npm run build
       - run: cargo test --lib --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
-      - run: npm run build -w apps/desktop -- --bundles nsis
+      # A identidade só aparece nos ramos que entregam. Ramo de trabalho nunca assina.
+      - name: Prepara a assinatura digital
+        id: identidade
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/homologacao'
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.ASSINATURA_PFX }}
+          SENHA: ${{ secrets.ASSINATURA_SENHA }}
+        run: |
+          if (-not $env:PFX) { Write-Host 'Sem identidade de assinatura: os instaladores saem sem assinatura.'; exit 0 }
+          $f = "$env:RUNNER_TEMP\identidade.pfx"; [IO.File]::WriteAllBytes($f, [Convert]::FromBase64String($env:PFX))
+          try { $c = Import-PfxCertificate $f Cert:\CurrentUser\My -Password (ConvertTo-SecureString $env:SENHA -AsPlainText -Force) | Where-Object HasPrivateKey | Select-Object -First 1 } finally { Remove-Item $f -Force }
+          if (-not $c) { throw 'o arquivo não traz a chave' }; if ($c.Subject -eq $c.Issuer) { throw 'certificado emitido por ele mesmo não serve' }
+          "ASSINATURA_DIGITAL=$($c.Thumbprint)" >> $env:GITHUB_ENV; "pronta=true" >> $env:GITHUB_OUTPUT
+      - name: Monta o oficial
+        run: npm run build -w apps/desktop -- --bundles nsis
+        env: { ASSINATURA_EDITOR: '${{ vars.ASSINATURA_EDITOR }}' }
+      - name: Monta a pasta da Microsoft Store
+        shell: pwsh
+        run: node apps/desktop/loja.ts apps/desktop/src-tauri/target/release/elonext-desktop.exe "$env:RUNNER_TEMP/loja"; exit $LASTEXITCODE
+        env: { LOJA_NOME: '${{ vars.LOJA_NOME }}', LOJA_EDITOR: '${{ vars.LOJA_EDITOR }}', LOJA_EDITOR_NOME: '${{ vars.LOJA_EDITOR_NOME }}' }
+      - name: Monta o de teste
+        run: npm run build -w apps/desktop -- --bundles nsis
+        env: { ELONEXT_CANAL: teste, ASSINATURA_EDITOR: '${{ vars.ASSINATURA_EDITOR }}' }
+      - name: Separa os instaladores e confere a assinatura
+        id: instaladores
+        shell: pwsh
+        env: { ASSINATURA_EDITOR: '${{ vars.ASSINATURA_EDITOR }}' }
+        run: |
+          $nsis = 'apps/desktop/src-tauri/target/release/bundle/nsis'
+          Copy-Item (Get-ChildItem "$nsis/ELONEXT_*-setup.exe").FullName saida/ELONEXT.exe
+          Copy-Item (Get-ChildItem "$nsis/ELONEXT TESTE_*-setup.exe").FullName saida/ELONEXT-TESTE.exe
+          if ($env:ASSINATURA_DIGITAL) { foreach ($f in 'ELONEXT.exe', 'ELONEXT-TESTE.exe') { ./apps/desktop/assinatura.ps1 -Confere "saida/$f" }; 'assinado=true' >> $env:GITHUB_OUTPUT }
+          else { ./apps/desktop/assinatura.ps1 -Prova saida/ELONEXT.exe }
+      - name: Esquece a identidade
+        if: always() && steps.identidade.outputs.pronta == 'true'
+        shell: pwsh
+        run: Remove-Item "Cert:\CurrentUser\My\$env:ASSINATURA_DIGITAL" -DeleteKey -Force
       - name: Instala, usa, atualiza e remove
         shell: pwsh
-        timeout-minutes: 10
-        run: |
-          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
-          ./apps/desktop/windows.ps1 $setup.FullName
-          Copy-Item $setup.FullName saida/ELONEXT-setup.exe
+        timeout-minutes: 15
+        run: ./apps/desktop/windows.ps1 (Resolve-Path saida/ELONEXT.exe).Path (Resolve-Path saida/ELONEXT-TESTE.exe).Path
+      - name: Pacote da Microsoft Store abre e sai
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./apps/desktop/loja.ps1 "$env:RUNNER_TEMP/loja" "$env:RUNNER_TEMP/ELONEXT.msix"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: instalador, path: saida/, retention-days: 7, if-no-files-found: error }
+      # Só com a identidade da Loja: é este arquivo que se envia no Partner Center.
+      - if: vars.LOJA_NOME != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: loja, path: '${{ runner.temp }}/ELONEXT.msix', retention-days: 7, if-no-files-found: error }
   entregar:
     if: github.ref == 'refs/heads/homologacao' || (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.oficial_aprovado)
     needs: [testar, compilar]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      ARQUIVO: ${{ github.ref == 'refs/heads/main' && 'ELONEXT.exe' || 'ELONEXT-TESTE.exe' }}
     permissions:
       contents: read
       id-token: write
@@ -63,4 +112,7 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
         with: { name: instalador, path: saida }
-      - run: python3 scripts/entregar.py "$NEXUS_SERVER" saida/ELONEXT-setup.exe saida/versao.json
+      - name: A oficial só sai assinada
+        if: github.ref == 'refs/heads/main' && needs.compilar.outputs.assinado != 'true'
+        run: echo '::error::A versão oficial do Windows precisa de assinatura digital válida. Nada foi entregue.' && exit 1
+      - run: python3 scripts/entregar.py "$NEXUS_SERVER" "saida/$ARQUIVO" saida/versao.json

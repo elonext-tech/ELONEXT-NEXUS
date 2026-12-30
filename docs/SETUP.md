@@ -172,3 +172,14 @@ Redis repetiria o papel do KV e do D1. Fica de fora para reduzir pontos de falha
 São 3.000 minutos de montagem grátis por mês no plano Free. Os nomes dos botões podem variar um pouco no painel.
 
 Outros caminhos: o formulário seguro do Claude, ou [Publicar homologação](https://github.com/elonext-tech/ELONEXT-NEXUS/actions/workflows/publicar.yml) no GitHub, que hoje não inicia por cobrança na conta da organização.
+
+## Windows: Loja e assinatura
+
+O aviso "O Windows protegeu o computador" aparece porque o instalador baixado da internet não tem assinatura digital nem histórico de uso. O caminho sem custo é a Microsoft Store: lá o pacote é assinado pela Microsoft.
+
+1. Crie a conta de desenvolvedor individual em https://storedeveloper.microsoft.com. A Microsoft pede documento e selfie, e não cobra.
+2. No Partner Center, reserve o nome ELONEXT e abra Identidade do produto.
+3. No GitHub, em Settings, Secrets and variables, Actions, aba Variables, crie `LOJA_NOME` (Package/Identity/Name), `LOJA_EDITOR` (Package/Identity/Publisher, começa com `CN=`) e `LOJA_EDITOR_NOME` (PublisherDisplayName).
+4. Rode "Versão para computador". O arquivo `loja` traz o `ELONEXT.msix` para enviar no Partner Center.
+
+O instalador do site (`ELONEXT.exe`) só é entregue com assinatura digital válida. Com um certificado de assinatura de código, preencha os segredos `ASSINATURA_PFX` e `ASSINATURA_SENHA` e a variável `ASSINATURA_EDITOR`. Mesmo assinado, um instalador novo ainda pode mostrar o aviso até ganhar histórico. O `ELONEXT-TESTE.exe` é outro programa, com pasta e dados próprios, e só sai para aparelhos ligados a uma conta.

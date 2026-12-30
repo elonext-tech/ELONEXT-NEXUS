@@ -1,6 +1,7 @@
 # Prova num Windows de verdade: instala, abre, fica em segundo plano, não duplica, abre sem rede, instala por cima e remove. Sem som, sem segredo, sem publicar.
-# Uso: pwsh apps/desktop/windows.ps1 CAMINHO_DO_INSTALADOR
-param([Parameter(Mandatory)][string]$Setup)
+# Com o segundo instalador, prova também que o ELONEXT TESTE convive com o oficial.
+# Uso: pwsh apps/desktop/windows.ps1 ELONEXT.exe [ELONEXT-TESTE.exe]
+param([Parameter(Mandatory)][string]$Setup, [string]$Teste)
 $ErrorActionPreference = 'Stop'
 $dir = "$env:LOCALAPPDATA\ELONEXT"; $data = "$env:APPDATA\tech.elonext.nexus"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 Add-Type -Namespace Nexus -Name Win -MemberDefinition @'
@@ -13,8 +14,8 @@ function Step($n, [scriptblock]$f) { & $f; Write-Host "ok  $n" }
 function Wait($n, [scriptblock]$f, $s = 40) { for ($i = 0; $i -lt $s * 4; $i++) { if (& $f) { return }; Start-Sleep -Milliseconds 250 }; throw "esperei demais: $n" }
 function Need($ok, $why) { if (-not $ok) { throw $why } }
 function Install { $p = Start-Process $Setup -ArgumentList '/S' -Wait -PassThru; Need ($p.ExitCode -eq 0) "instalador saiu com $($p.ExitCode)" }
-function Copies { @(Get-Process -Name $name -ErrorAction SilentlyContinue) }
-function Shown { $h = [Nexus.Win]::FindWindow([NullString]::Value, 'ELONEXT'); ($h -ne [IntPtr]::Zero) -and [Nexus.Win]::IsWindowVisible($h) }
+function Copies { @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object Path -eq $exe.FullName) }
+function Shown($title = 'ELONEXT') { $h = [Nexus.Win]::FindWindow([NullString]::Value, $title); ($h -ne [IntPtr]::Zero) -and [Nexus.Win]::IsWindowVisible($h) }
 function CloseWindow { [void][Nexus.Win]::PostMessage([Nexus.Win]::FindWindow([NullString]::Value, 'ELONEXT'), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
 function Stop-All { Copies | Stop-Process -Force; Wait 'encerrar' { (Copies).Count -eq 0 } }
 # O firewall recusa o nome curto (C:\Users\RUNNER~1\...) que o Actions põe em TEMP: a regra leva sempre o caminho por extenso.
@@ -72,6 +73,19 @@ try {
     $n = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'ELONEXT' }).Count; Need ($n -eq 1) "há $n instalações registradas"
     if ((Copies).Count) { Stop-All }; $script:p = Start-Process $exe.FullName -PassThru; Wait 'janela depois de atualizar' { Shown }; Stop-All
   }
+  Step 'atualiza como o próprio programa faz: fecha, instala e abre de novo com os dados' {
+    $script:p = Start-Process $exe.FullName -PassThru; Wait 'janela' { Shown }; $q = Start-Process $Setup -ArgumentList '/P /R /UPDATE' -PassThru
+    Need ($q.WaitForExit(120000)) 'o instalador não terminou'; Need ($q.ExitCode -eq 0) "instalador saiu com $($q.ExitCode)"; Wait 'fechar a versão antiga' { $p.HasExited }; Wait 'abrir de novo' { Shown }
+    Need ((Copies).Count -eq 1) "há $((Copies).Count) cópias"; Need ((Get-Content -Raw "$data\prova.txt") -eq 'conta-e-notas' -and (Get-Content -Raw "$data\background.json") -eq '{"keep":true}') 'perdeu os dados'; Stop-All
+  }
+  if ($Teste) { Step 'o de teste convive com o oficial e sai sem levar nada dele' {
+    $q = Start-Process $Teste -ArgumentList '/S' -Wait -PassThru; Need ($q.ExitCode -eq 0) "instalador saiu com $($q.ExitCode)"; $t = Get-ChildItem "$dir TESTE\*.exe" | Where-Object Name -ne 'uninstall.exe' | Select-Object -First 1; Need $t 'o de teste não foi para a pasta dele'
+    $script:p = Start-Process $exe.FullName -PassThru; $u = Start-Process $t.FullName -PassThru
+    try { Wait 'as duas janelas' { (Shown) -and (Shown 'ELONEXT TESTE') }; Start-Sleep 3; Need (-not $p.HasExited -and -not $u.HasExited) 'um fechou o outro'; Need ((Test-Path "$env:APPDATA\tech.elonext.nexus.teste") -or (Test-Path "$env:LOCALAPPDATA\tech.elonext.nexus.teste")) 'o de teste não tem pasta própria' }
+    finally { Stop-Process $u -Force -ErrorAction SilentlyContinue }
+    Start-Process "$dir TESTE\uninstall.exe" -ArgumentList '/S' -Wait; Wait 'remover o de teste' { -not (Test-Path $t.FullName) }
+    Need (Test-Path $exe.FullName) 'levou o oficial junto'; Need ((Get-Content -Raw "$data\prova.txt") -eq 'conta-e-notas') 'levou os dados do oficial'; Need (-not $p.HasExited) 'fechou o oficial'; Stop-All
+  } }
   Step 'desinstala e não deixa início automático' {
     if (-not (Test-Path $run)) { New-Item $run | Out-Null }; Set-ItemProperty $run ELONEXT "`"$($exe.FullName)`" --segundo-plano"; Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Wait 'remover' { -not (Test-Path $exe.FullName) }
     Wait 'tirar o início automático' { (Get-Item $run).GetValueNames() -notcontains 'ELONEXT' }
