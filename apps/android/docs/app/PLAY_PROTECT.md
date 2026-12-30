@@ -45,8 +45,7 @@ Nenhuma é obrigatória para começar.
 | `PACKAGE_USAGE_STATS` | saber se um jogo está aberto | só se o dono ligar nas configurações |
 | `WRITE_SETTINGS` | mudar só o brilho, quando o dono pede (0.19.0, a pedido do proprietário) | só se o dono ligar nas configurações; sem ela, abro o painel |
 | `ACCESS_NOTIFICATION_POLICY` | ligar e desligar o Não perturbe; não lê notificações (0.19.0, a pedido do proprietário) | só se o dono ligar nas configurações; sem ela, abro o painel |
-| `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | atualizar o próprio ELONEXT (0.18.2) | só se o dono ligar "Permitir desta fonte" |
-| `INTERNET`, `ACCESS_NETWORK_STATE` | baixar modelos escolhidos | não pergunta |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | falar com a central; o aplicativo não baixa modelos nem se instala | não pergunta |
 | `FOREGROUND_SERVICE` e tipos microfone e captura de tela | escuta ligada e captura pedida | com notificação visível |
 | `RECEIVE_BOOT_COMPLETED`, `SET_ALARM`, `USE_BIOMETRIC` | lembretes após reiniciar, alarme, trava de telas | não pergunta |
 
@@ -70,7 +69,7 @@ Os serviços da edição restrita seguem com `isAccessibilityTool="false"`: o EL
 ## Resto da auditoria
 
 - **Serviços:** os exportados exigem permissão do Android ou conferem quem chama (`BridgeService`). Os demais são internos.
-- **Código:** nada é baixado para executar. Os downloads são modelos, conferidos por SHA-256. O motor de linguagem é um executável que já vem no APK.
+- **Código:** nada é baixado, nem modelo nem versão nova: tudo vem no APK, conferido por SHA-256, e a versão nova abre a página oficial no navegador. O motor de linguagem é um executável que já vem no APK.
 - **Dependências:** nenhuma acrescenta permissão perigosa além das listadas; `voice`, fora do APK, só pede microfone.
 - **Assinatura:** o APK de teste usa chave de depuração, esquema v2. Serve para teste e identifica um desenvolvedor desconhecido: o Play Protect ainda pode pedir para **verificar** o aplicativo. É uma análise normal.
 - **targetSdk 35:** aceito para instalar por arquivo. A Google Play exige 36 em aplicativos novos e atualizações desde 31/08/2026.

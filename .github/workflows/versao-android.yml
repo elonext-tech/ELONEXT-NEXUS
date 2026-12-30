@@ -1,7 +1,7 @@
 # Código → testes → APK leve → central. A assinatura acontece onde está a chave (apps/android/tools/release/assinador).
 # main gera o ELONEXT; homologacao, o ELONEXT TESTE, que é outro aplicativo e tem outra chave. Pull request só confere: nada dele vai à central.
 # Entrar na main não entrega o oficial: isso só acontece por "Run workflow", com a aprovação marcada. Um teste que falha para tudo.
-# Os pacotes opcionais de voz saem por pacotes-de-voz.yml.
+# Tudo o que o aplicativo usa vai dentro dele. pacotes-de-voz.yml só serve a quem ainda está nas versões que baixavam pacotes.
 name: Versão para Android
 on:
   pull_request:
@@ -40,8 +40,10 @@ jobs:
         run: ./gradlew --console=plain :assistant:intelligence-core:test :assistant:voice-sherpa:test :assistant:onnx-bridge:test :assistant:neural-contract:test
       - name: Testes e análise do aplicativo
         run: ./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug
+      - name: Ferramentas que refazem a voz TITAN compacta
+        run: python3 -m venv "$RUNNER_TEMP/voz" && "$RUNNER_TEMP/voz/bin/pip" install -q -r tools/release/modelos/requisitos.txt
       - name: Compilação de entrega
-        run: ./gradlew --console=plain -PelonextUnsigned ":app:assemble${TIPO^}" && python3 tools/release/completar.py "app/build/outputs/apk/$TIPO/app-$TIPO-unsigned.apk" build/modelos saida/elonext.apk --baixar
+        run: ./gradlew --console=plain -PelonextUnsigned ":app:assemble${TIPO^}" && "$RUNNER_TEMP/voz/bin/python" tools/release/completar.py "app/build/outputs/apk/$TIPO/app-$TIPO-unsigned.apk" build/modelos saida/elonext.apk --baixar
       - name: Conferência da entrega
         run: |
           b="$ANDROID_HOME/build-tools/37.0.0"
@@ -51,7 +53,7 @@ jobs:
           "$b/aapt2" dump xmltree --file AndroidManifest.xml saida/elonext.apk > saida/manifesto.txt
           if grep -E "BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE|READ_SMS|RECEIVE_SMS" saida/manifesto.txt; then echo "permissão que o Play Protect bloqueia"; exit 1; fi
           ELX_APK=saida/elonext.apk python3 -m unittest discover -s tests/release
-      # O produto: leve, com o indispensável dentro. É ele que o assinador assina.
+      # O produto: tudo dentro, nada para baixar depois. É ele que o assinador assina.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: apk-leve, path: apps/android/saida/, retention-days: 7, if-no-files-found: error }
   # Só este trabalho pode se identificar à central, e ele não roda nada da compilação.

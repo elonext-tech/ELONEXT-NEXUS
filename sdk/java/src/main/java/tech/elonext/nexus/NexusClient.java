@@ -206,6 +206,10 @@ public final class NexusClient {
     public String report(Map<String, ?> bodyWithoutConsent) throws IOException { Map<String, Object> m = new LinkedHashMap<>(bodyWithoutConsent); m.put("consent", true); return MiniJson.text(json("POST", "/v1/diagnostics", m, null, null).get("id")); }
     public Map<String, Object> capabilities() throws IOException { return json("GET", "/v1/capabilities", null, null, null); }
     public void setConsent(String setting, boolean on) throws IOException { json("PATCH", "/v1/account", Collections.<String, Object>singletonMap(setting, on), null, null); }
+    /** Como o TITAN conversa com esta conta: style, humor, vocative. Vale em todos os aparelhos dela; vazio é o padrão. */
+    public Map<String, Object> personality() throws IOException { return MiniJson.map(MiniJson.map(json("GET", "/v1/account", null, null, null).get("settings")).get("personality")); }
+    /** Troca o objeto inteiro: mande o que {@link #personality()} devolveu, com a mudança. */
+    public void personality(Map<String, ?> p) throws IOException { json("PATCH", "/v1/account", Collections.<String, Object>singletonMap("personality", p), null, null); }
     /** Apaga a conta e tudo o que foi sincronizado, e esquece a credencial. */
     public void deleteAccount() throws IOException { json("DELETE", "/v1/account", null, null, null); tokens.save(null); if (cache != null) cache.clear(); }
 

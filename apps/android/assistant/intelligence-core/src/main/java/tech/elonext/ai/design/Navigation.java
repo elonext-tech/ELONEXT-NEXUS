@@ -92,7 +92,7 @@ public final class Navigation {
             locked("Integrações", "Aplicativos conectados", "Quem pode usar o ELONEXT")),
         new Section(DEVICE, "",
             item("Atualizações", "Atualizações", "Versões novas do ELONEXT"),
-            item(STORAGE, "Armazenamento", "Pacotes de voz, espaço e limpeza"),
+            item(STORAGE, "Armazenamento", "Espaço usado e limpeza"),
             locked("Cópias", "Cópias de segurança", "Exportar, importar e restaurar"),
             item("Desempenho", "Desempenho", "Economia, jogos e perfis")),
         new Section(HELP, "",

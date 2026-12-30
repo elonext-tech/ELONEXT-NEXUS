@@ -40,11 +40,15 @@ public final class FileTranscriber {
     private final SpeechEngines.Vad vad;
     private final SpeechEngines.Recognizer asr;
 
-    public FileTranscriber(SpeechEngines.Vad vad, SpeechEngines.Recognizer asr) { this.vad = vad; this.asr = asr; }
+    private final int maxMs;
+
+    public FileTranscriber(SpeechEngines.Vad vad, SpeechEngines.Recognizer asr) { this(vad, asr, MAX_SEGMENT_MS); }
+    /** @param maxMs the longest stretch this recognizer takes at once */
+    public FileTranscriber(SpeechEngines.Vad vad, SpeechEngines.Recognizer asr, int maxMs) { this.vad = vad; this.asr = asr; this.maxMs = maxMs; }
 
     /** The segments with text, in order. Stops early (returning what was done) when {@code cancelled} turns true. */
     public List<Segment> transcribe(PcmSource src, Progress progress, BooleanSupplier cancelled) throws IOException {
-        int frame = vad.frameSize(), pad = RATE * PAD_MS / 1000, endSilence = RATE * END_SILENCE_MS / 1000 / frame, maxSeg = RATE * MAX_SEGMENT_MS / 1000;
+        int frame = vad.frameSize(), pad = RATE * PAD_MS / 1000, endSilence = RATE * END_SILENCE_MS / 1000 / frame, maxSeg = (int) ((long) RATE * maxMs / 1000);
         vad.reset();
         Resampler rs = new Resampler(src.sampleRate());
         float[] in = new float[8192];

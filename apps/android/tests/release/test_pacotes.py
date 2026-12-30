@@ -25,10 +25,8 @@ class Pacotes(unittest.TestCase):
         Path(s.t.name, "m/parakeet-v3-compacto.d/a.onnx").write_bytes(s.dado + b"x")
         with s.assertRaises(SystemExit): s.roda("/1", fixar=True)
 
-    def test_nada_opcional_vai_dentro_do_aplicativo(s):
-        todos = completar.catalogo()
-        for i in completar.FABRICA: s.assertNotIn("pack", todos[i])
-        s.assertEqual({i for i, m in todos.items() if "pack" in m}, set(pacotes.PACOTES)); s.assertLessEqual(completar.LIMITE, 50_000_000)
-
+    def test_o_que_sobrou_dos_pacotes_e_so_para_versoes_antigas(s):
+        """O aplicativo não baixa mais nada; os pacotes ficam na central para quem ainda está nas versões que baixavam."""
+        s.assertEqual({i for i, m in completar.catalogo().items() if "pack" in m}, set(pacotes.PACOTES)); s.assertNotIn("parakeet-v3-compacto", completar.FABRICA)
 
 if __name__ == "__main__": unittest.main()

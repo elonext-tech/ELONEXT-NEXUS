@@ -152,6 +152,11 @@ class NexusClientTest {
         List<String> seen = new ArrayList<>(); handler = x -> { seen.add(x.getRequestMethod() + " " + x.getRequestHeaders().getFirst("X-HTTP-Method-Override")); send(x, 200, "application/json", "{}"); };
         client().setConsent("share_default", true); assertEquals(Collections.singletonList("POST PATCH"), seen); assertEquals("{\"share_default\":true}", bodies.get(0));
     }
+    @Test void theWayTitanTalksIsTheAccounts() throws Exception {
+        handler = x -> send(x, 200, "application/json", "{\"id\":\"c\",\"settings\":{\"personality\":{\"style\":\"calmo\",\"humor\":1}}}");
+        Map<String, Object> p = new LinkedHashMap<>(client().personality()); assertEquals("calmo", p.get("style")); p.put("style", "direto"); client().personality(p);
+        assertTrue(bodies.get(1).startsWith("{\"personality\":{") && bodies.get(1).contains("\"style\":\"direto\"") && bodies.get(1).contains("\"humor\":1"), bodies.get(1));
+    }
     @Test void refusesPlainHttpOutsideThisMachine() { assertThrows(IllegalArgumentException.class, () -> new NexusClient("http://exemplo.com", null, null, () -> 0)); }
     @Test void cacheStaysUnderTheLimit() {
         AnswerCache c = new AnswerCache(dir.toFile(), 20_000); char[] big = new char[3000]; Arrays.fill(big, 'x');

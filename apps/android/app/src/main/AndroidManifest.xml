@@ -17,9 +17,6 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Cápsula animada do GHOST ONE sobre outros aplicativos. Só vale se o dono ligar "Sobrepor a outros apps" na tela do Android. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Atualizar o próprio ELONEXT, a pedido do dono. Só vale depois que ele liga "Permitir desta fonte"; o Android confere a assinatura. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Gamer automático: só funciona se o proprietário ativar "Acesso ao uso" nas configurações do Android
          (o app abre a tela e nunca concede a si mesmo). Lê apenas qual app está em primeiro plano. -->
@@ -136,7 +133,6 @@
 
         <!-- Atualizações: um aviso por dia, no máximo, e a resposta do Android à instalação. -->
         <service android:name=".Updates$Check" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
-        <receiver android:name=".Updates$Result" android:exported="false" />
         <!-- ELONEXT e ELONEXT TESTE no mesmo celular: só um ouve. Aceita apenas o outro ELONEXT, identificado pelo Android (14+), e só pausa a escuta. -->
         <receiver android:name=".OtherEdition" android:exported="true" tools:ignore="ExportedReceiver" />
 

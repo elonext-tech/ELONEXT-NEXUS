@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Monta a pasta de modelos do APK: o que é nosso vem de guardados/ (Git LFS, só no repositório POCO, revisão c24a662), o resto dos originais públicos.
 
-Uso: refazer.py PASTA_DOS_MODELOS PASTA_DE_TRABALHO [--recriar]
+Uso: refazer.py PASTA_DOS_MODELOS PASTA_DE_TRABALHO [--recriar] [--so ID]
 
 Confere tudo com app/src/main/assets/models.json. Os arquivos compactados por nós já foram medidos e aprovados: são copiados, não refeitos.
 --recriar compacta de novo a partir dos originais (dependências em requisitos.txt); só para um modelo novo. Um byte diferente do catálogo para tudo: nunca entra modelo parecido no lugar do certo.
@@ -87,7 +87,8 @@ def falar(todos, obra, faltam):
 
 
 def main():
-    recriar = '--recriar' in sys.argv; destino, obra = (os.path.abspath(a) for a in sys.argv[1:] if a != '--recriar'); fabrica, todos = catalogo(); os.makedirs(destino, exist_ok=True); os.makedirs(obra, exist_ok=True)
+    args = sys.argv[1:]; so = args[args.index('--so') + 1] if '--so' in args else None; recriar = '--recriar' in args
+    destino, obra = (os.path.abspath(a) for a in args if a not in ('--recriar', '--so', so)); fabrica, todos = catalogo(); fabrica = [so] if so else fabrica; os.makedirs(destino, exist_ok=True); os.makedirs(obra, exist_ok=True)
     for id in fabrica:
         m = todos[id]; onde = lambda f: os.path.join(destino, id + ".d", f["path"]) if f["path"] else os.path.join(destino, id + ".bin")
         faltam = [f for f in arquivos(m) if not certo(onde(f), f["sha256"], f["sizeBytes"])]

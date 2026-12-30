@@ -57,7 +57,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
             case TOUCH: return ScreenTouch.PRESENT ? null : "Esta versão do ELONEXT não toca na tela de outros aplicativos. Eu abro o aplicativo ou procuro nele: diga \"procura receita de bolo no YouTube\".";
             case SOUND: {
                 Core core = Core.existing();
-                return core == null || core.voice().soundsInstalled() ? null : "Para reconhecer sons, baixe \"Sons do ambiente\" em Ajustes › Dispositivos e atualizações › Armazenamento.";
+                return core == null || core.voice().soundsInstalled() ? null : ModelNames.absent("Sons do ambiente");
             }
             case HOME: { Core core = Core.existing(); return core != null && core.ai.home().ready() ? null : tech.elonext.ai.home.HomeControl.SETUP; }
             default: return null;

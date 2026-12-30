@@ -28,7 +28,7 @@ public final class NexusEar implements EarLadder.Ear {
         if (!allowed.getAsBoolean()) return "a voz pela NEXUS está desligada";
         NexusClient c = client.get();
         if (c == null || !c.registered()) return "o aplicativo não está conectado à NEXUS";
-        return c.ready() ? null : "a NEXUS não respondeu há pouco";
+        return c.voiceReady() ? null : c.ready() ? "a transcrição da NEXUS está em descanso; volta sozinha" : "a NEXUS não respondeu há pouco";
     }
 
     @Override public String hear(float[] pcm, int rate, String names) throws EarLadder.Unheard {

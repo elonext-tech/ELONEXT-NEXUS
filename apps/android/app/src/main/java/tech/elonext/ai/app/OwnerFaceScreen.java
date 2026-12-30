@@ -24,8 +24,7 @@ final class OwnerFaceScreen {
         OwnerRecognition owner = new OwnerRecognition(core);
         boolean enrolled = owner.store.exists();
         if (owner.model() == null) {
-            Ui.add(col, Ui.card(a, Ui.body(a, (enrolled ? "Seu rosto está cadastrado, mas falta instalar a parte que o reconhece. " : "")
-                + "Para eu reconhecer você pelo rosto quando você pedir \"olha para mim\", baixe \"" + ModelNames.FACE + "\" em Ajustes › Dispositivos e atualizações › Armazenamento (cerca de 10 MB).")));
+            Ui.add(col, Ui.card(a, Ui.body(a, (enrolled ? "Seu rosto continua cadastrado. " : "") + ModelNames.absent(ModelNames.FACE))));
             if (enrolled) Ui.add(col, Ui.actions(a, erase(a, core, owner)));
             return sv;
         }

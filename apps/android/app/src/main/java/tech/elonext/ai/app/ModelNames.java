@@ -33,4 +33,7 @@ final class ModelNames {
             default: return s.name;
         }
     }
+
+    /** Everything the app needs comes inside it. A part that is not there means a damaged or incomplete installation, never something to fetch. */
+    static String absent(String name) { return "\"" + name + "\" vem dentro do aplicativo e não está aqui. Instale de novo a versão oficial do ELONEXT; seus dados continuam."; }
 }

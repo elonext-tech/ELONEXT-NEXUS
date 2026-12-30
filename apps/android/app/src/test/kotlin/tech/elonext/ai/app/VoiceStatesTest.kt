@@ -176,7 +176,7 @@ class VoiceStatesTest {
         assertFalse(voice.canBeCalled()); assertFalse(voice.canHear())
         var why = ""
         try { voice.start(true) } catch (e: IllegalStateException) { why = e.message!! }
-        assertTrue(why, why.contains("Voz sem internet") && why.contains("bolha"))
+        assertTrue(why, why.contains("grave 3 vezes") && !why.contains("pacote"))
         assertEquals(State.STOPPED, core.background.state())
         assertFalse(voice.listening())
     }

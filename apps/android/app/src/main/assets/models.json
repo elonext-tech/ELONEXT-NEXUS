@@ -25,7 +25,7 @@
    "capabilities": [
     "asr"
    ],
-   "notes": "Pesos do original da NVIDIA guardados em 4 bits. Pacote opcional, baixado da NEXUS quando o dono pede.",
+   "notes": "Pesos do original da NVIDIA guardados em 4 bits. Não vem no aplicativo nem é oferecido; continua em quem já o tinha.",
    "files": [
     {
      "path": "encoder.int8.onnx",
@@ -56,6 +56,7 @@
   },
   {
    "id": "supertonic-3-compacto",
+   "direct": true,
    "name": "Voz TITAN",
    "family": "supertonic",
    "version": "3",
@@ -75,7 +76,7 @@
     "tts",
     "multi-speaker"
    ],
-   "notes": "Não usa espeak-ng. A licença permite redistribuir e proíbe usos nocivos: as mesmas restrições valem para quem usa o aplicativo. Pacote opcional, baixado da NEXUS quando o dono pede.",
+   "notes": "Não usa espeak-ng. A licença permite redistribuir e proíbe usos nocivos: as mesmas restrições valem para quem usa o aplicativo. Vem dentro do aplicativo e é lida de lá, sem cópia.",
    "files": [
     {
      "path": "duration_predictor.int8.onnx",
@@ -694,6 +695,7 @@
   },
   {
    "id": "vision-objects-yolox-tiny",
+   "direct": true,
    "name": "Objetos pela câmera (YOLOX)",
    "family": "yolox",
    "version": "0.1.1rc0 (tiny, 416×416)",
@@ -803,6 +805,7 @@
   },
   {
    "id": "vision-body-mediapipe",
+   "direct": true,
    "name": "Presença e postura pela câmera (MediaPipe)",
    "family": "opencv-zoo",
    "version": "pessoa e pose 2023mar",

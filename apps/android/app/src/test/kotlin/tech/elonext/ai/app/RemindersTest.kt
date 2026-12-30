@@ -88,13 +88,6 @@ class RemindersTest {
         assertNull("a escuta só volta com um toque", shadowOf(app).nextStartedService)
     }
 
-    @Test fun aLongDownloadDoesNotHoldTheReminders() {
-        allow(); core.ai.reminders.create("pagar a luz", System.currentTimeMillis() - 1000, "teste")
-        val end = java.util.concurrent.CountDownLatch(1)
-        repeat(3) { core.downloads.execute { end.await() } }
-        try { fire(); until("o lembrete esperou o download") { shadowOf(nm).allNotifications.isNotEmpty() } } finally { end.countDown() }
-    }
-
     @Test fun aPlaceNeedsThePreciseLocationAndTheScreenSaysWhatThereIs() {
         val a = shadowOf(app)
         a.grantPermissions(Manifest.permission.ACCESS_COARSE_LOCATION); a.denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)

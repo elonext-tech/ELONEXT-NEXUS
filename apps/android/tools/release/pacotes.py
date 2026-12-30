@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Monta os pacotes opcionais (um ZIP por pacote) que a NEXUS serve em GET /v1/packs/{nome}.
+"""Monta os pacotes (um ZIP por pacote) que a NEXUS serve em GET /v1/packs/{nome} às versões até a 0.22.2. As novas não baixam nada.
 
 uso: pacotes.py PASTA_DOS_MODELOS SAIDA [--fixar]
 

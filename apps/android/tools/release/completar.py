@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
-"""Põe no APK o indispensável: saber quando há fala, ler textos e reconhecer o rosto do dono.
+"""Põe no APK tudo o que o aplicativo usa sem a central: nada é baixado depois de instalado.
 
 Uso: completar.py APK_DE_ENTRADA PASTA_DOS_MODELOS APK_DE_SAIDA [--baixar] [--tudo] [--sem ID ...]
      completar.py --conferir APK [--tudo]     (o APK traz os modelos do próprio catálogo, byte a byte?)
 
 Com --baixar, o que falta na pasta vem do endereço fixo do catálogo. Com --tudo, entram também os pacotes opcionais, para um
-ELONEXT TESTE que não depende da NEXUS; o aplicativo que se entrega é sempre o leve.
+ELONEXT TESTE que não depende da NEXUS nem do reconhecimento do celular; não é o que se entrega.
 
 Cada arquivo é conferido com app/src/main/assets/models.json (tamanho e SHA-256) antes de entrar. O resultado não está
 assinado: alinhe com zipalign e assine com apksigner depois. A pasta segue o nome que o aplicativo usa (<id>.d/ ou <id>.bin).
 
-O reconhecimento de voz e a voz TITAN são pacotes opcionais, servidos pela NEXUS (pacotes.py).
-Sons do ambiente e gestos são baixados por quem pedir. O APK leve não passa de LIMITE.
+Entram a voz TITAN, o detector de fala, a leitura de textos, o rosto e a voz do dono, sons, objetos, gestos e postura. Quem transcreve é o
+celular e, se ele não conseguir, a central: o reconhecedor próprio pesa demais e só continua em quem já o tinha. O APK não passa de LIMITE.
+A voz TITAN compacta não tem endereço próprio: com --baixar ela é refeita dos originais públicos (modelos/refazer.py) e tem de sair igual.
 """
 import argparse, hashlib, json, os, shutil, sys, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-FABRICA = ["silero-vad-v5", "ocr-ppocr-latin", "face-owner-yunet-sface-int8"]
-OPCIONAIS = ["parakeet-v3-compacto", "supertonic-3-compacto"]     # pacotes.py; só com --tudo
-LIMITE = 50_000_000
+FABRICA = ["silero-vad-v5", "ocr-ppocr-latin", "face-owner-yunet-sface-int8", "supertonic-3-compacto", "campplus-sv-en-16k", "sounds-ced-tiny-int8",
+           "vision-objects-yolox-tiny", "vision-hands-mediapipe", "vision-body-mediapipe"]
+OPCIONAIS = ["parakeet-v3-compacto"]     # só com --tudo
+LIMITE = 200_000_000
 
 
 def sha(p):
@@ -40,6 +42,13 @@ def baixa(url, destino, tamanho):
             w.write(b)
             if w.tell() > tamanho: sys.exit("maior que o declarado: " + url)
     os.replace(destino + ".parte", destino)
+
+
+def refaz(id, destino):
+    """Modelo compactado por nós: sai dos originais públicos, e só vale se der o SHA-256 do catálogo."""
+    import subprocess
+    ferramentas = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modelos")
+    subprocess.run([sys.executable, os.path.join(ferramentas, "refazer.py"), destino, destino + "-obra", "--recriar", "--so", id], check=True)
 
 
 def conferir(apk, tudo=False):
@@ -71,7 +80,9 @@ def main():
         m = todos[i]
         for f in m.get("files") or [{"path": "", "url": m["url"], "sha256": m["sha256"], "sizeBytes": m["sizeBytes"]}]:
             nome = i + ".d/" + f["path"] if f["path"] else i + ".bin"
-            if o.baixar and not os.path.exists(os.path.join(o.modelos, nome)): baixa(f["url"], os.path.join(o.modelos, nome), f["sizeBytes"])
+            if o.baixar and not os.path.exists(os.path.join(o.modelos, nome)):
+                if not f.get("url"): refaz(i, o.modelos)
+                else: baixa(f["url"], os.path.join(o.modelos, nome), f["sizeBytes"])
             entra.append((os.path.join(o.modelos, nome), "assets/modelos/" + nome, f))
     with ThreadPoolExecutor() as t: somas = list(t.map(lambda e: sha(e[0]), entra))
     for (p, _, f), s in zip(entra, somas):
