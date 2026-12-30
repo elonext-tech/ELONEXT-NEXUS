@@ -116,8 +116,8 @@ describe('Firebase', () => {
   test('login vincula dois aparelhos à mesma conta; token adulterado ou de outro projeto é recusado', async () => {
     n.net = (u) => (u.hostname === 'www.googleapis.com' ? { json: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] } } : empty);
     const a = await n.device(), b = await n.device(), link = (token: string, id_token: string) => n.call('POST', '/v1/account/firebase', { id_token }, { token });
-    expect((await link(a.token, jwt({ ...good, aud: 'outro' }))).status).toBe(401); expect((await link(a.token, jwt({ ...good, exp: now - 10 }))).status).toBe(401);
-    expect((await link(a.token, jwt(good, generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey))).status).toBe(401);
+    expect((await link(a.token, jwt({ ...good, aud: 'outro' }))).status).toBe(403); expect((await link(a.token, jwt({ ...good, exp: now - 10 }))).status).toBe(403);
+    expect((await link(a.token, jwt(good, generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey))).status).toBe(403);
     await n.call('POST', '/v1/sync', { since: 0, changes: [note('b1', 'nota do aparelho B')] }, { token: b.token });
     expect((await link(a.token, jwt(good))).status).toBe(200); expect((await link(b.token, jwt(good))).json.account_id).toBe(a.account_id);
     expect((await n.call('POST', '/v1/sync', { since: 0 }, { token: a.token })).text).toContain('nota do aparelho B');
