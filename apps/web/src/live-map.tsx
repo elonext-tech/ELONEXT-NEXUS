@@ -1,7 +1,7 @@
 import { CLIPS, LOOK, frame, type Clip } from '@nexus/design/ghost';
 import type { RobotState } from '@nexus/design';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { CROWD, ago, layout, plays, start, step, type Layout, type LiveNode, type NodeState, type RunState, type Runner, type Trace } from './live-data.ts';
+import { CROWD, ago, free, layout, type Box, plays, start, step, type Layout, type LiveNode, type NodeState, type RunState, type Runner, type Trace } from './live-data.ts';
 
 export const SAY: Record<NodeState | 'done' | 'failed', string> = { available: 'Disponível', processing: 'Processando', waiting: 'Aguardando', limit: 'Limite atingido', unavailable: 'Indisponível', disconnected: 'Desconectado', done: 'Concluído', failed: 'Falhou' };
 /** Cada estado tem um desenho próprio: dá para distinguir sem ver a cor. */
@@ -22,8 +22,9 @@ function Ghost({ state }: { state: RobotState }) {
 }
 
 const path = (p: Array<{ x: number; y: number }>): string => 'M' + p.map((q) => `${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join('L'), DOTS = Array.from({ length: CROWD }, (_, i) => i), TAGS = 3;
-/** O que a segunda linha do cartão diz. Quem está bem não pede atenção: fica só o sinal. */
-const under = (n: LiveNode): string => n.running > 0 ? `${n.running} em curso` : n.state === 'available' ? '' : SAY[n.state] ?? n.state;
+const PAID = 'Bloqueado: pago';
+/** O que a segunda linha do cartão diz. Um pedido só aparece pelo código dele. Quem está bem não pede atenção: fica só o sinal. */
+const under = (n: LiveNode, traces: Trace[]): string => n.running === 1 ? `${traces.find((t) => t.state === 'running' && t.hops.some((h) => h.node === n.id && h.state === 'running'))?.id ?? '1'} em curso` : n.running > 0 ? `${n.running} em curso` : n.detail === PAID ? PAID : n.state === 'available' ? '' : SAY[n.state] ?? n.state;
 export interface Replay { trace: Trace; turn: number }
 export function LiveMap({ nodes, traces, clock, online, chosen, replay, onNode, onTrace, onPlaying }: { nodes: LiveNode[]; traces: Trace[]; /** Hora da central agora. */ clock(): number; online: boolean; chosen: Trace | undefined; replay: Replay | undefined; onNode(id: string): void; onTrace(id: string): void; onPlaying(n: number, hidden: number): void }) {
   const box = useRef<HTMLDivElement>(null), [width, setWidth] = useState(0), shape = nodes.map((n) => n.id + n.kind).join(), l = useMemo<Layout | null>(() => width ? layout(nodes, width) : null, [shape, width]);
@@ -38,14 +39,16 @@ export function LiveMap({ nodes, traces, clock, online, chosen, replay, onNode, 
   useEffect(() => {
     const root = box.current!; let raf = 0, told = '', timer = 0;
     const draw = (ms: number) => {
-      raf = 0; const { l, clock, chosen, online, onPlaying } = now.current; if (!l) return; const lit = new Set<string>(chosen?.hops.map((h) => h.node)), still = calm(), dots = root.querySelectorAll<SVGGElement>('.dot'), crowd = new Map<string, number>(); let i = 0, moving = false;
+      raf = 0; const { l, clock, chosen, online, onPlaying } = now.current; if (!l) return; const lit = new Set<string>(chosen?.hops.map((h) => h.node)), still = calm(), dots = root.querySelectorAll<SVGGElement>('.dot'), crowd = new Map<string, number>(), taken: Box[] = []; let i = 0, moving = false;
       for (const [id, r] of run.current) {
         const at = step(r, ms, l); if (!at) { run.current.delete(id); continue; } if (i >= dots.length) { i++; continue; }
         moving ||= !at.waiting; (still ? r.trace.hops.map((h) => h.node) : at.lit).forEach((n) => lit.add(n)); const d = dots[i++]!; d.dataset.id = id;
         let { x, y } = at.point; if (!r.moving) { const n = crowd.get(at.at) ?? 0; crowd.set(at.at, n + 1); const way = l.spokes.get(at.at), lane = (n % 5 % 2 ? 1 : -1) * Math.ceil((n % 5) / 2), row = Math.floor(n / 5); if (l.shape === 'orbit' && way) { const e = way.at(-1)!, f = way.at(-8)!, d = Math.hypot(e.x - f.x, e.y - f.y) || 1, ux = (e.x - f.x) / d, uy = (e.y - f.y) / d; x += -uy * lane * 11 - ux * row * 11; y += ux * lane * 11 - uy * row * 11; } else y += lane * 9; }
         const look = at.ended ? r.trace.state : r.trace.state === 'running' ? 'running' : 'replay'; if (d.dataset.look !== look) d.dataset.look = look; if (d.dataset.wait !== String(at.waiting)) d.dataset.wait = String(at.waiting);
         d.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`; d.style.opacity = still ? '0' : '1';
-        const tag = d.querySelector('text')!, words = Math.hypot(x - l.core.x, y - l.core.y) < l.core.r + 4 || run.current.size > TAGS && chosen?.id !== id ? '' : r.trace.state === 'running' ? r.trace.id : `${r.trace.id}, ${ago(clock() - (r.trace.ended ?? r.trace.at))}`; if (tag.textContent !== words) tag.textContent = words; const side = x > l.width - 130 || l.shape === 'orbit' && x < l.core.x && x > 130 ? 'end' : 'start'; if (tag.getAttribute('text-anchor') !== side) { tag.setAttribute('text-anchor', side); tag.setAttribute('x', side === 'end' ? '-12' : '12'); }
+        const tag = d.querySelector('text')!, words = Math.hypot(x - l.core.x, y - l.core.y) < l.core.r + 4 || run.current.size > TAGS && chosen?.id !== id ? '' : r.trace.state === 'running' ? r.trace.id : `${r.trace.id}, ${ago(clock() - (r.trace.ended ?? r.trace.at))}`;
+        const spot = words ? free(l, { x, y }, words.length * 6.6, taken, Number(tag.dataset.spot ?? 0)) : null, shown = spot ? words : ''; if (tag.textContent !== shown) tag.textContent = shown;
+        if (spot) { taken.push(spot.box); if (tag.dataset.spot !== String(spot.i)) { tag.dataset.spot = String(spot.i); tag.setAttribute('text-anchor', spot.anchor); tag.setAttribute('x', String(spot.dx)); tag.setAttribute('y', String(spot.dy)); } }
       }
       for (let k = Math.min(i, dots.length); k < dots.length; k++) if (dots[k]!.style.opacity !== '0') { dots[k]!.style.opacity = '0'; delete dots[k]!.dataset.id; delete dots[k]!.dataset.look; }
       if (lit.size) for (const [id] of l.places) if (nodes0().get(id) === 'core') lit.add(id);
@@ -68,7 +71,7 @@ export function LiveMap({ nodes, traces, clock, online, chosen, replay, onNode, 
       <g class="dots">{DOTS.map((i) => <g class="dot" key={i} onClick={(e) => { const id = e.currentTarget.dataset.id; if (id) onTrace(id); }}><circle class="halo" r="9" /><circle class="bead" r="5" /><path class="broke" d="M-3.5-3.5l7 7M3.5-3.5l-7 7" /><text x="12" y="4" /></g>)}</g>
     </svg>
     {l.columns.map((c) => <p class="soft side" key={c.label} style={{ left: c.x + 'px', top: c.y + 'px', width: c.w + 'px' }}>{c.label}</p>)}
-    {nodes.map((n) => { const p = l.places.get(n.id); if (!p) return null; const more = under(n); return <button type="button" key={n.id} class={n.kind === 'core' ? 'node core' : 'node'} data-node={n.id} data-kind={n.kind} data-lit="false" data-state={n.state} title={n.label} aria-label={`${n.label}: ${SAY[n.state] ?? n.state}${n.running ? `, ${n.running} em andamento` : ''}. Ver detalhes`} onClick={() => onNode(n.id)} style={{ left: p.x - p.w / 2 + 'px', top: p.y - p.h / 2 + 'px', width: p.w + 'px', height: p.h + 'px' }}>
-      {n.kind === 'core' ? <Ghost state={!online ? 'offline' : n.state === 'unavailable' ? 'error' : busy ? 'executing' : 'idle'} /> : <><Mark state={n.state} /><span class="name"><span>{n.label}</span>{more && <small>{more}</small>}</span></>}</button>; })}
+    {nodes.map((n) => { const p = l.places.get(n.id); if (!p) return null; const more = under(n, traces); return <button type="button" key={n.id} class={n.kind === 'core' ? 'node core' : 'node'} data-node={n.id} data-kind={n.kind} data-lit="false" data-state={n.state} title={n.label} aria-label={`${n.label}: ${n.detail === PAID ? PAID : SAY[n.state] ?? n.state}${n.running ? `, ${n.running} em andamento` : ''}. Ver detalhes`} onClick={() => onNode(n.id)} style={{ left: p.x - p.w / 2 + 'px', top: p.y - p.h / 2 + 'px', width: p.w + 'px', height: p.h + 'px' }}>
+      {n.kind === 'core' ? <Ghost state={!online ? 'offline' : n.state === 'unavailable' ? 'error' : busy ? 'executing' : 'idle'} /> : <><Mark state={n.state} /><span class="name" data-long={n.label.length > 12}><span>{n.label}</span>{more && <small>{more}</small>}</span></>}</button>; })}
   </>}</div>;
 }

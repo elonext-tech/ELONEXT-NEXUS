@@ -7,9 +7,16 @@ export type RunState = 'running' | 'done' | 'failed';
 export interface LiveNode { id: string; kind: 'core' | 'user' | 'provider' | 'service'; label: string; state: NodeState; detail: string | null; ok: number; fail: number; p95_ms: number | null; used: number | null; limit: number | null; running: number; last_at: number | null; tokens: number }
 export interface Hop { node: string; at: number; ms: number | null; state: RunState }
 export interface Trace { seq: number; id: string; at: number; ended: number | null; platform: string; route: string | null; state: RunState; hops: Hop[] }
-export interface Totals { accounts: number; devices: number; active_accounts_5m: number; running: number; asks_today: number; saved_calls: number; tokens_today: number; tokens_saved_estimate: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; errors_today: number }
+export interface Totals { accounts: number; devices: number; active_accounts_5m: number; active_accounts_today: number; active_devices_today: number; first_p50_ms: number | null; first_p95_ms: number | null; running: number; asks_today: number; saved_calls: number; tokens_today: number; tokens_saved_estimate: number | null; p50_ms: number | null; p95_ms: number | null; p99_ms: number | null; errors_today: number }
 export interface Alert { node: string; label: string; used: number; limit: number; level: 'warn' | 'critical' }
-export interface LiveView { now: number; nodes: LiveNode[]; traces: Trace[]; seq: number; totals: Totals; alerts: Alert[] }
+export interface Role { id: string; label: string; state: 'working' | 'available' | 'off'; working: number; today: number }
+export interface System {
+  roles: Role[]; platforms: Array<{ platform: string; total: number; active: number }>; queues: { same_question: number; operations: Record<string, number>; reviews: number; uploads: number; builds: number };
+  database: { written: number; written_limit: number; read: number; read_limit: number; size: number | null; size_limit: number; answered_ms: number };
+  versions: Array<{ platform: string; channel: string; version_name: string; version_code: number; size: number; downloads: number; published_at: number }>; packs: { items: Array<{ name: string; version: number; channel: string; size: number; downloads: number }>; reads: number; reads_limit: number };
+  health: { errors: number; incidents_24h: number; resting: string[]; backup: { at: number; ok: number } | null; maintenance: string | null };
+}
+export interface LiveView { system?: System; now: number; nodes: LiveNode[]; traces: Trace[]; seq: number; totals: Totals; alerts: Alert[] }
 export interface Day { day: string; ok: number; fail: number; tokens: number }
 export interface NodeDetail { node: LiveNode; days: Day[]; recent: Trace[]; models: Array<{ id: string; calls: number }> }
 export interface Account { id: string; devices: number; created_at: number; last_seen_day: string | null; blocked: boolean; google: boolean }
@@ -30,13 +37,23 @@ export const pace = (quietMs: number, failures: number, openMs = 0): number => f
 const NUM = (n: number): string => n.toLocaleString('pt-BR'), NONE = 'não registrado';
 export const measured = (n: number | null | undefined, unit = ''): string => n ? NUM(n) + unit : NONE;
 export const time = (ms: number | null | undefined): string => !ms ? NONE : ms < 1000 ? `${NUM(Math.round(ms))} ms` : `${(ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`;
+export const megabytes = (n: number): string => n < 1e6 ? '< 1 MB' : `${NUM(Math.round(n / 1e6))} MB`;
 export const ago = (ms: number): string => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `há ${s} s` : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 86_400 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86_400)} d`; };
 /** Os números do dia. Zero só aparece como zero quando houve medição; o resto diz que não há registro. */
 export const figures = (t: Totals): Array<[string, string, string?]> => [
-  ['Em andamento', NUM(t.running)], ['Perguntas hoje', NUM(t.asks_today)], ['Contas ativas em 5 min', NUM(t.active_accounts_5m), ...(t.active_accounts_5m >= 40 ? ['ou mais'] : [])], ['Erros hoje', NUM(t.errors_today)],
-  ['Latência p50', time(t.p50_ms)], ['Latência p95', time(t.p95_ms)], ['Latência p99', time(t.p99_ms)], ['Tokens hoje', t.asks_today ? measured(t.tokens_today) : NUM(t.tokens_today)],
+  ['Em andamento', NUM(t.running)], ['Perguntas hoje', NUM(t.asks_today)], ['Contas ativas em 5 min', NUM(t.active_accounts_5m)], ['Contas ativas hoje', NUM(t.active_accounts_today)], ['Aparelhos ativos hoje', NUM(t.active_devices_today)], ['Erros hoje', NUM(t.errors_today)],
+  ['Latência p50', time(t.p50_ms)], ['Latência p95', time(t.p95_ms)], ['Latência p99', time(t.p99_ms)], ['Primeiro texto p50', time(t.first_p50_ms)], ['Primeiro texto p95', time(t.first_p95_ms)], ['Tokens hoje', t.asks_today ? measured(t.tokens_today) : NUM(t.tokens_today)],
   ['Chamadas evitadas', NUM(t.saved_calls)], ['Tokens poupados', t.tokens_saved_estimate === null ? NONE : NUM(t.tokens_saved_estimate), t.tokens_saved_estimate === null ? undefined : 'estimativa'], ['Contas', NUM(t.accounts)], ['Aparelhos', NUM(t.devices)],
 ].map(([a, b, c]) => c ? [a!, b!, c] : [a!, b!]);
+export interface Box { x: number; y: number; w: number; h: number }
+/** Lugares possíveis para o código ao lado do ponto: direita, esquerda, embaixo, em cima. */
+const SPOTS = [['start', 12, 4], ['end', -12, 4], ['middle', 0, 22], ['middle', 0, -14]] as const;
+/** O primeiro lugar em que o código cabe sem cobrir nem ficar atrás de um cartão ou de outro código. Sem lugar, ele não aparece: está no cartão e na lista. */
+export function free(l: Layout, at: Point, w: number, taken: Box[], last = 0): { i: number; anchor: string; dx: number; dy: number; box: Box } | null {
+  const hit = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, cards = [...l.places.values()].map((p): Box => ({ x: p.x - p.w / 2 - 2, y: p.y - p.h / 2 - 2, w: p.w + 4, h: p.h + 4 }));
+  for (const i of [last, 0, 1, 2, 3]) { const [anchor, dx, dy] = SPOTS[i] ?? SPOTS[0], x = at.x + dx - (anchor === 'end' ? w : anchor === 'middle' ? w / 2 : 0), box = { x, y: at.y + dy - 11, w, h: 14 }; if (x >= 0 && x + w <= l.width && box.y >= 0 && box.y + 14 <= l.height && ![...cards, ...taken].some((c) => hit(box, c))) return { i, anchor, dx, dy, box }; }
+  return null;
+}
 export const nameOf = (nodes: LiveNode[], id: string): string => nodes.find((n) => n.id === id)?.label ?? id.replace(/^p-/, '');
 /** Os últimos `n` dias corridos até o mais recente. Dia sem linha na central vira `null`, não zero. */
 export function week(days: Day[], n = 14): Array<{ day: string; row: Day | null }> {

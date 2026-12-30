@@ -105,7 +105,7 @@ async function board(e: Env, f: Record<string, string>) {
   const routes = ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'], asks = routes.reduce((a, r) => a + n('route.' + r), 0), errors = n('error.internal') + n('error.unavailable');
   const providers = PROVIDERS.map((p) => {
     const id = `p-${p.id}`, b = breakers.find((x) => x.provider === p.id), key = p.edge ? !!e.AI : !!(p.secret && e[p.secret]), t = (k: string): number => n(`provider.${p.id}.${k}`), limit = p.billing === 'free' ? Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests)) : null;
-    const off = p.billing === 'paid' ? 'Serviço pago, não contratado' : !key ? 'Sem chave configurada' : !usable(e, f, p) ? 'Desligado no painel' : !modelOf(f, p) ? 'Modelo fora da lista' : null;
+    const off = p.billing === 'paid' ? 'Bloqueado: pago' : !key ? 'Sem chave configurada' : !usable(e, f, p) ? 'Desligado no painel' : !modelOf(f, p) ? 'Modelo fora da lista' : null;
     return make(id, 'provider', SHORT[p.id] ?? p.label, { ...(off ? { state: 'disconnected' as const, detail: off } : b ? { state: b.last_error === 'HTTP 429' ? 'limit' as const : 'unavailable' as const, detail: `${b.last_error}. Nova tentativa em ${Math.max(1, Math.ceil((b.open_until - now()) / 60))} min` } : { detail: modelOf(f, p)?.id ?? null }), ok: t('ok'), fail: t('fail'), p95_ms: slow(`provider.${p.id}.ms.`), used: limit == null ? null : spent.get('provider:' + p.id) ?? 0, limit, tokens: t('tokens_in') + t('tokens_out') + t('tokens_undivided') });
   });
   const tokens = providers.reduce((a, p) => a + p.tokens, 0), metered = PROVIDERS.reduce((a, p) => a + n(`provider.${p.id}.metered`), 0), cached = n('route.cache') + n('route.semantic_cache');
