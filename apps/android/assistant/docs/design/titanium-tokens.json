@@ -1,0 +1,42 @@
+{
+  "$description": "Titanium, tokens compartilhados do ELONEXT ULTRA e do JARVIS. Gerado por TitaniumTokens.json().",
+  "contraste": {
+    "texto": {"$type": "number", "$value": 7.0},
+    "secundario": {"$type": "number", "$value": 4.5},
+    "controle": {"$type": "number", "$value": 3.0},
+    "textoSobreDestaque": {"$type": "number", "$value": 4.5}
+  },
+  "elonext": {
+    "fundo": {"$type": "color", "$value": "#101514"},
+    "superficie": {"$type": "color", "$value": "#161C1B"},
+    "superficieElevada": {"$type": "color", "$value": "#1D2422"},
+    "linha": {"$type": "color", "$value": "#2B3431"},
+    "texto": {"$type": "color", "$value": "#F2F4F1"},
+    "secundario": {"$type": "color", "$value": "#A3AFA9"},
+    "laranja": {"$type": "color", "$value": "#FF973F"},
+    "azul": {"$type": "color", "$value": "#A0CCEF"},
+    "textoSobreDestaque": {"$type": "color", "$value": "#191B18"}
+  },
+  "jarvis": {
+    "fundo": {"$type": "color", "$value": "#080D15"},
+    "superficie": {"$type": "color", "$value": "#101B2A"},
+    "superficieElevada": {"$type": "color", "$value": "#182638"},
+    "linha": {"$type": "color", "$value": "#243345"},
+    "texto": {"$type": "color", "$value": "#EDF3FC"},
+    "secundario": {"$type": "color", "$value": "#8A9CAF"},
+    "azul": {"$type": "color", "$value": "#267DFF"},
+    "laranja": {"$type": "color", "$value": "#FF893D"},
+    "textoSobreDestaque": {"$type": "color", "$value": "#080D15"}
+  },
+  "movimento": {
+    "toque": {"$type": "duration", "$value": "120ms"},
+    "navegacao": {"$type": "duration", "$value": "370ms"},
+    "painel": {"$type": "duration", "$value": "300ms"},
+    "painelSaida": {"$type": "duration", "$value": "250ms"},
+    "estadoDoPersonagem": {"$type": "duration", "$value": "180ms"},
+    "eventoUnico": {"$type": "duration", "$value": "900ms"}
+  },
+  "forma": {
+    "alvoDeToque": {"$type": "dimension", "$value": "48dp"}
+  }
+}

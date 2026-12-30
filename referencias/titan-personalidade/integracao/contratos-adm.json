@@ -1,0 +1,16 @@
+{
+ "status":"proposta; adaptar ao roteador/contrato existente antes de publicar",
+ "package":"@nexus/personality",
+ "globalPolicy":{"schemaVersion":1,"enabled":true,"defaultStyle":"equilibrado","maxHumor":2,"allowVocatives":true},
+ "individualPreferences":{"style":null,"humor":null,"vocative":"none","preferredName":"","vocativeConsent":false},
+ "routesProposed":[
+   {"method":"GET","path":"/v1/admin/personality","authorization":"owner_session","response":"{revision, config, catalog}"},
+   {"method":"POST","path":"/v1/admin/personality/preview","authorization":"owner_session","request":"{situation, style, humor, vocative, consent}","response":"Editorial preview; no provider calls"},
+   {"method":"PUT","path":"/v1/admin/personality","authorization":"owner_recent_session + existing CSRF/origin guard","request":"{expectedRevision, config}","response":"{revision, config}","errors":["forbidden","reauth_required","conflict","invalid_config"]},
+   {"method":"POST","path":"/v1/admin/personality/rollback","authorization":"owner_recent_session + existing CSRF/origin guard","request":"{expectedRevision, targetRevision}","response":"{revision, config}","errors":["conflict","not_found","invalid_revision"]},
+   {"method":"PUT","path":"reuse existing account settings endpoint","authorization":"subject account","request":"validated individual preferences; explicit consent","response":"own settings"}
+ ],
+ "persist":"Reuse existing D1 or flags storage. The atomic commit adapter MUST compare expected revision, record history and audit actor, then update active pointer in one atomic operation. Rollback creates a new monotonic revision. No arbitrary executable code, no secrets, no personal user data in global policy.",
+ "defaults":{"providerRequests":0,"personalNamesInPrompt":false,"rawPersonalChatInMetrics":false,"newExternalDependencies":0,"noNetworkInEngine":true},
+ "productionGate":"Validate auth, cache separation, data isolation, rollback, actual supplier responses and device; approval required before any merge"
+}

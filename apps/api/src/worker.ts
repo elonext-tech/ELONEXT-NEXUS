@@ -179,7 +179,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/packs/:id': { POST: sensitive(async (c) => json(await changePack(c.e, { actor: 'administrador', channel: null }, c.id, (await readBody<any>(c.r, 'AdminPackAction', KB)).body.action))) },
   '/admin/v1/publishers': { GET: owner(async (c) => json({ items: await publishers(c.e) })), POST: sensitive(async (c) => json(await changePublisher(c.e, (await readBody<any>(c.r, 'AdminPublisher', KB)).body))) },
   '/admin/v1/reports': { GET: owner(async (c) => json(await listReports(c.e))) },
-  '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
+  '/admin/v1/maintenance': { POST: sensitive(async (c) => json(await maintain(c.e))) },
 };
 function route(path: string): { methods: Record<string, Handler>; id: string } | null {
   if (Object.hasOwn(ROUTES, path)) return { methods: ROUTES[path]!, id: '' };
