@@ -1,6 +1,6 @@
 import { ERRORS, validate } from '@nexus/contracts';
 const TITLES: Record<string, string> = {
-  invalid_request: 'Pedido inválido.', unauthorized: 'Entre novamente.', forbidden: 'Sem permissão.', reauth_required: 'Confirme com o código de 6 dígitos.', not_found: 'Não encontrado.', method_not_allowed: 'Método não aceito.', conflict: 'Conflito.',
+  invalid_request: 'Pedido inválido.', unauthorized: 'Entre novamente.', forbidden: 'Sem permissão.', consent_required: 'Falta a autorização para enviar a voz.', reauth_required: 'Confirme com o código de 6 dígitos.', not_found: 'Não encontrado.', method_not_allowed: 'Método não aceito.', conflict: 'Conflito.',
   payload_too_large: 'Conteúdo grande demais.', unsupported_media: 'Formato não aceito.', rate_limited: 'Muitos pedidos em pouco tempo.', quota_exhausted: 'O limite de hoje acabou.', internal: 'Algo falhou do nosso lado. Tente de novo.', unavailable: 'Serviço indisponível.',
 };
 export class ApiError extends Error {
@@ -16,14 +16,15 @@ export function problem(e: ApiError, requestId: string): Response {
     { status, headers: { ...BASE_HEADERS, 'content-type': 'application/problem+json; charset=utf-8', ...(e.retryAfter ? { 'retry-after': String(e.retryAfter) } : {}) } });
 }
 /** Lê no máximo {@code max} bytes, mesmo quando o cliente mente no Content-Length. */
-export async function readText(r: Request, max: number): Promise<string> {
+export async function readBytes(r: Request, max: number): Promise<Uint8Array> {
   if (Number(r.headers.get('content-length') ?? 0) > max) throw new ApiError('payload_too_large');
-  if (!r.body) return '';
+  if (!r.body) return new Uint8Array(0);
   const reader = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
   for (;;) { const { done, value } = await reader.read(); if (done) break; n += value.length; if (n > max) { await reader.cancel(); throw new ApiError('payload_too_large'); } parts.push(value); }
   const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
-  return new TextDecoder().decode(all);
+  return all;
 }
+export const readText = async (r: Request, max: number): Promise<string> => new TextDecoder().decode(await readBytes(r, max));
 export async function readBody<T>(r: Request, schema: string, max: number): Promise<{ body: T; raw: string }> {
   if (!/^application\/json\b/i.test(r.headers.get('content-type') ?? '')) throw new ApiError('unsupported_media', 'Use application/json.');
   const raw = await readText(r, max); let body: unknown;

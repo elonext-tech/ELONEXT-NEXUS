@@ -1,5 +1,7 @@
 # Relatório de testes
 
+30/12/2026, commit `fe0fccf`, neste computador com servidor local: 607 testes simulados, nenhum pulado; 24 etapas em Chromium; 11 de login com o Google simulado; 15 do painel ao vivo com central simulada; 30 do SDK Java. Nada rodou na Cloudflare real nem em aparelho.
+
 29/12/2026, revisão deste commit. Cada linha diz onde rodou. Os serviços com credencial real foram provados pela própria central; resultados na seção 4. Nada foi testado em emulador Android nem em aparelho físico.
 
 ## 0. Site, publicação automática e computador (29/12/2026)

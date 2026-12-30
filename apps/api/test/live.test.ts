@@ -54,4 +54,10 @@ describe('painel ao vivo', () => {
     expect((await n.call('GET', '/v1/account/export', undefined, { token: a.token })).status).toBe(200); expect((await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token: a.token })).status).toBe(403); expect((await n.call('DELETE', '/v1/account', undefined, { token: a.token })).status).toBe(200);
   });
   test('ninguém de fora vê o painel', async () => { n = await Nexus.start(); const { token } = await n.device(); for (const p of ['/admin/v1/live', '/admin/v1/live/nexus', '/admin/v1/accounts']) expect((await n.call('GET', p, undefined, { token })).status).toBeGreaterThanOrEqual(401); });
+  test('o estado da central vem dos contadores: papéis que agiram, contas ativas, banco e filas; pago aparece bloqueado', async () => {
+    n = await Nexus.start(); const h = await n.admin(), a = await n.device(), b = await n.device({ platform: 'web' }); await n.ask(a.token, 'liga a lanterna'); await n.ask(b.token, 'quanto é 2+2'); let o: any;
+    await until(async () => { o = await get(h); return o.system.roles.find((r: any) => r.id === 'intent').today === 2; }); expect(o.totals).toMatchObject({ active_accounts_5m: 2, active_accounts_today: 2, active_devices_today: 2, first_p50_ms: null });
+    expect(o.system.roles.find((r: any) => r.id === 'router')).toMatchObject({ state: 'off', today: 0 }); expect(o.system.roles.every((r: any) => r.working === 0)).toBe(true); expect(o.system.platforms.map((p: any) => p.platform).sort()).toEqual(['android', 'web']);
+    expect(o.system.database.written).toBeGreaterThan(0); expect(o.system.database.read).toBeGreaterThan(0); expect(o.system.queues).toMatchObject({ reviews: 0, uploads: 0, builds: 0 }); expect(o.system.versions).toEqual([]); expect(node(o, 'p-anthropic')).toMatchObject({ state: 'disconnected', detail: 'Bloqueado: pago' }); expect(JSON.stringify(o.system)).not.toMatch(new RegExp(`${a.account_id}|${a.device_id}|lanterna`));
+  });
 });

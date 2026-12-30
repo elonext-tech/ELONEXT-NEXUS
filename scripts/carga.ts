@@ -27,7 +27,7 @@ const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, 
 const WRAPPER = `
 import { AsyncLocalStorage } from 'node:async_hooks';
 import worker from './src/worker.ts';
-const als = new AsyncLocalStorage(), zero = () => ({ idas: 0, comandos: 0, lidas: 0, gravadas: 0, sql_ms: 0, kv_le: 0, kv_grava: 0, kv_apaga: 0, ia: 0, rede: 0 });
+const als = new AsyncLocalStorage(), zero = () => ({ idas: 0, comandos: 0, lidas: 0, gravadas: 0, sql_ms: 0, kv_le: 0, kv_grava: 0, kv_apaga: 0, ia: 0, rede: 0, tokens: 0 });
 let recs = [], sim = { mediana: 900, teto: 3000, falha: 0.02, kvApagaMax: Infinity }, apagadas = 0;
 const cur = () => als.getStore() ?? zero();
 const meta = (r) => { const c = cur(), m = r?.meta; if (m) { c.lidas += m.rows_read ?? 0; c.gravadas += m.rows_written ?? 0; c.sql_ms += m.duration ?? 0; } return r; };
@@ -39,7 +39,7 @@ const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * M
 const AI = { run: async (model, input) => {
   cur().ia++; await new Promise((ok) => setTimeout(ok, sim.fixa ?? Math.min(sim.teto, sim.mediana * Math.exp(0.52 * gauss())))); if (Math.random() < sim.falha) throw new Error('falha simulada');
   const user = String(input.messages.at(-1).content), part = user.match(/^<\\w+>\\n(?:\\[1\\] )?.*?: ([^]*?)\\n/)?.[1];
-  return { response: part ? part.split('. ').slice(0, 2).join('. ') + '.' : 'As ondas voltam devagar, e a areia guarda o som da tarde.', usage: { prompt_tokens: Math.ceil(user.length / 3), completion_tokens: 90 } };
+  cur().tokens += Math.ceil(user.length / 3) + 90; return { response: part ? part.split('. ').slice(0, 2).join('. ') + '.' : 'As ondas voltam devagar, e a areia guarda o som da tarde.', usage: { prompt_tokens: Math.ceil(user.length / 3), completion_tokens: 90 } };
 } };
 const wrapped = new WeakMap(), net = globalThis.fetch; globalThis.fetch = (...a) => { cur().rede++; return net(...a); };
 export default { async fetch(r, env, ctx) {
@@ -54,7 +54,7 @@ async function bundle(): Promise<string> {
   return r.outputFiles[0]!.text;
 }
 
-type Counts = Record<'idas' | 'comandos' | 'lidas' | 'gravadas' | 'sql_ms' | 'kv_le' | 'kv_grava' | 'kv_apaga' | 'ia' | 'rede', number>;
+type Counts = Record<'idas' | 'comandos' | 'lidas' | 'gravadas' | 'sql_ms' | 'kv_le' | 'kv_grava' | 'kv_apaga' | 'ia' | 'rede' | 'tokens', number>;
 interface Reply { ms: number; status: number; code: string; route: string }
 const word = (i: number): string => { let s = ''; do { s = 'bcdfglmnprst'[i % 12]! + 'aeiou'[Math.floor(i / 12) % 5] + s; i = Math.floor(i / 60); } while (i > 0); return 'z' + s + 'x'; };
 /** Cerca de 700 letras, o tamanho comum da introdução de um artigo. */
@@ -65,7 +65,7 @@ class Lab {
   mf!: Miniflare; net = { wiki: 0, groq: 0, groq429: 0 }; seq = 0; accounts = 0; subject = 100_000;
   static async start(secrets: Record<string, string> = {}): Promise<Lab> {
     const l = new Lab();
-    l.mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: await bundle(), compatibilityDate: '2026-12-01', compatibilityFlags: ['nodejs_als'], cf: false, d1Databases: ['DB'], kvNamespaces: ['HOT'], bindings: secrets,
+    l.mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: await bundle(), compatibilityDate: '2026-12-01', compatibilityFlags: ['nodejs_als'], cf: false, d1Databases: ['DB'], kvNamespaces: ['HOT'], bindings: { ...secrets },
       outboundService: async (req: any) => {
         const u = new URL(req.url); await req.text();
         if (u.hostname === 'pt.wikipedia.org') {
@@ -96,7 +96,7 @@ class Lab {
       JSON.stringify([...Array(Math.min(500, from + n - at))].map((_, i) => { const t = word(at + i + 60).replace(/^./, (x) => x.toUpperCase()); return { h: sha(t), t, b: text(t) }; })));
   }
   /** Um dia novo: zera cotas, disjuntores e filas. */
-  reset = async (): Promise<void> => { for (const t of ['quota', 'breakers', 'leases']) await this.sql('DELETE FROM ' + t); };
+  reset = async (): Promise<void> => { for (const t of ['quota', 'breakers', 'turns', 'measures', 'metrics']) await this.sql('DELETE FROM ' + t); };
   counts = async (sim?: object): Promise<Counts[]> => (await (await this.mf.dispatchFetch(ORIGIN + '/__carga', sim ? { method: 'POST', body: JSON.stringify(sim) } : {})).json()) as Counts[];
   /** Cada pedido vem de uma conta e de um endereço diferentes, com a chave de repetição que os aplicativos enviam. */
   async ask(question: string, extra: object = {}): Promise<Reply> {
@@ -108,9 +108,9 @@ class Lab {
   async run(name: string, level: number, total: number, q: (i: number) => string, extra: object = {}): Promise<Record<string, unknown>> {
     await this.reset(); await this.counts(); this.net = { wiki: 0, groq: 0, groq429: 0 }; const out: Reply[] = []; let next = 0; const c0 = this.cpu(), own = process.cpuUsage(), t = performance.now();
     await Promise.all([...Array(level)].map(async () => { for (let i = next++; i < total; i = next++) out.push(await this.ask(q(i), extra)); }));
-    const secs = (performance.now() - t) / 1000; await sleep(400); const cpu = this.cpu() - c0, gen = process.cpuUsage(own), c = await this.counts(), n = c.length, avg = (k: keyof Counts): number => Number((c.reduce((a, x) => a + x[k], 0) / n).toFixed(2));
+    const secs = (performance.now() - t) / 1000; await sleep(600); const cpu = this.cpu() - c0, gen = process.cpuUsage(own), c = await this.counts(), n = c.length, avg = (k: keyof Counts): number => Number((c.reduce((a, x) => a + x[k], 0) / n).toFixed(2));
     const codes: Record<string, number> = {}, routes: Record<string, number> = {}; for (const r of out) { codes[r.code] = (codes[r.code] ?? 0) + 1; if (r.route) routes[r.route] = (routes[r.route] ?? 0) + 1; } const ms = out.map((r) => r.ms);
-    return { tipo: name, nivel: level, pedidos: total, ok: codes.ok ?? 0, outros: Object.entries(codes).filter(([k]) => k !== 'ok').map(([k, v]) => `${k}=${v}`).join(' '), p50: pct(ms, 0.5), p95: pct(ms, 0.95), p99: pct(ms, 0.99), por_s: Math.round(total / secs), idas_d1: avg('idas'), comandos: avg('comandos'), lidas: avg('lidas'), gravadas: avg('gravadas'), sql_ms: avg('sql_ms'), max_idas: Math.max(...c.map((x) => x.idas)), kv_le: avg('kv_le'), kv_grava: avg('kv_grava'), kv_apaga: avg('kv_apaga'), ia: avg('ia'), rede: avg('rede'), cpu_workerd_ms: Number((cpu / total).toFixed(2)), ia_total: c.reduce((a, x) => a + x.ia, 0), cpu_gerador_pct: Math.round((gen.user + gen.system) / 10_000 / secs), rotas: routes };
+    return { tipo: name, nivel: level, pedidos: total, ok: codes.ok ?? 0, outros: Object.entries(codes).filter(([k]) => k !== 'ok').map(([k, v]) => `${k}=${v}`).join(' '), p50: pct(ms, 0.5), p95: pct(ms, 0.95), p99: pct(ms, 0.99), por_s: Math.round(total / secs), idas_d1: avg('idas'), comandos: avg('comandos'), lidas: avg('lidas'), gravadas: avg('gravadas'), sql_ms: avg('sql_ms'), max_idas: Math.max(...c.map((x) => x.idas)), kv_le: avg('kv_le'), kv_grava: avg('kv_grava'), kv_apaga: avg('kv_apaga'), ia: avg('ia'), rede: avg('rede'), tokens: avg('tokens'), cpu_workerd_ms: Number((cpu / total).toFixed(2)), ia_total: c.reduce((a, x) => a + x.ia, 0), cpu_gerador_pct: Math.round((gen.user + gen.system) / 10_000 / secs), rotas: routes };
   }
 }
 const poem = (i: number): string => `escreve um poema curto sobre o mar e o número ${i}`;
@@ -121,11 +121,11 @@ async function levels(list: number[]): Promise<Array<Record<string, unknown>>> {
   const pool = [...Array(20)].map((_, i) => `o que é ${word(60 + i)}?`); known = 20; for (let k = 0; k < 2; k++) for (const q of pool) await l.ask(q);
   // 1.980 assuntos guardados: o nível mais alto gasta um novo por pedido; depois disso as respostas prontas são apagadas e a volta recomeça.
   const stored = (): string => `o que é ${word(60 + 20 + (known++ - 20) % 1980)}?`, fresh = (): string => `o que é ${word(l.subject++)}?`;
-  const kinds: Record<string, (i: number) => string> = { conta: (i) => `quanto é ${i} * 3?`, cache: (i) => pool[i % 20]!, conhecimento: stored, provedor: poem, pesquisa: fresh };
+  const kinds: Record<string, (i: number) => string> = { conta: (i) => `quanto é ${i} * 3?`, cache: (i) => pool[i % 20]!, conhecimento: stored, provedor: poem, pesquisa: fresh, complexa: () => `explique por que ${word(l.subject++)} é importante, compare com outros temas do mesmo campo e diga quais são as etapas do processo` };
   kinds.mistura = (i) => { const x = (i * 37) % 100; return x < 60 ? kinds.conta!(i) : x < 72 ? kinds.cache!(i) : x < 85 ? stored() : x < 93 ? poem(i) : fresh(); };
   for (const level of list) {
     const total = level === 1 ? 30 : level === 10 ? 100 : Math.max(300, level);
-    for (const [name, q] of Object.entries(kinds)) { if (only && only !== name) continue; if (name === 'conhecimento') { await l.sql("DELETE FROM answers WHERE json_extract(response,'$.route')='knowledge' AND hits=0"); } rows.push(await l.run(name, level, /provedor|pesquisa/.test(name) && level === 1 ? 10 : total, q)); console.error(level, name, 'pronto'); }
+    for (const [name, q] of Object.entries(kinds)) { if (only && only !== name) continue; if (name === 'conhecimento') { await l.sql("DELETE FROM answers WHERE json_extract(response,'$.route')='knowledge' AND hits=0"); } rows.push(await l.run(name, level, /provedor|pesquisa|complexa/.test(name) && level === 1 ? 10 : total, q)); console.error(level, name, 'pronto'); }
   }
   await l.mf.dispose(); show(rows); return rows;
 }
@@ -156,6 +156,6 @@ async function growth(): Promise<Array<Record<string, unknown>>> {
 }
 
 const level = Number(mode), job = mode === 'todos' ? levels(LEVELS) : mode === 'iguais' ? same() : mode === 'falhas' ? failures() : mode === 'tamanho' ? growth() : LEVELS.includes(level) ? levels([level]) : null;
-if (!job) { console.error(`Uso: node scripts/carga.ts <${LEVELS.join('|')}|todos|iguais|falhas|tamanho> [--tetos=reais] [--tipo=conta|cache|conhecimento|provedor|pesquisa|mistura] [--json=arquivo]`); process.exit(2); }
+if (!job) { console.error(`Uso: node scripts/carga.ts <${LEVELS.join('|')}|todos|iguais|falhas|tamanho> [--tetos=reais] [--tipo=conta|cache|conhecimento|provedor|pesquisa|complexa|mistura] [--json=arquivo]`); process.exit(2); }
 console.log(`Laboratório: ${cpus().length} × ${cpus()[0]!.model}, Node ${process.version}, workerd, D1 e KV locais, IA simulada, tetos ${real ? 'reais' : 'levantados só neste teste'}. Não é a Cloudflare.`);
 const rows = await job; if (opt('json')) writeFileSync(opt('json')!, JSON.stringify(rows, null, 1) + '\n');

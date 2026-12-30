@@ -1,11 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { Nexus, empty, wiki } from './harness.ts';
 /** Protocolo HTTP do Turso (v2/pipeline) sobre SQLite de verdade: o SQL roda, só a rede é simulada. */
 class Hrana {
   db = new DatabaseSync(':memory:'); auth: string[] = []; down = false;
-  constructor() { for (const f of ['0001_init', '0002_checks', '0003_homologation', '0004_security', '0005_review', '0008_live']) this.db.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), 'utf8')); }
+  constructor() { const dir = new URL('../migrations/', import.meta.url); for (const f of readdirSync(dir).sort()) this.db.exec(readFileSync(new URL(f, dir), 'utf8')); }
   private run(stmt: any) {
     const p = this.db.prepare(stmt.sql), args = (stmt.args ?? []).map((a: any) => a.type === 'null' ? null : a.type === 'integer' ? BigInt(a.value) : a.value), before = Number(this.db.prepare('SELECT total_changes() n').get()!.n);
     const cols = p.columns(), rows = p.all(...args) as any[], changes = Number(this.db.prepare('SELECT total_changes() n').get()!.n) - before;

@@ -25,6 +25,13 @@ Copie de novo, sem editar, `sdk/java/src/main/java/tech/elonext/nexus/`. O adapt
 | `signOut()` | Tirar o aparelho da conta e apagar a credencial. Hoje "Desconectar" só apaga no celular, e o aparelho continua listado na conta |
 | `feedback(id, "unhelpful")` | "Não foi útil" sem dizer que está errada: registra e não abre revisão. Para erro, continue usando `wrong` |
 
+## Voz: transcrição e pacotes
+
+Contrato v1, só com acréscimos. Ainda não publicado.
+
+- `transcribe(wav, autorizado, nomes)`: WAV de 16 kHz, até 15 segundos. Peça consentimento antes. A central exige `X-Elonext-Voice-Consent: 1` em cada envio; sem ele responde 403 `consent_required`. Envie também a prova do aplicativo (`X-Firebase-AppCheck`), como nas perguntas. São até 150 tentativas por conta e por dia, contando silêncio. A central não guarda o áudio nem o texto. Resposta 429 é cota do dia: use o reconhecimento do aparelho; as perguntas continuam funcionando. Nomes de contato em `x-nexus-names` são opcionais e também pedem consentimento.
+- `packs()` e `downloadPack(...)`: lista com tamanho e download que continua de onde parou. Fixe no aplicativo a soma SHA-256 de cada pacote e confira o arquivo inteiro antes de usar.
+
 ## Operação final: atualização, aparelhos e diagnóstico
 
 Contrato v1, só com acréscimos. O aplicativo 0.17.0 continua funcionando sem mudar nada. A coordenação entre os dois agentes está na issue 7 do repositório POCO.

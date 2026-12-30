@@ -35,6 +35,8 @@ export async function exportAccount(e: Env, who: Principal) {
     db.all<Row>(e, 'SELECT collection,id,data,rev,deleted,updated_at FROM sync_items WHERE account_id=? ORDER BY rev', who.accountId), db.all(e, 'SELECT answer_id,verdict,comment,at FROM feedback WHERE account_id=?', who.accountId), db.all(e, 'SELECT id,title,command,state,code,result,attempts,created_at,updated_at FROM operations WHERE account_id=? ORDER BY rev', who.accountId)]);
   return { format: 'elonext-nexus-account/1', exported_at: now(), account, devices, items: items.map(view), feedback, operations };
 }
+/** Contadores que levam o código da conta. */
+const COUNTERS = JSON.stringify(['ask:', 'voice:', 'voice-min:', 'voice-try:', 'pack:', 'dl:', 'link:', 'op:', 'report:', 'review:', 'fb:', 'sync:']);
 export async function deleteAccount(e: Env, who: Principal): Promise<void> {
-  await e.DB.batch(['sync_items', 'operations', 'client_reports', 'feedback', 'knowledge_reports', 'link_codes', 'devices'].map((t) => db.st(e, `DELETE FROM ${t} WHERE account_id=?`, who.accountId)).concat(db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId), db.st(e, "DELETE FROM idempotency WHERE key LIKE ?||'|%'", who.accountId)));
+  await e.DB.batch(['sync_items', 'operations', 'client_reports', 'feedback', 'knowledge_reports', 'link_codes', 'devices'].map((t) => db.st(e, `DELETE FROM ${t} WHERE account_id=?`, who.accountId)).concat(db.st(e, 'DELETE FROM accounts WHERE id=?', who.accountId), db.st(e, "DELETE FROM replays WHERE key LIKE ?||'|%'", who.accountId), db.st(e, "DELETE FROM idempotency WHERE key LIKE ?||'|%'", who.accountId), db.st(e, 'DELETE FROM quota WHERE bucket IN (SELECT value||?1 FROM json_each(?2))', who.accountId, COUNTERS)));
 }

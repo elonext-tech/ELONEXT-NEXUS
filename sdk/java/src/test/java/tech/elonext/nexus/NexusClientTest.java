@@ -178,6 +178,22 @@ class NexusClientTest {
         assertTrue(assertThrows(IOException.class, () -> client().download(u, t, null)).getMessage().contains("não confere")); assertEquals(0, Objects.requireNonNull(dir.toFile().listFiles((d, n) -> n.startsWith("novo.apk"))).length);
         handler = files(new byte[FILE.length + 1], sha, Collections.synchronizedList(new ArrayList<>()), 0); assertThrows(IOException.class, () -> client().download(u, t, null)); assertFalse(t.exists());
     }
+    @Test void voiceQuotaRestsOnlyTheVoice() throws Exception {
+        List<String> seen = Collections.synchronizedList(new ArrayList<>()); byte[] wav = {'R', 'I', 'F', 'F', 0, 1};
+        handler = x -> { seen.add(x.getRequestURI().getPath() + " " + x.getRequestHeaders().getFirst("Content-Type") + " " + x.getRequestHeaders().getFirst("X-Nexus-Names") + " " + x.getRequestHeaders().getFirst("X-Elonext-Voice-Consent") + " " + x.getRequestHeaders().getFirst("X-Firebase-AppCheck")); send(x, 200, "application/json", "{\"text\":\"Ligar para a Ana.\",\"language\":\"pt\",\"seconds\":1,\"latency_ms\":5}"); };
+        NexusClient c = client().proof(() -> "prova"); assertThrows(IllegalArgumentException.class, () -> c.transcribe(wav, false, null)); assertTrue(seen.isEmpty()); assertEquals("Ligar para a Ana.", c.transcribe(wav, true, Arrays.asList("Ana Lúcia", "João"))); assertEquals("/v1/transcribe audio/wav Ana%20L%C3%BAcia%2CJo%C3%A3o 1 prova", seen.get(0));
+        handler = x -> { x.getResponseHeaders().add("Retry-After", "7200"); send(x, 429, "application/problem+json", "{\"code\":\"quota_exhausted\",\"title\":\"O limite de hoje acabou.\"}"); };
+        assertEquals(429, assertThrows(NexusException.class, () -> c.transcribe(wav, true, null)).status); assertTrue(c.ready()); assertFalse(c.voiceReady());
+        int before = calls.get(); assertThrows(NexusException.class, () -> c.transcribe(wav, true, null)); assertEquals(before, calls.get()); clock += 7_200_000L; assertTrue(c.voiceReady());
+    }
+    @Test void packIsCheckedAgainstTheSumTheAppBrings() throws Exception {
+        String sha = sum(FILE); List<String> ranges = Collections.synchronizedList(new ArrayList<>()); File t = dir.resolve("voz.pack").toFile(); handler = files(FILE, sha, ranges, 100_000); NexusClient c = client();
+        assertThrows(IOException.class, () -> c.downloadPack("voz-pt", "stable", sha, FILE.length, t, null)); clock += 60_000; assertTrue(c.downloadPack("voz-pt", "stable", sha, FILE.length, t, null)); assertEquals("bytes=100000-", ranges.get(1)); assertArrayEquals(FILE, Files.readAllBytes(t.toPath()));
+        byte[] bad = FILE.clone(); bad[9] ^= 1; File u = dir.resolve("outra.pack").toFile(); handler = files(bad, sha, Collections.synchronizedList(new ArrayList<>()), 0); assertThrows(IOException.class, () -> client().downloadPack("voz-pt", "stable", sha, FILE.length, u, null)); assertFalse(u.exists());
+        handler = x -> { x.getResponseHeaders().add("Retry-After", "3600"); send(x, 429, "application/problem+json", "{\"code\":\"quota_exhausted\"}"); }; NexusClient d = client(); assertThrows(NexusException.class, () -> d.downloadPack("voz-pt", "stable", sha, FILE.length, u, null)); assertTrue(d.ready());
+        assertThrows(IllegalArgumentException.class, () -> d.downloadPack("voz-pt", "stable", "curta", 1, u, null));
+        handler = x -> send(x, 200, "application/json", "{\"part_size\":2097152,\"items\":[{\"name\":\"voz-pt\",\"size\":10}]}"); assertEquals("voz-pt", d.packs("stable").get(0).get("name"));
+    }
     @Test void operationsAndReport() throws Exception {
         handler = x -> send(x, 200, "application/json", "{\"id\":\"rp_1\",\"lease\":\"ls_1\"}"); NexusClient c = client();
         c.createOperation("id-1", "Abrir o WhatsApp", "open_app", Collections.singletonMap("app", "whatsapp"), null); assertEquals("{\"id\":\"id-1\",\"title\":\"Abrir o WhatsApp\",\"command\":{\"name\":\"open_app\",\"args\":{\"app\":\"whatsapp\"}}}", bodies.get(0));

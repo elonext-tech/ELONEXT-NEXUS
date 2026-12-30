@@ -1,7 +1,8 @@
-import { clip, detectLanguage, fits, fold, isAbout, namesake, normalize, scan, singular, stripInjection, suspicious, tokens } from '@nexus/core';
+import { clip, detectLanguage, fits, fold, isAbout, namesake, normalize, singular, stripInjection, suspicious, tokens } from '@nexus/core';
 import { db, now, type Env, type Param } from './env.ts';
 import { incident, limitOf, take } from './limits.ts';
 import { sha256 } from './crypto.ts';
+import { exposed, redact } from './privacy.ts';
 import { licenseOk, trust } from './sources.ts';
 
 export interface Item {
@@ -31,7 +32,7 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
     const body = i.body.replace(/\s+/g, ' ').trim();
     if (!licenseOk(i.license)) { rejected.push({ title: i.title, reason: 'licença não aceita para reaproveitamento' }); continue; }
     if (body.length < 8) { rejected.push({ title: i.title, reason: 'texto vazio' }); continue; }
-    const private_ = scan(body).kinds.length > 0, order = suspicious(i.title + '. ' + body);
+    const private_ = exposed(i.title + '. ' + body), order = suspicious(i.title + '. ' + body);
     rows.push({ hash: await identity(i), title: clip(i.title.trim(), 300), body: clip(body, 4000), lang: i.language ?? detectLanguage(body), topic: i.topic ?? topicOf(i.title + ' ' + body), source: i.source, url: i.url ?? '', license: i.license,
       author: i.author ?? null, published_at: i.published_at ?? null, confidence: trust(i.source), status: order || private_ ? 'quarantine' : 'active', reason: order ? 'texto com ordem embutida' : private_ ? 'possível dado pessoal' : null, expires_at: i.ttl ? t + i.ttl : null, edge: i.edge ?? null });
   }
@@ -52,7 +53,7 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
   ]);
   await forget(e, r[1]!.results.map((x: any) => x.key));
   const saved = r[4]!.results as Item[];
-  const bad = rows.filter((x) => x.status === 'quarantine'); if (bad.length) await incident(e, 'quarentena', bad.map((x) => `${x.title}: ${x.reason}`).join('; '));
+  const bad = rows.filter((x) => x.status === 'quarantine'); if (bad.length) await incident(e, 'quarentena', bad.map((x) => `${redact(String(x.title), true)}: ${x.reason}`).join('; '));
   await indexVectors(e, saved.filter((x) => x.status === 'active'));
   return { added: saved.length, rejected, items: saved };
 }
@@ -67,7 +68,18 @@ export async function invalidate(e: Env, knowledgeId: number): Promise<void> {
 }
 
 const STOPWORDS = /^(?:o|a|e|de|do|da|que|em|no|na|foi|era|quem|qual|como|quando|onde|quanto|quantos|por|para|ser|sao|um|uma|os|as|dos|das|the|is|of|what)$/;
-export const ftsQuery = (q: string): string => [...new Set(normalize(q).replace(/\bwi fi\b/g, 'wifi').split(' ').filter((w) => w.length > 1 && !STOPWORDS.test(w)).flatMap((w) => { const s = singular(w).replace(/[^\p{L}\p{N}]/gu, ''); return s === 'wifi' ? ['"wi fi"', '"wifi"'] : s ? [s.length >= 4 ? `"${s}"*` : `"${s}"`] : []; }))].slice(0, 12).join(' OR ');
+export const ftsQuery = (q: string): string => ftsTerms(q).join(' OR ');
+const ftsTerms = (q: string): string[] => [...new Set(normalize(q).replace(/\bwi fi\b/g, 'wifi').split(' ').filter((w) => w.length > 1 && !STOPWORDS.test(w)).flatMap((w) => { const s = singular(w).replace(/[^\p{L}\p{N}]/gu, ''); return s === 'wifi' ? ['"wi fi"', '"wifi"'] : s ? [s.length >= 4 ? `"${s}"*` : `"${s}"`] : []; }))].slice(0, 12);
+/**
+ * As palavras que valem a busca: das raras para as comuns, até {@code WIDE} itens somados. Uma palavra que está no acervo inteiro só entra se for a única,
+ * porque obrigaria o banco a ler tudo e a cobertura já descarta quem só tem ela.
+ */
+const WIDE = 300;
+async function rare(e: Env, list: string[]): Promise<string[]> {
+  if (list.length < 2) return list; const keys = list.map((x) => ({ w: x.replace(/["*]/g, '').split(' ')[0], p: x.endsWith('*') ? 1 : 0 }));
+  const n = (await db.all<{ n: number }>(e, `SELECT (SELECT COALESCE(SUM(doc),0) FROM (SELECT doc FROM knowledge_vocab v WHERE v.term>=json_extract(j.value,'$.w') AND v.term<json_extract(j.value,'$.w')||CASE json_extract(j.value,'$.p') WHEN 1 THEN char(65535) ELSE ' ' END LIMIT 40)) n FROM json_each(?) j ORDER BY j.key`, JSON.stringify(keys))).map((r) => Number(r.n) || 0);
+  let sum = 0, kept = 0; return list.map((x, i) => ({ x, n: n[i] ?? 0 })).sort((a, b) => a.n - b.n).filter((t) => { if (!t.n) return false; if (kept && sum + t.n > WIDE) return false; sum += t.n; kept++; return true; }).map((t) => t.x);
+}
 
 export function coverage(q: string[], text: string): number {
   if (!q.length) return 0; const t = new Set(tokens(text)); return q.filter((w) => t.has(w)).length / q.length;
@@ -79,9 +91,11 @@ export function rrf(lists: number[][], k = 60): Map<number, number> { const s = 
 const HOW = /^(?:#\w+|como|funcionam?|funcionar|servem?|servir|trabalham?)$/;
 /** Knowledge + Semantic + Freshness: busca híbrida. Vencidos voltam marcados, para uso só quando não houver nada melhor. */
 export async function search(e: Env, f: Record<string, string>, q: string, k: number, o: { topic?: string; offset?: number; after?: 'relevant' | 'any' } = {}): Promise<Hit[]> {
-  const match = ftsQuery(q); if (!match) return [];
+  const said = ftsTerms(q); if (!said.length) return []; const match = (await rare(e, said)).join(' OR ');
   const p: Param[] = [match]; let where = "k.status='active'"; if (o.topic) { where += ' AND k.topic=?'; p.push(o.topic); } else where += " AND k.topic<>'imagem'";
-  const text = await db.all<Item>(e, `SELECT k.* FROM knowledge_fts JOIN knowledge k ON k.id=knowledge_fts.rowid WHERE knowledge_fts MATCH ? AND ${where} ORDER BY bm25(knowledge_fts, 6.0, 1.0) LIMIT ? OFFSET ?`, ...p, Math.max(k * 3, 12), o.offset ?? 0);
+  // Título e texto em separado, com teto: uma palavra que está em milhares de itens não faz o banco ler todos, e o item que a tem no título não se perde.
+  const wide = !!(o.offset || o.after), size = Math.max(k * 3, 12), inner = `SELECT rowid id,bm25(knowledge_fts, 6.0, 1.0) b FROM knowledge_fts WHERE knowledge_fts MATCH ? LIMIT ${wide ? 5000 : 400}`;
+  const text = !match ? [] : await db.all<Item>(e, `SELECT k.* FROM (SELECT id,MIN(b) b FROM (SELECT * FROM (${inner}) UNION ALL SELECT * FROM (${inner})) GROUP BY id ORDER BY b ${wide ? '' : `LIMIT ${size * 4}`}) h JOIN knowledge k ON k.id=h.id WHERE ${where} ORDER BY h.b LIMIT ? OFFSET ?`, `title : (${match})`, ...p, size, o.offset ?? 0);
   const near = o.offset ? [] : await nearest(e, f, q, 12), rows = new Map(text.map((r) => [r.id, r]));
   const missing = near.filter((id) => !rows.has(id));
   if (missing.length) for (const r of await db.all<Item>(e, `SELECT k.* FROM json_each(?) JOIN knowledge k ON k.id=json_each.value WHERE k.status='active'`, JSON.stringify(missing))) rows.set(r.id, r);

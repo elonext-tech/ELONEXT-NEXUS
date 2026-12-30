@@ -1,6 +1,6 @@
 /** Aplicativo Linux de verdade, em tela virtual, contra a central local. Uso: dbus-run-session -- xvfb-run -a node apps/desktop/e2e.mjs [binário] [pasta de imagens] */
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ const root = new URL('../../', import.meta.url).pathname, binary = process.argv[
 const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true', CI: '1', XDG_CONFIG_HOME: join(dir, 'config'), XDG_DATA_HOME: join(dir, 'data'), XDG_CACHE_HOME: join(dir, 'cache'), WEBKIT_DISABLE_DMABUF_RENDERER: '1', TAURI_AUTOMATION: 'true', TAURI_WEBVIEW_AUTOMATION: 'true' }, kids = []; let ok = 0;
 const step = async (n, f) => { await f(); ok++; console.log('ok  ' + n); }, wait = async (n, f, ms = 15000) => { for (const end = Date.now() + ms; ;) { try { const r = await f(); if (r) return r; } catch { /* ainda não */ } if (Date.now() > end) throw new Error('esperei demais: ' + n); await new Promise((r) => setTimeout(r, 150)); } };
 const start = (c, a, o = {}) => { const k = spawn(c, a, { env, stdio: 'ignore', detached: true, ...o }); kids.push(k); return k; }, wd = async (m, p, b) => { const r = await fetch('http://127.0.0.1:4555/' + p, { method: m, signal: AbortSignal.timeout(20_000), ...(b ? { body: JSON.stringify(b) } : {}) }), j = await r.json(); if (!r.ok) throw new Error(JSON.stringify(j.value)); return j.value; };
-setTimeout(() => { console.error('tempo esgotado'); process.exit(1); }, 80_000).unref();
+setTimeout(() => { console.error('tempo esgotado'); process.exit(1); }, 150_000).unref();
 process.on('exit', () => { for (const k of kids) try { process.kill(-k.pid); } catch { /* já saiu */ } });
 let id; const js = (script, ...args) => wd('POST', `session/${id}/execute/async`, { script: `const done=arguments[arguments.length-1];Promise.resolve((async()=>{${script}})(...arguments)).then(v=>done({v:v??null}),e=>done({e:String(e)}))`.replace('(...arguments)', '.apply(null,arguments)').replace('(async()=>{', '(async function(){'), args }).then((r) => { if (r.e) throw new Error(r.e); return r.v; });
 const open = async () => { id = (await wd('POST', 'session', { capabilities: { alwaysMatch: { 'webkitgtk:browserOptions': { binary, args: [] } } } })).sessionId; }, seen = (t) => wait(t, () => js('return document.body.innerText.includes(arguments[0])', t));
@@ -16,9 +16,10 @@ const type = (label, v) => js(`const e=[...document.querySelectorAll('input,text
 try {
   mkdirSync(join(env.XDG_CONFIG_HOME, 'tech.elonext.nexus'), { recursive: true }); mkdirSync(env.XDG_DATA_HOME, { recursive: true }); mkdirSync(docs); writeFileSync(join(docs, 'Relatório de teste.txt'), 'x'); writeFileSync(join(dir, 'fora.txt'), 'x'); writeFileSync(join(env.XDG_CONFIG_HOME, 'tech.elonext.nexus/folders.json'), JSON.stringify([docs]));
   spawnSync('gnome-keyring-daemon', ['--unlock', '--daemonize', '--components=secrets'], { input: 'teste', env, stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000 });
-  execFileSync(wrangler, ['d1', 'migrations', 'apply', 'DB', '--local', '-c', 'wrangler.local.jsonc', '--persist-to', dir + '/db'], { cwd: api, env, stdio: 'pipe' }); start(wrangler, ['dev', '-c', 'wrangler.local.jsonc', '--persist-to', dir + '/db', '--port', '8787', '--show-interactive-dev-session=false', '--var', 'INVITE_CODE:convite-local'], { cwd: api }); start('WebKitWebDriver', ['--port=4555']);
+  execFileSync(wrangler, ['d1', 'migrations', 'apply', 'DB', '--local', '-c', 'wrangler.local.jsonc', '--persist-to', dir + '/db'], { cwd: api, env, stdio: 'pipe' }); const central = () => start(wrangler, ['dev', '-c', 'wrangler.local.jsonc', '--persist-to', dir + '/db', '--port', '8787', '--show-interactive-dev-session=false', '--var', 'INVITE_CODE:convite-local'], { cwd: api }); let server = central(); start('WebKitWebDriver', ['--port=4555']);
   await wait('central', () => fetch('http://localhost:8787/v1/health').then((r) => r.ok)); await wait('driver', () => wd('GET', 'status')); await open();
   await step('a janela abre com a mesma interface', () => seen('Convite ou código'));
+  await step('as letras oficiais passam pela regra de rede da janela', () => wait('letras', () => js("await document.fonts.ready;return [...document.fonts].filter(f=>f.status==='loaded').length>=1")));
   await step('entra na central', async () => { await type('Convite ou código', 'convite-local'); await seen('Pergunte algo'); });
   await step('conversa', async () => { await type('Mensagem', 'quanto é 12 * 3?'); await seen('36'); });
   await step('informa o sistema e só os comandos que faz', async () => { const { v } = await invoke('platform_info'); assert.equal(v.os, 'linux'); assert.ok(v.commands.includes('open_app')); });
@@ -44,6 +45,21 @@ try {
     await js("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))"); await wait('de volta ao centro', () => near(box(), start));
     await wd('POST', `session/${id}/window`, { handle: here }); x('mousemove', '--window', ghost, '20', '25', 'click', '1'); await wait('janela de volta', () => shown(main) && !shown(ghost));
   });
+  await step('segundo plano: uma cópia só, fechar mantém por escolha, e abre com o sistema só se pedirem', async () => {
+    const x = (...a) => execFileSync('xdotool', a, { env }).toString().trim(), main = () => x('search', '--name', '^ELONEXT$').split('\n').at(-1), shown = () => /IsViewable/.test(execFileSync('xwininfo', ['-id', main()], { env }).toString()), again = (...a) => spawnSync(binary, a, { env: { ...env, TAURI_AUTOMATION: '', TAURI_WEBVIEW_AUTOMATION: '' }, timeout: 8000 }), auto = join(env.XDG_CONFIG_HOME, 'autostart/tech.elonext.nexus.desktop');
+    const first = (await invoke('background')).v; assert.deepEqual([first.keep, first.start], [false, false], 'nada começa ligado');
+    await js("location.hash='ajustes'"); await seen('Neste computador'); const tick = (t) => js("[...document.querySelectorAll('label.check')].find(l=>l.innerText.includes(arguments[0])).querySelector('input').click()", t);
+    await tick('Abrir junto com o computador'); await wait('início automático', () => readFileSync(auto, 'utf8').includes('--segundo-plano')); await tick('Abrir junto com o computador'); await wait('desligado', () => !existsSync(auto));
+    await tick('Continuar aberto ao fechar'); await wait('escolha', async () => (await invoke('background')).v.keep); if (shots) writeFileSync(join(shots, 'desktop-ajustes.png'), Buffer.from(await wd('GET', `session/${id}/screenshot`), 'base64'));
+    x('windowactivate', '--sync', main()); x('key', '--clearmodifiers', 'alt+F4'); await wait('escondida, sem encerrar', () => !shown()); assert.equal((await invoke('background')).v.keep, true, 'continua viva');
+    assert.equal(again('--segundo-plano').status, 0); await new Promise((r) => setTimeout(r, 600)); assert.ok(!shown(), 'o início automático não traz a janela');
+    assert.equal(again().status, 0, 'a segunda cópia sai'); await wait('a primeira volta', shown); await tick('Continuar aberto ao fechar'); await wait('escolha desfeita', async () => !(await invoke('background')).v.keep);
+  });
   await step('fecha, abre e continua conectado pelo cofre do sistema', async () => { assert.match((await invoke('load_token')).v, /^nxd_/); await wd('DELETE', 'session/' + id); await open(); await wait('sessão', () => js("return !!document.querySelector('nav')")); });
+  await step('abre sem a central, avisa, responde o que sabe e volta sozinho quando ela volta', async () => {
+    await wd('DELETE', 'session/' + id); process.kill(-server.pid); await wait('central fora', () => fetch('http://localhost:8787/v1/health').then(() => false, () => true)); await open(); const top = (t) => js("return document.querySelector('header')?.innerText.includes(arguments[0])", t);
+    await wait('Sem conexão', () => top('Sem conexão')); await js("location.hash='conversa'"); await wait('conversa', () => js("return !!document.querySelector('textarea')")); await type('Mensagem', 'quanto é 9 * 9?'); await seen('81'); if (shots) writeFileSync(join(shots, 'desktop-sem-rede.png'), Buffer.from(await wd('GET', `session/${id}/screenshot`), 'base64'));
+    server = central(); await wait('rede de volta', async () => !(await top('Sem conexão')), 60_000);
+  });
   console.log(ok + ' etapas aprovadas');
 } catch (x) { console.error(x.message); if (id) console.error(await js('return document.body.innerText').catch(() => '')); process.exitCode = 1; } finally { if (id) await wd('DELETE', 'session/' + id).catch(() => {}); for (const k of kids) try { process.kill(-k.pid); } catch { /* já saiu */ } rmSync(dir, { recursive: true, force: true }); }

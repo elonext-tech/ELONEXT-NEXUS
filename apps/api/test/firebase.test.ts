@@ -59,7 +59,7 @@ describe('entrar com Google', () => {
     const a = await enter({ id_token: login('u1'), invite: SECRETS.INVITE_CODE }); expect(a.status).toBe(200); expect(a.json.token).toBeUndefined(); expect(a.headers.get('set-cookie')).toContain('HttpOnly');
     const b = await enter({ id_token: login('u1') }); expect(b.json.account_id).toBe(a.json.account_id); expect(b.json.device_id).not.toBe(a.json.device_id);
     expect((await n.sql('SELECT COUNT(*) n FROM accounts'))[0].n).toBe(1); expect((await n.call('GET', '/v1/account', undefined, { headers: { cookie: b.headers.get('set-cookie')!.split(';')[0]! } })).json.google).toBe(true);
-    expect(referers.every((x) => x === ORIGIN + '/')).toBe(true); expect((await n.sql("SELECT value FROM metrics WHERE name='firebase.login'"))[0].value).toBe(2);
+    expect(referers.every((x) => x === ORIGIN + '/')).toBe(true); expect((await n.sql("SELECT value FROM metric_days WHERE name='firebase.login'"))[0].value).toBe(2);
   });
   test('login falso, de outro projeto ou antigo não entra nem com convite', async () => {
     await start(); for (const t of [login('u', { aud: 'p2' }), login('u', { auth_time: now - 900 }), login('u').slice(0, -8) + 'AAAAAAAA']) expect((await enter({ id_token: t, invite: SECRETS.INVITE_CODE })).status).toBe(401);
@@ -77,7 +77,7 @@ describe('App Check na Web', () => {
   test('desligado só mede: entrar, vincular e conversar continuam', async () => {
     await start(); const r = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: r.headers.get('set-cookie')!.split(';')[0]! }; expect(r.status).toBe(200); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof())).status).toBe(200);
     expect((await n.call('POST', '/v1/account/firebase', { id_token: login('u3') }, { headers: { ...headers, 'x-firebase-appcheck': proof() } })).status).toBe(200); expect((await n.call('POST', '/v1/ask', { question: 'oi' }, { headers })).status).toBe(200);
-    expect(await n.sql("SELECT name,value FROM metrics WHERE name LIKE 'appcheck%' ORDER BY name")).toEqual([{ name: 'appcheck.web.missing', value: 1 }, { name: 'appcheck.web.ok', value: 2 }]);
+    expect(await n.sql("SELECT name,value FROM metric_days WHERE name LIKE 'appcheck%' ORDER BY name")).toEqual([{ name: 'appcheck.web.missing', value: 1 }, { name: 'appcheck.web.ok', value: 2 }]);
   });
   test('ligado: exige a prova do aplicativo da Web para entrar; quem já entrou continua', async () => {
     await start(); const r = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: r.headers.get('set-cookie')!.split(';')[0]! }; await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.web','on')");
@@ -95,7 +95,7 @@ describe('App Check no Android', () => {
     await start(); await on('android'); expect((await join(proof(A))).status).toBe(403); await n.stop();
     const { FIREBASE_APP_ID: _, ...rest } = PUBLIC as any; await start({ ...rest, FIREBASE_PROJECT_NUMBER: '123' }); await on('web'); expect((await enter({ invite: SECRETS.INVITE_CODE }, proof())).status).toBe(403);
   });
-  test('desligado, mede a prova da Web usada no Android como inválida', async () => { await start(); expect((await join(proof(APP))).status).toBe(200); expect((await join(proof(A))).status).toBe(200); expect(await n.sql("SELECT name,value FROM metrics WHERE name LIKE 'appcheck%' ORDER BY name")).toEqual([{ name: 'appcheck.android.invalid', value: 1 }, { name: 'appcheck.android.ok', value: 1 }]); });
+  test('desligado, mede a prova da Web usada no Android como inválida', async () => { await start(); expect((await join(proof(APP))).status).toBe(200); expect((await join(proof(A))).status).toBe(200); expect(await n.sql("SELECT name,value FROM metric_days WHERE name LIKE 'appcheck%' ORDER BY name")).toEqual([{ name: 'appcheck.android.invalid', value: 1 }, { name: 'appcheck.android.ok', value: 1 }]); });
 });
 describe('cadastro pelo Google sem convite', () => {
   const MAIL = 'dona@exemplo.com', g = (email: string, o: object = {}) => ({ email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...o }), V = { ...PUBLIC, ADMIN_EMAIL: MAIL };

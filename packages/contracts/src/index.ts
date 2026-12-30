@@ -46,6 +46,9 @@ export const schemas: Record<string, Schema> = {
   }, ['since']),
   SyncItem: open(obj({ collection: str(20), id: str(64), rev: int(), deleted: bool, data: { type: 'object', additionalProperties: true }, updated_at: int() }, ['collection', 'id', 'rev', 'deleted'])),
   SyncResponse: open(obj({ rev: int(), more: bool, items: list(ref('SyncItem'), 500), conflicts: list(ref('SyncItem'), 100), rejected: list(open(obj({ id: str(64), reason: str(200) }, ['id', 'reason'])), 100) }, ['rev', 'more', 'items', 'conflicts', 'rejected'])),
+  TranscribeResponse: open(obj({ text: str(1000), language: str(5), seconds: { type: 'number' }, notice: str(20, { enum: ['no_speech'], description: 'Não havia fala: o texto vem vazio.' }), latency_ms: int() }, ['text', 'language', 'seconds', 'latency_ms'], 'O áudio e o texto não são guardados.')),
+  Pack: open(obj({ id: str(64), name: str(40), version: int(), channel: str(10), size: int(), sha256: str(64), license: str(200), notes: str(1000), published_at: int(), path: str(200) }, ['id', 'name', 'version', 'size', 'sha256', 'path'])),
+  PackList: open(obj({ part_size: int(), items: list(ref('Pack'), 100) }, ['part_size', 'items'])),
   UpdateResponse: open(obj({ update: ref('Release') })),
   Release: open(obj({ id: str(64), platform: str(10), package: str(200), channel: str(10, { enum: ['stable', 'beta'] }), version_code: int(), version_name: str(40), size: int(), sha256: str(64), cert_sha256: str(64, { description: 'Certificado lido do APK. Vazio: instalador de computador sem assinatura.' }), min_sdk: int(), abis: list(str(20), 10), notes: str(4000), published_at: int(), path: str(200, { description: 'Baixe daqui com a mesma credencial. Aceita Range e If-Range.' }) }, ['id', 'package', 'version_code', 'version_name', 'size', 'sha256', 'path'])),
   OperationRequest: obj({ id: str(64, { minLength: 16, pattern: '^[\\w-]+$', description: 'UUID criado pelo aparelho. Repetir não duplica.' }), title: str(200, { minLength: 1 }), command: obj({ name: str(40), args: { type: 'object', additionalProperties: true } }, ['name', 'args']), target: str(64) }, ['id', 'title', 'command']),
@@ -70,15 +73,18 @@ export const schemas: Record<string, Schema> = {
   AdminRelease: obj({ platform: str(10, { enum: ['android', 'windows', 'linux', 'macos'] }), channel: str(10, { enum: ['stable', 'beta'] }), size: int({ minimum: 1, maximum: 640 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), notes: str(4000), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$', description: 'Só para computador. No Android, a versão sai do APK.' }), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 200) }, ['platform', 'channel', 'size', 'sha256']),
   AdminReleaseAction: obj({ action: str(10, { enum: ['publish', 'withdraw', 'discard', 'promote'] }) }, ['action']),
   AdminAccount: obj({ action: str(10, { enum: ['block', 'unblock', 'revoke'] }) }, ['action']),
+  AdminPackAction: obj({ action: str(10, { enum: ['withdraw', 'discard'] }) }, ['action']),
   AdminPublisher: obj({ action: str(10, { enum: ['approve', 'revoke'] }), code: str(20), id: str(64) }, ['action']),
   PublisherPair: obj({ name: str(40, { minLength: 1, pattern: '^[\\w À-ÿ.-]+$' }) }, ['name']),
   PublisherAction: obj({ action: str(10, { enum: ['publish', 'discard'] }) }, ['action']),
+  PublisherPackAction: obj({ action: str(10, { enum: ['verify', 'publish', 'discard'] }) }, ['action']),
   Build: obj({ platform: str(10, { enum: ['android', 'windows'] }), version_code: int({ minimum: 1, maximum: 999_999_999 }), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$' }), size: int({ minimum: 1, maximum: 100 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 50), notes: str(4000), proof: str(4096, { minLength: 1, description: 'Declaração do GitHub com a soma deste arquivo. Quem assina confere por conta própria.' }) }, ['platform', 'version_code', 'version_name', 'size', 'sha256', 'hashes', 'proof']),
+  PublisherPack: obj({ name: str(40, { pattern: '^[a-z0-9][a-z0-9-]{1,39}$' }), version: int({ minimum: 1, maximum: 999_999_999 }), channel: str(10, { enum: ['stable', 'beta'] }), size: int({ minimum: 1, maximum: 250 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), license: str(200, { minLength: 1 }), notes: str(1000), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 125) }, ['name', 'version', 'channel', 'size', 'sha256', 'license', 'hashes']),
   AdminRestore: obj({ ndjson: str(1_400_000, { minLength: 1 }), sha256: str(64) }, ['ndjson']),
 };
 
 export const ERRORS: Record<string, number> = {
-  invalid_request: 400, unauthorized: 401, forbidden: 403, reauth_required: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
+  invalid_request: 400, unauthorized: 401, forbidden: 403, consent_required: 403, reauth_required: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
   rate_limited: 429, quota_exhausted: 429, internal: 500, unavailable: 503,
 };
 type Op = [method: string, path: string, summary: string, body: string | null, response: string, auth: 'none' | 'device' | 'admin' | 'publisher' | 'github'];
@@ -94,6 +100,10 @@ export const OPERATIONS: Op[] = [
   ['delete', '/v1/devices/{id}', 'Retira um aparelho', null, 'Any', 'device'],
   ['post', '/v1/ask', 'Pergunta com resposta completa', 'AskRequest', 'AskResponse', 'device'],
   ['post', '/v1/ask/stream', 'Pergunta com resposta em eventos SSE: status, delta, replace, done, error', 'AskRequest', 'AskResponse', 'device'],
+  ['post', '/v1/transcribe', 'Voz em texto, em português: WAV PCM de 16 bits, mono, 16 kHz, até 15 segundos. Nada é guardado', 'Audio', 'TranscribeResponse', 'device'],
+  ['get', '/v1/packs', 'Pacotes opcionais do aplicativo (vozes), com tamanho', null, 'PackList', 'device'],
+  ['get', '/v1/packs/{name}', 'O arquivo do pacote; aceita Range, If-Range e If-None-Match', null, 'File', 'device'],
+  ['get', '/v1/packs/{name}/pieces', 'Soma de cada pedaço do pacote, para conferir e continuar', null, 'Any', 'device'],
   ['post', '/v1/search', 'Pesquisa no conhecimento guardado', 'SearchRequest', 'SearchResponse', 'device'],
   ['post', '/v1/feedback', 'Avalia uma resposta', 'FeedbackRequest', 'Any', 'device'],
   ['post', '/v1/sync', 'Envia e recebe mudanças da memória pessoal', 'SyncRequest', 'SyncResponse', 'device'],
@@ -108,6 +118,9 @@ export const OPERATIONS: Op[] = [
   ['post', '/v1/publisher/releases', 'Começa o envio de uma versão assinada', 'AdminRelease', 'Any', 'publisher'],
   ['put', '/v1/publisher/releases/{id}', 'Envia um pedaço (?part=0…)', null, 'Any', 'publisher'],
   ['post', '/v1/publisher/releases/{id}', 'Confere o certificado e publica, ou descarta o envio', 'PublisherAction', 'Any', 'publisher'],
+  ['post', '/v1/publisher/packs', 'Começa o envio de um pacote de dados (assinador, ou o GitHub Actions do projeto no canal do próprio ramo)', 'PublisherPack', 'Any', 'publisher'],
+  ['put', '/v1/publisher/packs/{id}', 'Envia um pedaço do pacote (?part=0…)', null, 'Any', 'publisher'],
+  ['post', '/v1/publisher/packs/{id}', 'Confere a soma do arquivo inteiro em etapas (repetir verify até done), publica ou descarta o pacote', 'PublisherPackAction', 'Any', 'publisher'],
   ['post', '/v1/builds', 'Anuncia uma compilação aprovada nos testes (só o GitHub Actions do projeto)', 'Build', 'Any', 'github'],
   ['put', '/v1/builds/{id}', 'Envia um pedaço da compilação; o nome é a soma dele', null, 'Any', 'github'],
   ['get', '/v1/operations', 'Operações da conta que mudaram desde a revisão informada', null, 'OperationList', 'device'],
@@ -147,6 +160,8 @@ export const OPERATIONS: Op[] = [
   ['post', '/admin/v1/releases', 'Começa o envio de uma versão', 'AdminRelease', 'Any', 'admin'],
   ['put', '/admin/v1/releases/{id}', 'Envia um pedaço do arquivo (?part=0…)', null, 'Any', 'admin'],
   ['post', '/admin/v1/releases/{id}', 'Confere e publica, retira ou descarta', 'AdminReleaseAction', 'Any', 'admin'],
+  ['get', '/admin/v1/packs', 'Pacotes de dados e leituras de hoje', null, 'Any', 'admin'],
+  ['post', '/admin/v1/packs/{id}', 'Retira ou apaga um pacote', 'AdminPackAction', 'Any', 'admin'],
   ['get', '/admin/v1/publishers', 'Computadores autorizados a assinar', null, 'Any', 'admin'],
   ['post', '/admin/v1/publishers', 'Autoriza pelo código ou retira um assinador', 'AdminPublisher', 'Any', 'admin'],
   ['get', '/admin/v1/reports', 'Relatórios de diagnóstico enviados', null, 'Any', 'admin'],
@@ -155,6 +170,7 @@ export const OPERATIONS: Op[] = [
 
 const QUERY: Record<string, Array<[string, Schema]>> = {
   '/v1/updates': [['platform', str(10, { enum: ['android', 'windows', 'linux', 'macos'] })], ['package', str(200)], ['channel', str(10, { enum: ['stable', 'beta'] })], ['version_code', int()], ['sdk', int()], ['abi', str(100, { description: 'Separados por vírgula, na ordem de preferência.' })]],
+  ...Object.fromEntries(['/v1/packs', '/v1/packs/{name}', '/v1/packs/{name}/pieces'].map((p) => [p, [['channel', str(10, { enum: ['stable', 'beta'] })], ...(p === '/v1/packs' ? [] : [['sha256', str(64, { pattern: '^[0-9a-f]{64}$', description: 'Exatamente este arquivo.' })]])] as Array<[string, Schema]>])), '/v1/publisher/packs/{id}': [['part', int({ minimum: 0 })]],
   '/v1/operations': [['since', int({ minimum: 0 })]], '/admin/v1/live': [['after', int({ minimum: 0 })]], '/admin/v1/accounts': [['cursor', str(64)]], '/admin/v1/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher/releases/{id}': [['part', int({ minimum: 0 })]], '/v1/publisher': [['platform', str(10)]],
 };
 const problem = { description: 'Erro padronizado', content: { 'application/problem+json': { schema: ref('Problem') } } };
@@ -164,9 +180,10 @@ export const openapi = {
     const query = QUERY[path] ?? [], params: unknown[] = [...path.matchAll(/\{(\w+)\}/g)].map((m) => ({ name: m[1], in: 'path', required: true, schema: { type: 'string' } }));
     for (const [name, schema] of query) params.push({ name, in: 'query', required: false, schema });
     if (['/v1/ask', '/v1/sync', '/v1/feedback'].includes(path)) params.push({ name: 'Idempotency-Key', in: 'header', required: false, schema: str(64), description: 'Repetir com a mesma chave devolve a mesma resposta por 24 h.' });
+    if (path === '/v1/transcribe') params.push({ name: 'x-elonext-voice-consent', in: 'header', required: true, schema: str(1, { enum: ['1'] }), description: 'A pessoa autorizou o envio da voz. Sem ele: 403 consent_required.' }, { name: 'x-nexus-names', in: 'header', required: false, schema: str(2000), description: 'Até 10 nomes que podem ser ditos, separados por vírgula e codificados com percent-encoding. Só ajudam a grafia.' });
     (p[path] ??= {})[method] = {
       summary, ...(params.length ? { parameters: params } : {}), security: auth === 'none' ? [] : auth === 'publisher' || auth === 'github' ? [{ [auth]: [] }] : auth === 'admin' ? [{ admin: [] }] : [{ device: [] }, { cookie: [] }],
-      ...(body ? { requestBody: { required: true, content: { 'application/json': { schema: ref(body) } } } } : {}),
+      ...(body ? { requestBody: { required: true, content: body === 'Audio' ? Object.fromEntries(['audio/wav', 'audio/L16;rate=16000'].map((t) => [t, { schema: { type: 'string', format: 'binary' } }])) : { 'application/json': { schema: ref(body) } } } } : {}),
       responses: { 200: { description: 'OK', content: response === 'File' ? { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } : { [path.endsWith('/stream') ? 'text/event-stream' : 'application/json']: { schema: ref(response) } } }, default: problem },
     };
     return p;

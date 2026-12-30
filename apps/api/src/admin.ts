@@ -4,7 +4,7 @@ import { AGENTS } from './agents.ts';
 import { db, now, today, type Env, type Param } from './env.ts';
 import { ApiError } from './http.ts';
 import { invalidate, type Item } from './knowledge.ts';
-import { audit, limitOf, percentile, used } from './limits.ts';
+import { audit, limitOf, measured, percentile, used } from './limits.ts';
 import { modelOf, usable } from './providers.ts';
 import { PROVIDERS } from './registry.ts';
 import { CONNECTORS } from './sources.ts';
@@ -13,7 +13,7 @@ export const providersView = (e: Env, f: Record<string, string>) => PROVIDERS.ma
 /** Capability Agent: o que existe e está ligado agora, sem prometer o que falta. */
 export const capabilities = (e: Env, f: Record<string, string>) => ({
   contract: '1.0.0', agents: AGENTS.map(({ n, id, status, note }) => ({ n, id, status, ...(note ? { note } : {}) })), sources: CONNECTORS,
-  features: { ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && modelOf(f, p)?.caps.includes('image')), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
+  features: { transcribe: !!e.AI && f['voice.enabled'] === 'on', packs: !!e.HOT, ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && modelOf(f, p)?.caps.includes('image')), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
   platforms: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('feature.')).map(([k, v]) => [k.slice(8), v])), limits: { ask_per_minute: limitOf(f, 'ask_per_minute'), ask_per_day: limitOf(f, 'ask_per_day') },
 });
 export async function knowledgeStatus(e: Env) {
@@ -35,15 +35,15 @@ async function tests(e: Env) {
 }
 export async function overview(e: Env, f: Record<string, string>) {
   const d = today(), [knowledge, metrics, history, sources, devices, breakers, incidents, backups, top, errors] = await Promise.all([
-    knowledgeStatus(e), db.all<{ name: string; value: number }>(e, 'SELECT name,value FROM metrics WHERE day=?', d), db.all<{ day: number; name: string; value: number }>(e, "SELECT day,name,value FROM metrics WHERE day>? AND name LIKE 'route.%' ORDER BY day", d - 14),
+    knowledgeStatus(e), measured(e, d), db.all<{ day: number; name: string; value: number }>(e, "SELECT day,name,SUM(value) value FROM metric_days WHERE day>? AND name LIKE 'route.%' GROUP BY day,name ORDER BY day", d - 14),
     db.all(e, "SELECT source,license,COUNT(*) items FROM knowledge WHERE status='active' GROUP BY source,license ORDER BY items DESC LIMIT 20"), db.all<{ platform: string; app_version: string; total: number; active: number }>(e, 'SELECT platform,app_version,COUNT(*) total,SUM(last_seen_day>=?) active FROM devices GROUP BY platform,app_version ORDER BY total DESC LIMIT 40', d - 1),
     db.all(e, 'SELECT * FROM breakers'), db.all(e, 'SELECT at,kind,detail FROM incidents ORDER BY id DESC LIMIT 30'), db.all(e, 'SELECT at,destination,items,sha256,ok FROM backups ORDER BY id DESC LIMIT 10'),
     // Só perguntas que a pessoa autorizou reaproveitar, sem dado pessoal e sem dizer de quem são.
-    db.all(e, 'SELECT question,hits FROM answers WHERE question IS NOT NULL ORDER BY hits DESC LIMIT 20'), db.all<{ name: string; value: number }>(e, "SELECT name,SUM(value) value FROM metrics WHERE day>? AND name LIKE 'error.%' GROUP BY name", d - 7),
+    db.all(e, 'SELECT question,hits FROM answers WHERE question IS NOT NULL ORDER BY hits DESC LIMIT 20'), db.all<{ name: string; value: number }>(e, "SELECT name,SUM(value) value FROM metric_days WHERE day>? AND name LIKE 'error.%' GROUP BY name", d - 7),
   ]);
   const m = Object.fromEntries(metrics.map((x) => [x.name, x.value])), route = (r: string) => m['route.' + r] ?? 0, lat = metrics.filter((x) => x.name.startsWith('ms.')).map((x) => ({ le: Number(x.name.slice(3)), n: x.value }));
   const all = ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'].reduce((a, r) => a + route(r), 0), quotas = [['perguntas (todas as contas)', 'global', limitOf(f, 'global_per_day')], ['pesquisas externas', 'research', limitOf(f, 'research_per_day')], ['neurônios Workers AI', 'neurons', limitOf(f, 'neurons_per_day')], ['gravações no KV', 'kv', 800]] as const;
-  const sums = Object.fromEntries((await db.all<{ name: string; value: number }>(e, "SELECT name,SUM(value) value FROM metrics WHERE name LIKE 'provider.%' OR name LIKE 'route.%' GROUP BY name")).map((x) => [x.name, x.value]));
+  const sums = Object.fromEntries((await db.all<{ name: string; value: number }>(e, "SELECT name,SUM(value) value FROM metric_days WHERE name LIKE 'provider.%' OR name LIKE 'route.%' GROUP BY name")).map((x) => [x.name, x.value]));
   const votes = (await db.one<{ good: number; bad: number; unhelpful: number }>(e, "SELECT COALESCE(SUM(verdict='good'),0) good,COALESCE(SUM(verdict NOT IN ('good','unhelpful')),0) bad,COALESCE(SUM(verdict='unhelpful'),0) unhelpful FROM feedback"))!;
   const total = (id: string) => { const t = (k: string) => sums[`provider.${id}.${k}`] ?? 0; return { ok: t('ok'), fail: t('fail'), metered: t('metered'), tokens_in: t('tokens_in'), tokens_out: t('tokens_out'), tokens_undivided: t('tokens_undivided'), verified: t('answer.verified'), unsourced: t('answer.unsourced'), free: t('answer.free'), rejected: t('answer.rejected'), declined: t('answer.declined') }; };
   const tokensToday = metrics.filter((x) => /^provider\.\w+\.tokens_/.test(x.name)).reduce((a, x) => a + x.value, 0);

@@ -1,5 +1,5 @@
 import { fold, normalize, tokens, ttlSeconds, volatility, type Volatility } from '@nexus/core';
-import type { Env } from './env.ts';
+import type { Env, Statement } from './env.ts';
 import { db, now } from './env.ts';
 import { egress } from './http.ts';
 import { ingest, type Item, type NewItem } from './knowledge.ts';
@@ -24,7 +24,7 @@ export function relation(question: string): Relation | null {
   return null;
 }
 /** Knowledge Graph Agent: a relação já conhecida responde direto, qualquer que seja a frase. */
-export const fromGraph = (e: Env, r: Relation): Promise<Item | null> => db.one<Item>(e, "SELECT k.* FROM edges g JOIN knowledge k ON k.id=g.knowledge_id WHERE g.subject=? AND g.predicate=? AND k.status='active' AND (k.expires_at IS NULL OR k.expires_at>?)", fold(r.subject), r.predicate, now());
+export const graphOf = (e: Env, r: Relation): Statement => db.st(e, "SELECT k.* FROM edges g JOIN knowledge k ON k.id=g.knowledge_id WHERE g.subject=? AND g.predicate=? AND k.status='active' AND (k.expires_at IS NULL OR k.expires_at>?)", fold(r.subject), r.predicate, now());
 
 const headers = (e: Env): Record<string, string> => ({ 'user-agent': e.HTTP_USER_AGENT ?? 'NexusKnowledge/1.0 (assistant; cached lookups)', accept: 'application/json' });
 async function get(e: Env, url: string, signal?: AbortSignal): Promise<any> {
@@ -37,7 +37,9 @@ const query = (o: Record<string, string>): string => new URLSearchParams({ forma
 async function wikidata(e: Env, r: Relation, lang: string, v: Volatility, signal?: AbortSignal): Promise<NewItem[]> {
   const api = 'https://www.wikidata.org/w/api.php?', found = await get(e, api + query({ action: 'wbsearchentities', search: r.subject, language: lang, uselang: lang, limit: '1', type: 'item' }), signal);
   const id = found.search?.[0]?.id; if (!/^Q\d+$/.test(id ?? '')) return [];
-  if (!tokens(found.search[0].label ?? '').some((w: string) => tokens(r.subject).includes(w))) return [];
+  const said = tokens(r.subject), named = tokens(`${found.search[0].label ?? ''} ${found.search[0].match?.text ?? ''}`);
+  // Nascimento e morte são de uma pessoa certa: "João Silva" não serve para quem perguntou por "João Pereira".
+  if (!(r.kind === 'time' ? said.every((w) => named.includes(w)) : said.some((w) => named.includes(w)))) return [];
   const entity = (await get(e, api + query({ action: 'wbgetentities', ids: id, props: 'labels|claims', languages: `${lang}|pt|en` }), signal)).entities?.[id];
   const label = (x: any): string => x?.labels?.[lang]?.value ?? x?.labels?.pt?.value ?? x?.labels?.en?.value ?? '';
   const claims = ((entity?.claims?.[r.property] ?? []) as any[]).filter((c) => c.rank !== 'deprecated' && !c.qualifiers?.P582 && c.mainsnak?.datavalue);
@@ -52,8 +54,13 @@ async function wikidata(e: Env, r: Relation, lang: string, v: Volatility, signal
 }
 async function wikipedia(e: Env, terms: string, lang: string, v: Volatility, signal?: AbortSignal): Promise<NewItem[]> {
   const j = await get(e, `https://${lang}.wikipedia.org/w/api.php?` + query({ action: 'query', generator: 'search', gsrsearch: terms, gsrlimit: '6', prop: 'extracts|info|pageprops', exintro: '1', explaintext: '1', exlimit: '6', inprop: 'url', ppprop: 'disambiguation', redirects: '1' }), signal);
-  return ((j.query?.pages ?? []) as any[]).filter((p) => p.extract && !(p.pageprops && 'disambiguation' in p.pageprops) && new URL(p.fullurl).hostname === `${lang}.wikipedia.org`).sort((a, b) => a.index - b.index)
-    .map((p) => ({ title: p.title, body: p.extract, source: 'Wikipédia', license: 'CC BY-SA 4.0', url: p.fullurl, author: 'Colaboradores da Wikipédia', language: lang, published_at: String(p.touched ?? '').slice(0, 10), ttl: ttlSeconds(v) }));
+  return near(terms, ((j.query?.pages ?? []) as any[]).filter((p) => p.extract && !(p.pageprops && 'disambiguation' in p.pageprops) && new URL(p.fullurl).hostname === `${lang}.wikipedia.org`).sort((a, b) => a.index - b.index)
+    .map((p) => ({ title: p.title, body: p.extract, source: 'Wikipédia', license: 'CC BY-SA 4.0', url: p.fullurl, author: 'Colaboradores da Wikipédia', language: lang, published_at: String(p.touched ?? '').slice(0, 10), ttl: ttlSeconds(v) })));
+}
+/** A busca da enciclopédia devolve seis artigos. Ficam os três primeiros e os que têm no título todas as palavras do assunto: cada item guardado custa umas seis linhas da cota do banco. */
+function near(terms: string, list: NewItem[]): NewItem[] {
+  const want = tokens(terms), exact = (t: string): boolean => { const have = tokens(t.replace(/\(.*?\)/, '')); return want.length > 0 && have.length <= want.length && have.every((w) => want.includes(w)); };
+  return list.filter((x, i) => i < 3 || exact(x.title));
 }
 /** Só dados bibliográficos: título, autores, ano e DOI. Resumos e textos podem ter outra licença. */
 async function crossref(e: Env, terms: string, signal?: AbortSignal): Promise<NewItem[]> {

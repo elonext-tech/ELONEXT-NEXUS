@@ -75,7 +75,7 @@ describe('App Check', () => {
   test('primeiro só mede; ligado, recusa quem não prova o aplicativo', async () => {
     await start({ FIREBASE_PROJECT_NUMBER: '123', FIREBASE_ANDROID_APP_IDS: good.sub }); n.net = () => jwks; const { token } = await n.device();
     expect((await ask(token)).status).toBe(200); expect((await ask(token, jwt(good))).status).toBe(200); expect((await ask(token, jwt({ ...good, aud: ['projects/9'] }))).status).toBe(200);
-    const seen = async (k: string) => (await n.sql('SELECT value FROM metrics WHERE name=?', 'appcheck.android.' + k))[0]?.value; expect([await seen('missing'), await seen('ok'), await seen('invalid')]).toEqual([2, 1, 1]);   // o cadastro também conta
+    const seen = async (k: string) => (await n.sql('SELECT value FROM metric_days WHERE name=?', 'appcheck.android.' + k))[0]?.value; expect([await seen('missing'), await seen('ok'), await seen('invalid')]).toEqual([2, 1, 1]);   // o cadastro também conta
     await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.android','on')");
     for (const bad of [undefined, jwt({ ...good, iss: 'https://firebaseappcheck.googleapis.com/9' }), jwt({ ...good, exp: now - 1 }), jwt(good, 'k1', generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)]) expect((await ask(token, bad)).status).toBe(403);
     expect((await ask(token, jwt(good))).status).toBe(200);
@@ -86,7 +86,7 @@ test('App Check: Google fora do ar não derruba ninguém enquanto só mede, e ca
   await start({ FIREBASE_PROJECT_NUMBER: '123' }); n.net = () => ({ status: 503 }); const check = jwt({ iss: 'https://firebaseappcheck.googleapis.com/123', aud: ['projects/123'], exp: now + 3000 }), { token } = await n.device();
   expect((await n.ask(token, 'oi', {}, { 'x-firebase-appcheck': check })).status).toBe(200);
   for (let i = 0; i < 15; i++) await n.call('POST', '/v1/devices/register', { platform: 'web', invite: 'x' }, { headers: { 'cf-connecting-ip': '9.9.9.9' } });
-  expect((await n.sql("SELECT value FROM metrics WHERE name='appcheck.web.missing'"))[0]?.value).toBe(10);
+  expect((await n.sql("SELECT value FROM metric_days WHERE name='appcheck.web.missing'"))[0]?.value).toBe(10);
 });
 
 describe('painel', () => {

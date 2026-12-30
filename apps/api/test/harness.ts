@@ -7,6 +7,10 @@ const root = new URL('../', import.meta.url);
 let bundle: Promise<string> | undefined;
 const code = () => (bundle ??= build({ entryPoints: [new URL('src/worker.ts', root).pathname], bundle: true, format: 'esm', target: 'es2022', write: false }).then((r) => r.outputFiles[0]!.text));
 
+/** Com `AI: 'on'`, o binding do Workers AI vira uma chamada a https://ai.test, que o teste responde. */
+let withAi: Promise<string> | undefined;
+const aiCode = () => (withAi ??= build({ stdin: { contents: `import w from './src/worker.ts'; const AI = { run: async (model, input) => { const r = await fetch('https://ai.test/run', { method: 'POST', body: JSON.stringify({ model, input }) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; } }; const kept = new WeakMap(); const on = (e) => { let x = kept.get(e); if (!x) kept.set(e, x = { ...e, AI }); return x; }; export default { fetch: (r, e, c) => w.fetch(r, on(e), c) };`, resolveDir: new URL('.', root).pathname, loader: 'js' }, bundle: true, format: 'esm', target: 'es2022', write: false }).then((r) => r.outputFiles[0]!.text));
+
 export const ORIGIN = 'https://nexus.test';
 export const SECRETS = { INVITE_CODE: 'convite-de-teste', ADMIN_TOKEN: 'segredo-do-painel-com-32-caracteres!', ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP', ADMIN_RECOVERY: 'on' };
 type Net = (url: URL, body: any, headers: Headers) => { status?: number; json?: unknown; sse?: unknown[]; headers?: Record<string, string>; delay?: number } | undefined;
@@ -16,10 +20,10 @@ export class Nexus {
   bodies: any[] = [];
   net: Net = () => undefined;
   mf!: Miniflare;
-  static async start(vars: Record<string, string> = {}): Promise<Nexus> {
+  static async start({ AI, ...vars }: Record<string, string> = {}): Promise<Nexus> {
     const n = new Nexus();
     n.mf = new Miniflare(convertV4MiniflareOptions({
-      modules: true, script: await code(), compatibilityDate: '2026-12-01', d1Databases: ['DB'], kvNamespaces: ['HOT'],
+      modules: true, script: await (AI ? aiCode() : code()), compatibilityDate: '2026-12-01', d1Databases: ['DB'], kvNamespaces: ['HOT'],
       bindings: { ...SECRETS, FLAGS_TTL_MS: '0', ...vars },
       outboundService: async (req: any) => {
         const url = new URL(req.url); n.calls.push(url.hostname);

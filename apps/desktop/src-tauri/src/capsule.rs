@@ -40,7 +40,7 @@ pub fn setup(app: &AppHandle) {
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
             let a = app.clone();
-            if app.run_on_main_thread(move || { cover(&a, |_| {}); rescue(&a); }).is_err() { break; }
+            if app.run_on_main_thread(move || { cover(&a, |_| {}); rescue(&a); crate::stay::rest(&a); }).is_err() { break; }
         });
     }
 }
@@ -72,9 +72,10 @@ pub fn cover(app: &AppHandle, f: impl FnOnce(&mut Capsule)) {
     let Some((c, w)) = change(app, |c| { f(c); c.clone() }).zip(window(app)) else { return };
     let visible = w.is_visible();
     if c.ready && !c.front && !c.state.is_empty() && !fullscreen() {
-        if !visible.unwrap_or(true) { arrange(app); let _ = w.show(); }
+        if !visible.unwrap_or(true) { arrange(app); let _ = w.show(); crate::stay::rest(app); }
     } else if visible.unwrap_or(true) {
         let _ = w.hide();
+        crate::stay::rest(app);
         if change(app, |c| std::mem::take(&mut c.panel)) == Some(true) { let _ = app.emit_to("ghost", "closed", ()); }
     }
 }
