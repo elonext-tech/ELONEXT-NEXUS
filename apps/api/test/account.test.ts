@@ -50,6 +50,22 @@ describe('acesso', () => {
 });
 
 describe('memória pessoal', () => {
+  test('com a memória cheia ainda dá para editar e apagar; só o que faz crescer é recusado', async () => {
+    const d = await n.device(), send = (...changes: unknown[]) => n.call('POST', '/v1/sync', { since: 0, limit: 1, changes }, { token: d.token });
+    expect((await send(note('a', 'um'), note('b', 'dois'))).status).toBe(200);
+    const [{ account_id: id }] = await n.sql("SELECT account_id FROM sync_items WHERE id='a' ORDER BY updated_at DESC, rowid DESC LIMIT 1") as [{ account_id: string }];
+    const fill = (from: number, to: number, gone: number) => n.sql(`WITH RECURSIVE c(i) AS (SELECT ${from} UNION ALL SELECT i+1 FROM c WHERE i<${to}) INSERT INTO sync_items(account_id,collection,id,data,rev,deleted,updated_at) SELECT ?,'note','x'||i,NULL,0,${gone},0 FROM c`, id);
+    await fill(1, 4998, 0);
+    expect((await send(note('c', 'não cabe'))).json.code).toBe('quota_exhausted');
+    // Apagar com a revisão errada vira conflito e não apaga: não pode abrir vaga para outro item.
+    expect((await send({ collection: 'note', id: 'x2', base_rev: 99, deleted: true }, note('c', 'fura o teto'))).json.code).toBe('quota_exhausted');
+    const stale = await send(note('x2', 'edição atrasada', 99)); expect(stale.status).toBe(200); expect(stale.json.conflicts).toHaveLength(1);
+    const edit = await send(note('a', 'editado', 1)); expect(edit.status).toBe(200); expect(edit.json.conflicts).toEqual([]);
+    expect((await send({ collection: 'note', id: 'b', base_rev: 2, deleted: true })).status).toBe(200);
+    expect((await send(note('c', 'agora cabe'))).status).toBe(200); expect((await send(note('d', 'cheia de novo'))).json.code).toBe('quota_exhausted');
+    await fill(5000, 19998, 1); await n.sql("DELETE FROM sync_items WHERE account_id=? AND id='x1'", id); await n.sql("INSERT INTO sync_items SELECT account_id,collection,'y1',data,rev,1,updated_at FROM sync_items WHERE account_id=? AND id='x5000'", id);
+    expect((await send(note('e', 'os apagados também têm teto'))).json.code).toBe('quota_exhausted'); expect((await send({ collection: 'note', id: 'c', base_rev: 5, deleted: true })).status).toBe(200);
+  });
   test('sincroniza entre dois aparelhos da mesma conta', async () => {
     const a = await n.device(); const code = (await n.call('POST', '/v1/devices/link', undefined, { token: a.token })).json.code;
     const b = (await n.call('POST', '/v1/devices/register', { platform: 'windows', link_code: code })).json; expect(b.account_id).toBe(a.account_id);

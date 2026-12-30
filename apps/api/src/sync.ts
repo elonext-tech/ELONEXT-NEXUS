@@ -5,7 +5,8 @@ import type { Principal } from './auth.ts';
 interface Change { collection: string; id: string; base_rev: number; deleted?: boolean; data?: Record<string, unknown> }
 interface Row { collection: string; id: string; data: string | null; rev: number; deleted: number; updated_at: number }
 const view = (r: Row) => ({ collection: r.collection, id: r.id, rev: r.rev, deleted: !!r.deleted, ...(r.data ? { data: JSON.parse(r.data) } : {}), updated_at: r.updated_at });
-const MAX_ITEMS = 5000, MAX_ITEM = 16_000;
+/** Os apagados ficam só como aviso para os outros aparelhos; o segundo teto é deles e dos vivos juntos. */
+const MAX_ITEMS = 5000, MAX_ROWS = 20_000, MAX_ITEM = 16_000;
 
 /** Cada mudança diz sobre qual versão foi feita. Se o servidor já tem outra, nada é sobrescrito: volta como conflito para o aparelho decidir. */
 export async function sync(e: Env, who: Principal, b: { since: number; limit?: number; changes?: Change[] }) {
@@ -17,8 +18,13 @@ export async function sync(e: Env, who: Principal, b: { since: number; limit?: n
   }
   const conflicts: Row[] = [];
   if (ok.length) {
-    if (((await db.one<{ n: number }>(e, 'SELECT COUNT(*) n FROM sync_items WHERE account_id=?', who.accountId))?.n ?? 0) + ok.length > MAX_ITEMS) throw new ApiError('quota_exhausted', 'A memória sincronizada está cheia.');
     const j = JSON.stringify(ok), F = (k: string) => `json_extract(j.value,'$.${k}')`;
+    // Só o que faz a memória crescer esbarra no teto: editar e apagar continuam valendo com ela cheia.
+    const [size, found] = [(await db.one<{ n: number; live: number }>(e, 'SELECT COUNT(*) n,COALESCE(SUM(deleted=0),0) live FROM sync_items WHERE account_id=?', who.accountId))!,
+      new Map((await db.all<{ k: number; rev: number; deleted: number }>(e, `SELECT j.key k,s.rev,s.deleted FROM json_each(?2) j JOIN sync_items s ON s.account_id=?1 AND s.collection=${F('c')} AND s.id=${F('i')}`, who.accountId, j)).map((s) => [Number(s.k), s]))];
+    let more = 0, grows = 0;   // o que vai virar conflito não muda nada, então não conta
+    ok.forEach((x, k) => { const s = found.get(k); if (!s) more++; else if (s.rev !== x.b) return; grows += (x.x ? 0 : 1) - (s && !s.deleted ? 1 : 0); });
+    if ((grows > 0 && size.live + grows > MAX_ITEMS) || (more > 0 && size.n + more > MAX_ROWS)) throw new ApiError('quota_exhausted', 'A memória sincronizada está cheia.');
     const r = await e.DB.batch<any>([   // uma transação: a revisão sobe e os itens entram juntos
       db.st(e, `SELECT s.* FROM json_each(?2) j JOIN sync_items s ON s.account_id=?1 AND s.collection=${F('c')} AND s.id=${F('i')} WHERE s.rev<>${F('b')}`, who.accountId, j),
       db.st(e, 'UPDATE accounts SET rev=rev+?2 WHERE id=?1', who.accountId, ok.length),
