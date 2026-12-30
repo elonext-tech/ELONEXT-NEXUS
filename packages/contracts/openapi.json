@@ -3271,6 +3271,78 @@
     }
    }
   },
+  "/admin/v1/channels": {
+   "get": {
+    "summary": "Canais Beta e Estável, revisões, conta de teste e erros relatados",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Publica no Beta, registra o teste, promove ou restaura o Estável",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminChannel"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/admin/v1/personality": {
    "get": {
     "summary": "Personalidade em vigor, estilos e revisões",
@@ -4965,6 +5037,49 @@
     },
     "required": [
      "expected_revision"
+    ],
+    "additionalProperties": false
+   },
+   "AdminChannel": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "publish",
+       "result",
+       "promote",
+       "restore"
+      ]
+     },
+     "revision": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Em restore, 0 desliga todos os recursos novos do Estável."
+     },
+     "features": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+       "type": "string",
+       "maxLength": 40
+      }
+     },
+     "ok": {
+      "type": "boolean"
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "expected_stable": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "action"
     ],
     "additionalProperties": false
    },

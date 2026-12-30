@@ -77,7 +77,7 @@ export class NexusClient {
   changeOperation = (id: string, b: { state: 'claim' | 'queued' | 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'canceled'; lease?: string; code?: string; progress?: number; result?: string }) => this.json<Operation>('POST', '/v1/operations/' + id, b);
   report = (b: { consent: true; checks: Array<{ id: string; state: 'ok' | 'warn' | 'fail' | 'unknown'; code?: string; value?: number }>; events?: Array<{ code: string; count: number }>; app_version?: string }) => this.json<{ id: string; expires_at: number }>('POST', '/v1/diagnostics', b);
   linkGoogle = (id_token: string) => this.json<{ account_id: string }>('POST', '/v1/account/firebase', { id_token });
-  account = () => this.json<{ id: string; device_id: string; google?: boolean; settings: Settings }>('GET', '/v1/account');
+  account = () => this.json<{ id: string; device_id: string; google?: boolean; settings: Settings; channel?: 'beta' | 'stable'; revision?: number; features?: string[] }>('GET', '/v1/account');
   settings = (s: Settings) => this.json<{ id: string; settings: Settings }>('PATCH', '/v1/account', s);
   devices = () => this.json<{ current: string; items: Array<{ id: string; platform: string; name: string | null; created_at: number }> }>('GET', '/v1/devices');
   removeDevice = (id: string) => this.json('DELETE', '/v1/devices/' + id);

@@ -26,7 +26,7 @@ export function burst(key: string, limit: number): boolean {
 export const used = async (e: Env, bucket: string): Promise<number> => (await db.one<{ used: number }>(e, 'SELECT used FROM quota WHERE bucket=? AND win=?', bucket, today()))?.used ?? 0;
 
 export const DEFAULT_FLAGS: Record<string, string> = {
-  'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', registration: 'invite', 'registration.google': 'open',
+  'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', 'news.enabled': 'on', 'weather.enabled': 'on', 'beta.enabled': 'on', registration: 'invite', 'registration.google': 'open',
   'limits.ask_per_minute': '20', 'limits.ask_per_day': '300',
   // Medido em scripts/carga.ts: até 19 linhas gravadas no D1 por pergunta, e o plano gratuito dá 100 mil por dia.
   // Chamadas a modelos por conta: a cota gratuita é uma só, e sem este teto uma pessoa gastaria a de todas.
@@ -37,7 +37,7 @@ export const DEFAULT_FLAGS: Record<string, string> = {
   // Tentativas, contadas antes de ler o áudio: silêncio e recusa também custam linhas gravadas (umas oito por tentativa).
   'limits.voice_tries_per_day': '1500', 'limits.voice_tries_per_account': '150',
 };
-const FLAG_KEYS = /^(?:ask|research|models|vectors|voice)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
+const FLAG_KEYS = /^(?:ask|research|models|vectors|voice|news|weather|beta)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
 /** A personalidade guarda uma linha por revisão; a em vigor é a de número maior. */
 const newest = (v: Record<string, string>, key: string, value: string): void => { const n = Number(key.slice(12)); if (n > Number(v['personality.at'] ?? 0)) { v['personality.at'] = String(n); v.personality = value; } };
 export const dropFlags = (): void => { cache = undefined; };
@@ -45,7 +45,7 @@ let cache: { at: number; for: Env; v: Record<string, string> } | undefined;
 /** {@code fresh}: o painel lê direto do banco; com a cópia de 30 segundos, um ajuste recém-salvo parecia desfeito. */
 export async function flags(e: Env, fresh = false): Promise<Record<string, string>> {
   if (!fresh && cache && cache.for === e && Date.now() - cache.at < Number(e.FLAGS_TTL_MS ?? 30_000)) return cache.v;
-  const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, "SELECT key,value FROM flags WHERE key NOT LIKE 'publisher.%'")) r.key.startsWith('personality.') ? newest(v, r.key, r.value) : v[r.key] = r.value; delete v['personality.at'];
+  const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, "SELECT key,value FROM flags WHERE key NOT LIKE 'publisher.%' AND key NOT LIKE 'revision.%'")) r.key.startsWith('personality.') ? newest(v, r.key, r.value) : v[r.key] = r.value; delete v['personality.at'];
   cache = { at: Date.now(), for: e, v }; return v;
 }
 export async function setFlag(e: Env, key: string, value: string): Promise<void> {

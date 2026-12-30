@@ -24,12 +24,12 @@ export function problems(env: Env, partial = false): string[] {
 }
 /** Configuração com os recursos reais; os comentários e o resto do arquivo do projeto continuam valendo. */
 interface Binding { name: string; type: string; store_id?: string; secret_name?: string }
-const ABOUT = /FIREBASE|CAPTCHA|APP_?CHECK/i, KNOWN = new Set([...SECRETS.need, ...SECRETS.extra, 'DATABASE', 'NEXUS_ENV', 'ADMIN_EMAIL', 'ADMIN_RECOVERY', 'DEPLOY_SEEN']);
+const ABOUT = /FIREBASE|CAPTCHA|APP_?CHECK/i, KNOWN = new Set([...SECRETS.need, ...SECRETS.extra, 'DATABASE', 'NEXUS_ENV', 'ADMIN_EMAIL', 'BETA_EMAIL', 'ADMIN_RECOVERY', 'DEPLOY_SEEN', 'DEPLOY_COMMIT']);
 /** Publicar troca todas as ligações: as do Secrets Store precisam ir junto, ou somem. DEPLOY_SEEN guarda só nomes, para a central dizer onde cada um estava. */
 export function configure(jsonc: string, ids: { d1: string; kv: string }, there: Binding[] = [], build: Env = {}): Record<string, any> {
   const c = JSON.parse(jsonc.replace(/^\s*\/\/.*$/gm, '')); c.d1_databases[0].database_id = ids.d1; c.kv_namespaces[0].id = ids.kv;
   const far = there.filter((b) => b.type === 'secrets_store_secret'); if (far.length) c.secrets_store_secrets = far.map((b) => ({ binding: b.name, store_id: b.store_id, secret_name: b.secret_name }));
-  c.vars = { ...c.vars, DEPLOY_SEEN: JSON.stringify({ worker: there.filter((b) => ABOUT.test(b.name) ? b.name !== 'DEPLOY_SEEN' : /^(?:plain_text|secret_text|secrets_store_secret|json)$/.test(b.type) && !KNOWN.has(b.name)).map((b) => `${b.name}:${b.type}`).sort(), build: Object.keys(build).filter((k) => ABOUT.test(k) && build[k]?.trim()).sort() }) }; return c;
+  c.vars = { ...c.vars, ...(/^[0-9a-f]{40}$/.test(build.WORKERS_CI_COMMIT_SHA ?? '') ? { DEPLOY_COMMIT: build.WORKERS_CI_COMMIT_SHA } : {}), DEPLOY_SEEN: JSON.stringify({ worker: there.filter((b) => ABOUT.test(b.name) ? b.name !== 'DEPLOY_SEEN' : /^(?:plain_text|secret_text|secrets_store_secret|json)$/.test(b.type) && !KNOWN.has(b.name)).map((b) => `${b.name}:${b.type}`).sort(), build: Object.keys(build).filter((k) => ABOUT.test(k) && build[k]?.trim()).sort() }) }; return c;
 }
 async function main(): Promise<void> {
   const env = process.env, bad = problems(env, process.argv.includes('--parcial')), all = chosen(env); if (bad.length) throw new Error(bad.join('\n'));

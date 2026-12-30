@@ -26,7 +26,7 @@ interface Out { state: State; detail: Record<string, unknown>; keep?: Record<str
 interface Ctx { e: Env; f: Record<string, string>; kept: Record<string, any>; /** Perguntas feitas e tokens gastos no passo, contados onde acontecem. */ used: { asks: number; tokens: number } }
 const out = (ok: boolean, detail: Record<string, unknown>, keep?: Record<string, unknown>): Out => ({ state: ok ? 'ok' : 'failed', detail, ...(keep ? { keep } : {}) });
 const person = (c: Ctx, k: 'a' | 'b'): Principal => { const p = c.kept[k]; if (!p) throw new Error('sem contas de teste'); return { accountId: p.account, deviceId: p.device, platform: 'web', settings: {} }; };
-const EXTERNAL = /^(?:modelo:(?!quota_exhausted|no_provider)|wikipedia|wikidata|crossref|commons|ibge|worldbank|noticias)/;
+const EXTERNAL = /^(?:modelo:(?!quota_exhausted|no_provider)|wikipedia|wikidata|crossref|commons|ibge|worldbank|noticias|clima:falhou)/;
 const measured = (a: Answer) => ({ route: a.route, ms: a.latency_ms, external: a.steps!.filter((s) => EXTERNAL.test(s)).length, tokens: a.steps!.reduce((n, s) => n + (Number(s.match(/^tokens:(\d+)$/)?.[1]) || 0), 0), sources: a.citations.length, learned: a.learned, steps: a.steps });
 const say = async (c: Ctx, who: 'a' | 'b', question: string, f = c.f): Promise<Answer> => { const a = await ask(c.e, f, person(c, who), { question }); c.used.asks++; c.used.tokens += tokensOf(a); return a; };
 /** Passos que conferem o conteúdo da resposta. Os outros provam que o serviço funciona, não que uma resposta está certa. */
@@ -123,7 +123,7 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
   understands('palavra_com_varios_sentidos', 'O que é mercúrio?', (a, t) => /planeta/.test(t) && /elemento|metal/.test(t)),
   ['agentes.raciocinio', async (c) => {
     const w = await say(c, 'a', 'O que pesa mais, 1 kg de ferro ou 1 kg de algodão?'), q = await say(c, 'a', 'Qual o próximo número da sequência 2, 4, 8, 16?'), x = await say(c, 'a', 'O que é FF?'), p = await say(c, 'a', 'Qual a previsão do tempo para amanhã?');
-    return out(/pesam o mesmo/.test(w.text) && q.text.startsWith('32') && x.notice === 'clarify' && p.kind === 'unavailable' && [w, q, x, p].every((a) => !measured(a).external), { weight: w.text, sequence: q.text, ff: x.text, forecast: p.text, external: 0 });
+    return out(/pesam o mesmo/.test(w.text) && q.text.startsWith('32') && x.notice === 'clarify' && (p.kind === 'unavailable' || p.text.startsWith('De qual cidade?')) && [w, q, x, p].every((a) => !measured(a).external), { weight: w.text, sequence: q.text, ff: x.text, forecast: p.text, external: 0 });
   }],
   understands('cerebro.2', 'Como funciona o cérebro humano?', (a, t) => a.kind === 'answer' && /neuroni|nervos/.test(t) && !/institut/.test(t + normalize(a.citations.map((k) => k.title).join(' '))) && finished(a) && honest(a)),
   understands('ram.3', 'O que é memória RAM?', (a, t) => a.kind === 'answer' && /memoria/.test(t) && /volatil|temporari|acesso|processador/.test(t) && finished(a) && honest(a)),
