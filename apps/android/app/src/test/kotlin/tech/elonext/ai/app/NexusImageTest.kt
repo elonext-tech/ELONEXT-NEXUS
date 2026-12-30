@@ -38,7 +38,7 @@ class NexusImageTest {
     private fun texts(v: View): List<String> = (if (v is TextView) listOf(v.text.toString()) else emptyList()) + (if (v is ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else emptyList())
 
     @Test fun theCopyThatLeavesIsSmall() {
-        val out = Nexus.small(photo(3000, 1500))
+        val out = Nexus.small(photo(3000, 1500), arrayOfNulls(1))
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(out, 0, out.size, o)
         assertEquals("image/jpeg", o.outMimeType)

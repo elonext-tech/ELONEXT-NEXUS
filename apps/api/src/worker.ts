@@ -21,6 +21,7 @@ import { exportPage, maintain, restore } from './maintenance.ts';
 import { changeOperation, createOperation, listOperations } from './operations.ts';
 import { begin, changeRelease, download, latest, listReleases, pieces, published, putPart } from './releases.ts';
 import { announce, attested, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
+import { changePersonality, chosen, personalityView, previewPersonality } from './personality.ts';
 import { changePublisher, pair, publisher, publishers } from './publisher.ts';
 import { Trace, changeAccount, live, liveNode, rolesIn } from './live.ts';
 import { listAccounts, voiceView, windowView } from './panel.ts';
@@ -145,7 +146,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/knowledge/status': { GET: device(async (c) => json(await knowledgeStatus(c.e))) },
   '/v1/account': {
     GET: device(async (c, who) => { const t = c.r.headers.get('authorization') ? '' : cookie(c.r, COOKIE); return json({ id: who.accountId, device_id: who.deviceId, google: !!who.google, settings: who.settings }, t ? { 'set-cookie': setCookie(COOKIE, t, SESSION) } : {}); }),
-    PATCH: device(async (c, who) => { const { body } = await readBody<Settings>(c.r, 'Settings', 4 * KB), settings = { ...who.settings, ...body }; await db.run(c.e, 'UPDATE accounts SET settings=? WHERE id=?', JSON.stringify(settings), who.accountId); return json({ id: who.accountId, settings }); }),
+    PATCH: device(async (c, who) => { const { body } = await readBody<Settings>(c.r, 'Settings', 4 * KB), settings = { ...who.settings, ...body, ...(body.personality ? { personality: chosen(body.personality) } : {}) }; await db.run(c.e, 'UPDATE accounts SET settings=? WHERE id=?', JSON.stringify(settings), who.accountId); return json({ id: who.accountId, settings }); }),
     DELETE: device(async (c, who) => { await deleteAccount(c.e, who); return json({ ok: true }, { 'set-cookie': setCookie(COOKIE, '', 0) }); }),
   },
   '/v1/account/export': { GET: device(async (c, who) => json(await exportAccount(c.e, who), { 'content-disposition': 'attachment; filename="elonext-dados.json"' })) },
@@ -168,6 +169,8 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/reviews': { GET: owner(async (c) => json(await listReviews(c.e))) },
   '/admin/v1/reviews/:id': { POST: sensitive(async (c) => { const { body } = await readBody<{ action: 'right' | 'wrong' | 'fix'; text?: string }>(c.r, 'AdminReview', 20 * KB); return json(await resolveReview(c.e, c.id, body)); }) },
   '/admin/v1/flags': { POST: sensitive(async (c) => { const { body } = await readBody<{ key: string; value: string }>(c.r, 'AdminFlag', 2 * KB); await setFlag(c.e, body.key, body.value); await audit(c.e, 'administrador', 'ajuste', body.key, body.value); return json({ ok: true }); }) },
+  '/admin/v1/personality': { GET: owner(async (c) => json(await personalityView(c.e))), POST: sensitive(async (c) => json(await changePersonality(c.e, (await readBody<any>(c.r, 'AdminPersonality', KB)).body))) },
+  '/admin/v1/personality/preview': { POST: owner(async (c) => json(await previewPersonality(c.e, (await readBody<any>(c.r, 'AdminPersonalityPreview', KB)).body))) },
   '/admin/v1/audit': { GET: owner(async (c) => json({ items: await db.all(c.e, 'SELECT at,actor,action,target,detail FROM audit ORDER BY id DESC LIMIT 100') })) },
   '/admin/v1/export': { GET: sensitive(async (c) => { const p = await exportPage(c.e, Number(c.url.searchParams.get('after')) || 0); await audit(c.e, 'administrador', 'exportar', '', `${p.items} itens`); return new Response(p.ndjson, { headers: { ...BASE_HEADERS, 'content-type': 'application/x-ndjson; charset=utf-8', 'x-sha256': p.sha256, ...(p.next ? { 'x-next': String(p.next) } : {}) } }); }) },
   '/admin/v1/restore': { POST: sensitive(async (c) => { const { body } = await readBody<{ ndjson: string; sha256?: string }>(c.r, 'AdminRestore', 1500 * KB); return json(await restore(c.e, body.ndjson, body.sha256, 'administrador')); }) },

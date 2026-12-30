@@ -135,19 +135,21 @@ final class Nexus {
     /** What the central says about one picture the owner asked about. Nothing is sent without the owner's permission. Blocks. */
     String look(byte[] picture, String question) throws IOException {
         if (!images()) throw new Unseen(connected() ? "Não enviei a imagem. Para eu descrever imagens, ligue \"Enviar imagens quando eu pedir\" em Ajustes › Sincronização NEXUS." : "Descrever imagens depende da NEXUS. Conecte à NEXUS em Ajustes.");
-        byte[] jpeg = small(picture);
+        String[] hint = new String[1];
+        byte[] jpeg = small(picture, hint);
         tech.elonext.ai.knowledge.CentralSource.Answer a;
         try { a = central.look(tech.elonext.ai.security.Redactor.redact(question), android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)); }
         catch (IOException e) { core.ai.audit.record("nexus", "app", "imagem sem resposta da central"); throw new Unseen(words(e)); }
         finally { java.util.Arrays.fill(jpeg, (byte) 0); }
         core.ai.audit.record("nexus", "app", "uma imagem enviada à central a pedido do dono");
-        if (a.text.isEmpty() || tech.elonext.ai.security.InjectionGuard.suspicious(a.text)) throw new Unseen("A NEXUS não conseguiu descrever a imagem agora. Tente de novo daqui a pouco.");
+        if (a.text.isEmpty() || tech.elonext.ai.security.InjectionGuard.suspicious(a.text)) throw new Unseen("A NEXUS não conseguiu descrever a imagem agora. " + (hint[0] == null ? "Tente de novo daqui a pouco." : hint[0]));
         return a.text;
     }
 
     /** A smaller upright copy, drawn again: the place, the date and the camera written in the file stay on the phone. */
-    static byte[] small(byte[] picture) throws IOException {
+    static byte[] small(byte[] picture, String[] hint) throws IOException {
         tech.elonext.ai.vision.RgbImage img = ImageSource.decode(picture, Vision.MAX_PIXELS);
+        hint[0] = tech.elonext.ai.vision.CaptureQuality.hint(tech.elonext.ai.vision.CaptureQuality.inspect(img.argb, img.width, img.height));
         android.graphics.Bitmap whole = android.graphics.Bitmap.createBitmap(img.argb, img.width, img.height, android.graphics.Bitmap.Config.ARGB_8888);
         java.util.Arrays.fill(img.argb, 0);
         double k = Math.min(1, SIDE / (double) Math.max(img.width, img.height));

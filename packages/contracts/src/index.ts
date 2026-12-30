@@ -15,6 +15,7 @@ const obj = (properties: Record<string, Schema>, required: string[] = [], descri
 const open = (s: Schema): Schema => ({ ...s, additionalProperties: true });   // respostas: o cliente ignora campo novo
 
 export const COLLECTIONS = ['preference', 'note', 'task', 'event', 'conversation'] as const;
+const STYLES = ['equilibrado', 'cordial', 'bem_humorado', 'direto', 'didatico', 'tecnico', 'calmo', 'motivador', 'casual', 'formal'] as const;
 export const schemas: Record<string, Schema> = {
   AskRequest: obj({
     question: str(4000, { minLength: 1 }), language: str(5, { enum: ['pt', 'en', 'es'] }), client_id: str(64, { pattern: '^[\\w-]*$' }),
@@ -39,7 +40,7 @@ export const schemas: Record<string, Schema> = {
   RegisterResponse: open(obj({ device_id: str(64), account_id: str(64), token: str(100) }, ['device_id', 'account_id'])),
   LinkResponse: open(obj({ code: str(20), expires_at: int() }, ['code', 'expires_at'])),
   FirebaseRequest: obj({ id_token: str(4000, { minLength: 20 }) }, ['id_token']),
-  Settings: obj({ sync_conversations: bool, sync_operations: { type: 'boolean', description: 'Permite pedir e acompanhar operações entre os aparelhos da conta.' }, share_default: bool, allow_training_providers: { type: 'boolean', description: 'Permite provedores gratuitos que podem usar o conteúdo para melhorar os modelos deles.' } }),
+  Settings: obj({ sync_conversations: bool, sync_operations: { type: 'boolean', description: 'Permite pedir e acompanhar operações entre os aparelhos da conta.' }, share_default: bool, personality: ref('Personality'), allow_training_providers: { type: 'boolean', description: 'Permite provedores gratuitos que podem usar o conteúdo para melhorar os modelos deles.' } }),
   SyncRequest: obj({
     since: int({ minimum: 0 }), limit: int({ minimum: 1, maximum: 500 }),
     changes: list(obj({ collection: str(20, { enum: COLLECTIONS }), id: str(64, { minLength: 1, pattern: '^[\\w-]+$' }), base_rev: int({ minimum: 0 }), deleted: bool, data: { type: 'object', additionalProperties: true } }, ['collection', 'id', 'base_rev']), 100),
@@ -66,6 +67,9 @@ export const schemas: Record<string, Schema> = {
   AdminLogin: obj({ token: str(200, { minLength: 1 }), totp: str(6, { pattern: '^\\d{6}$' }) }, ['token', 'totp']),
   AdminGoogle: obj({ id_token: str(4096, { minLength: 1 }) }, ['id_token']),
   AdminConfirm: obj({ totp: str(6, { pattern: '^\\d{6}$' }) }, ['totp']),
+  Personality: obj({ style: str(20, { enum: STYLES }), humor: int({ minimum: 0, maximum: 2 }), vocative: str(20, { enum: ['none', 'meu_rei', 'meu_bem', 'minha_rainha', 'princesa', 'senhor', 'senhora', 'amigo', 'amiga', 'chefe', 'campeao', 'campea', 'nome'] }), name: str(32), vocative_consent: { type: 'boolean', description: 'Sem ele, o tratamento e o nome não são guardados.' } }, [], 'Como o TITAN conversa com esta conta. Objeto vazio volta ao padrão.'),
+  AdminPersonality: obj({ expected_revision: int({ minimum: 0 }), enabled: bool, default_style: str(20, { enum: STYLES }), max_humor: int({ minimum: 0, maximum: 2 }), allow_vocatives: bool, rollback_to: int({ minimum: 1, description: 'Volta a esta revisão, criando uma nova. Os outros campos não valem.' }) }, ['expected_revision']),
+  AdminPersonalityPreview: obj({ situation: str(40, { minLength: 1 }), style: str(20, { enum: STYLES }), humor: int({ minimum: 0, maximum: 2 }) }, ['situation']),
   AdminFlag: obj({ key: str(60, { pattern: '^[a-z][a-z0-9_.-]*$' }), value: str(500) }, ['key', 'value']),
   AdminKnowledge: obj({ action: str(12, { enum: ['approve', 'reject', 'quarantine', 'edit', 'archive'] }), body: str(8000), reason: str(500) }, ['action']),
   AdminReview: obj({ action: str(5, { enum: ['right', 'wrong', 'fix'] }), text: str(4000) }, ['action']),
@@ -163,6 +167,9 @@ export const OPERATIONS: Op[] = [
   ['get', '/admin/v1/releases/{id}', 'Baixa o arquivo publicado, para conferir a entrega', null, 'File', 'admin'],
   ['put', '/admin/v1/releases/{id}', 'Envia um pedaço do arquivo (?part=0…)', null, 'Any', 'admin'],
   ['post', '/admin/v1/releases/{id}', 'Confere e publica, retira ou descarta', 'AdminReleaseAction', 'Any', 'admin'],
+  ['get', '/admin/v1/personality', 'Personalidade em vigor, estilos e revisões', null, 'Any', 'admin'],
+  ['post', '/admin/v1/personality', 'Muda a personalidade ou volta a uma revisão', 'AdminPersonality', 'Any', 'admin'],
+  ['post', '/admin/v1/personality/preview', 'Mostra a regra de uma situação, sem chamar IA', 'AdminPersonalityPreview', 'Any', 'admin'],
   ['get', '/admin/v1/packs', 'Pacotes de dados e leituras de hoje', null, 'Any', 'admin'],
   ['post', '/admin/v1/packs/{id}', 'Retira ou apaga um pacote', 'AdminPackAction', 'Any', 'admin'],
   ['get', '/admin/v1/publishers', 'Computadores autorizados a assinar', null, 'Any', 'admin'],

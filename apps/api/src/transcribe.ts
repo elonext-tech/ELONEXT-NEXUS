@@ -1,3 +1,4 @@
+import { refineFinalTranscript } from '@nexus/core/essentials/commands/index';
 import { normalize } from '@nexus/core';
 import { db, now, type Env } from './env.ts';
 import { ApiError, readBytes } from './http.ts';
@@ -52,7 +53,7 @@ export function spoken(r: { text?: unknown; segments?: unknown }, names: string[
   const text = String(r.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000), n = normalize(text); if (!/[\p{L}\d]/u.test(text) || GHOST.test(n)) return '';
   if (names.length > 1 && n === normalize(names.join(', ')) || n.startsWith(normalize(HINT))) return '';
   const seg = (Array.isArray(r.segments) ? r.segments : []) as Array<{ no_speech_prob?: number; avg_logprob?: number }>;
-  return seg.length && seg.every((s) => (s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1) ? '' : text;
+  return seg.length && seg.every((s) => (s.no_speech_prob ?? 0) > 0.6 && (s.avg_logprob ?? 0) < -1) ? '' : refineFinalTranscript(text);
 }
 const untilMidnight = (): number => 86_400 - (now() % 86_400);
 const HINT = 'Nomes que podem aparecer:';

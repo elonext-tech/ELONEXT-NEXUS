@@ -44,6 +44,7 @@ public enum GhostGesture implements GhostSheet {
         if (r.route == Response.Route.CLARIFY) return CURIOUS;
         if (r.route == Response.Route.KNOWLEDGE && !r.sources.isEmpty()) return FOUND;
         String t = Text.fold(r.text);
+        if (r.route == Response.Route.RULE && "tasks".equals(r.intent) && t.startsWith("tarefa concluida:")) return PROUD;
         for (String tool : r.tools) {
             if (tool.equals("reminder.create")) return REMEMBER;
             if (tool.equals("reminder.complete")) return PROUD;

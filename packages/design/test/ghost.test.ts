@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { css, type RobotState } from '../src/index.ts';
-import { alone, AWAKE, BREATH, breath, CLIPS, DEEP, frame, GESTURES, LOOK, NAP, PAUSE, SLEEP, SIZE, type Clip } from '../src/ghost.ts';
+import { alone, AWAKE, BREATH, breath, CLIPS, DEEP, frame, GESTURES, LOOK, NAP, PAUSE, SLEEP, SIZE, type Clip, type ClipName, type Gesture } from '../src/ghost.ts';
 const all: RobotState[] = ['idle', 'listening', 'thinking', 'executing', 'speaking', 'confirm', 'done', 'error', 'offline'];
 test('cada estado tem o seu movimento, e a folha de quadros existe no tamanho certo', () => {
   expect(new Set(all.map((s) => LOOK[s].clip)).size).toBe(all.length);
@@ -17,4 +17,15 @@ test('cada gesto tem a folha de quadros no tamanho certo', () => {
 });
 test('sozinho, só descansa depois de uma hora e só se concentra quando o trabalho demora; nunca enquanto ouve', () => {
   expect([alone('idle', NAP - 1), alone('idle', NAP), alone('idle', SLEEP), alone('thinking', DEEP - 1), alone('thinking', DEEP), alone('listening', SLEEP), alone('confirm', SLEEP), alone('offline', SLEEP)]).toEqual([null, 'nap', 'sleep', null, 'deep', null, null, null]);
+});
+
+/** Os 40 movimentos pedidos e quem faz cada um. O que não é quadro de animação aponta o código que o faz. */
+const MOVES: Array<ClipName | Gesture | [file: string, has: string]> = [
+  'idle', 'welcome', 'nap', 'sleep', 'wake', 'listening', 'thinking', 'speaking', 'message', 'curious', 'warning', 'executing', 'success', 'music',
+  ['apps/android/app/src/main/java/tech/elonext/ai/app/GhostOverlay.java', 'boolean still()'], ['packages/design/src/ghost.ts', "offline: { clip: 'silent'"], 'error', 'silent', ['apps/desktop/src-tauri/src/capsule.rs', 'fn ghost_stroll'], ['apps/desktop/src-tauri/src/capsule.rs', 'fullscreen()'],
+  'blink', 'stretch', 'yes', 'no', 'surprise', 'laugh', 'shy', 'proud', 'deep', 'search', 'found', 'remember', 'sync', 'back', 'reminder', ['apps/web/src/main.tsx', 'role="timer"'], ['apps/web/src/main.tsx', 'hush.current'], 'privacy', ['packages/design/src/ghost.ts', 'OPEN = 320'], 'bye',
+];
+test('os 40 movimentos do GHOST ONE têm quem os faça', () => {
+  expect(MOVES).toHaveLength(40);
+  for (const [i, m] of MOVES.entries()) expect(typeof m === 'string' ? m in CLIPS || m in GESTURES : readFileSync(new URL('../../../' + m[0], import.meta.url), 'utf8').includes(m[1]), `${i + 1}: ${m}`).toBe(true);
 });

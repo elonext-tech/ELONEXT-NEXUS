@@ -12,6 +12,12 @@ class GhostGestureTest {
         return GhostGesture.of(new Response("1", route, text, "x", 1, Arrays.asList(sources), tool == null ? null : Collections.singletonList(tool), null, null, 5, null));
     }
 
+    @Test void aFinishedTaskMakesItProudAndAMissingOneDoesNot() {
+        assertEquals(GhostGesture.PROUD, GhostGesture.of(new Response("1", Response.Route.RULE, "Tarefa concluída: ligar.", "tasks", 1, null, null, null, null, 5, null)));
+        assertNull(GhostGesture.of(new Response("1", Response.Route.RULE, "Achei mais de uma tarefa assim.", "tasks", 1, null, null, null, null, 5, null)));
+        assertNull(of(Response.Route.GENERATIVE, "Tarefa concluída: ligar.", null));
+    }
+
     @Test void everySheetHasTheRightSizeAndIsTheOneOfTheSite() throws Exception {
         for (GhostGesture g : GhostGesture.values()) {
             byte[] b = Files.readAllBytes(Paths.get("../../app/src/main/assets", g.file()));

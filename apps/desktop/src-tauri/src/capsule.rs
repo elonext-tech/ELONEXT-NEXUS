@@ -1,6 +1,6 @@
 //! A cápsula sobre os outros programas: aparece quando a janela principal sai da frente e some quando ela volta
 //! ou, no Windows, quando outro programa está em tela cheia.
-use crate::{place::{Places, Screen, CAP, PANEL}, status, temp};
+use crate::{place::{stroll, Places, Screen, CAP, PANEL}, status, temp};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex, thread, time::{Duration, Instant, SystemTime}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow};
@@ -11,7 +11,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 #[serde(default)]
 struct Kept { places: Places, muted: bool }
 #[derive(Default, Clone)]
-pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, quiet: bool, #[cfg_attr(not(windows), allow(dead_code))] seen: Vec<Screen>, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, kept: Kept }
+pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, quiet: bool, #[cfg_attr(not(windows), allow(dead_code))] seen: Vec<Screen>, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, walk: u64, kept: Kept }
 pub struct Ghost(Mutex<Capsule>);
 impl Default for Ghost { fn default() -> Self { Self(Mutex::new(Capsule { front: true, ..Default::default() })) } }
 #[derive(Serialize, Clone)]
@@ -183,6 +183,32 @@ pub fn ghost_center(app: AppHandle) -> (f64, f64) {
     save(&app);
     arrange(&app)
 }
+const STROLL: Duration = Duration::from_secs(8);
+/// Passeio pedido no painel: uma ida e volta pelo mesmo monitor, sem tomar o foco nem mudar o lugar guardado.
+/// Para na hora se a pessoa mexer nela, se algo começar ou se ela se esconder. Falso: agora não dá.
+#[tauri::command]
+pub fn ghost_stroll(app: AppHandle) -> bool {
+    let Some((w, kept)) = window(&app).zip(read(&app, |c| c.kept.places.clone())) else { return false };
+    let all = screens(&w);
+    let Some((from, s)) = kept.here(&all).map(|(p, s)| (p, s.clone())) else { return false };
+    if !cfg!(windows) || read(&app, resting) != Some(true) { return false; }
+    let mine = change(&app, |c| { c.walk += 1; c.walk });
+    thread::spawn(move || {
+        let start = Instant::now();
+        loop {
+            let t = start.elapsed().as_secs_f64() / STROLL.as_secs_f64();
+            if read(&app, |c| resting(c) && Some(c.walk) == mine) != Some(true) || !w.is_visible().unwrap_or(false) { break; }
+            let (x, y) = stroll(from, &s, t);
+            if w.set_position(PhysicalPosition::new(x, y)).is_err() || t >= 1.0 { return; }
+            thread::sleep(Duration::from_millis(33));
+        }
+        // Interrompido: quem arrastou ou abriu o painel já decidiu o lugar; nos outros casos ela volta ao seu.
+        if read(&app, |c| c.dragged.is_none() && !c.panel && Some(c.walk) == mine) == Some(true) { let a = app.clone(); let _ = app.run_on_main_thread(move || { arrange(&a); }); }
+    });
+    true
+}
+/// Em repouso, à vista, com o painel fechado e sem ninguém arrastando.
+fn resting(c: &Capsule) -> bool { !c.front && !c.panel && !c.capturing && c.state == "idle" && c.dragged.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) }
 /// Abre ou fecha o painel e diz onde a cápsula fica dentro da janela.
 #[tauri::command]
 pub fn ghost_panel(app: AppHandle, open: bool) -> (f64, f64) { change(&app, |c| c.panel = open); arrange(&app) }
@@ -254,6 +280,12 @@ mod tests {
         assert_eq!(shown("listening", false, false), "idle");
         assert_eq!(shown("listening", true, false), "listening");
         assert_eq!(shown("thinking", false, false), "thinking");
+    }
+    #[test]
+    fn so_passeia_em_repouso() {
+        let c = Capsule { state: "idle".into(), ..Default::default() };
+        assert!(resting(&c));
+        for busy in [Capsule { state: "listening".into(), ..c.clone() }, Capsule { capturing: true, ..c.clone() }, Capsule { panel: true, ..c.clone() }, Capsule { front: true, ..c.clone() }, Capsule { dragged: Some(Instant::now()), ..c.clone() }] { assert!(!resting(&busy)); }
     }
     #[test]
     fn microfone_desligado_so_troca_o_repouso() {

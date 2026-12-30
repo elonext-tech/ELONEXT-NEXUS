@@ -68,6 +68,22 @@ function Reviews({ fail }: { fail(x: unknown): void }) {
       {v.sources.length > 0 && <p class="soft">Fontes: {v.sources.map((k: any) => <><Source url={k.url}>{k.title}</Source> </>)}</p>}{v.comment && <p class="soft">{v.comment}</p>}<p class="soft">{v.reports} {v.reports === 1 ? 'aviso' : 'avisos'}</p>
       <div class="row"><button onClick={() => act(v.key, { action: 'right' })}>Estava certa</button><button onClick={() => act(v.key, { action: 'wrong' })}>Estas fontes não servem</button><button onClick={() => setEdit(v.key)}>Escrever a certa</button></div></article>)}</>;
 }
+/** TITAN: só opções fechadas. Nenhum texto livre vira instrução, e nada daqui chama IA. */
+const HUMOR = ['Sem humor', 'Leve', 'Solto'];
+function Personality({ fail }: { fail(x: unknown): void }) {
+  const [p, setP] = useState<any>(), [saw, setSaw] = useState<any>(), load = () => api('GET', 'personality').then(setP, fail); useEffect(() => { void load(); }, []); if (!p) return <Loading />;
+  const c = p.config, label = (id: string) => p.styles.find((s: any) => s.id === id)?.label ?? id, change = (b: object) => api('POST', 'personality', { expected_revision: p.revision, ...b }).then(load, (x) => { fail(x); void load(); });
+  const told = (x: any): string => `${x.enabled ? 'Ligada' : 'Desligada'}, ${label(x.defaultStyle)}, humor: ${HUMOR[x.maxHumor]!.toLowerCase()}, tratamento ${x.allowVocatives ? 'permitido' : 'desligado'}`;
+  return <><p class="soft">Muda o jeito de responder, nunca o conteúdo, as fontes ou as confirmações. Em assunto sensível, o tom fica calmo e sem humor. Cada pessoa escolhe o próprio tratamento em Ajustes.</p>
+    <div class="card"><label class="check"><input type="checkbox" checked={c.enabled} onChange={(e) => change({ enabled: e.currentTarget.checked })} />Personalidade ligada</label>
+      <Field label="Estilo padrão"><select value={c.defaultStyle} onChange={(e) => change({ default_style: e.currentTarget.value })}>{p.styles.map((s: any) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></Field>
+      <Field label="Humor máximo"><select value={String(c.maxHumor)} onChange={(e) => change({ max_humor: Number(e.currentTarget.value) })}>{HUMOR.map((h, i) => <option key={h} value={String(i)}>{h}</option>)}</select></Field>
+      <label class="check"><input type="checkbox" checked={c.allowVocatives} onChange={(e) => change({ allow_vocatives: e.currentTarget.checked })} />Permitir o tratamento que a pessoa escolher</label></div>
+    <h2>Ver uma situação</h2><form class="card" onSubmit={(e) => { const d = formData(e); void api('POST', 'personality/preview', { situation: d.situation, style: d.style, humor: Number(d.humor) }).then(setSaw, fail); }}>
+      <Field label="Situação"><select name="situation">{p.situations.map((s: any) => <option key={s.id} value={s.id}>{s.group}: {s.label}</option>)}</select></Field><Field label="Estilo"><select name="style">{p.styles.map((s: any) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></Field>
+      <Field label="Humor"><select name="humor">{HUMOR.map((h, i) => <option key={h} value={String(i)}>{h}</option>)}</select></Field><button>Ver</button>{saw && <div role="status"><p>“{saw.sample}”</p><p class="soft">Exemplo escrito, não é resposta da IA. Estilo usado: {label(saw.style)}.</p><p class="soft">{saw.instruction}</p></div>}</form>
+    <h2>Revisões</h2>{!p.history.length && <p class="soft">Vale o padrão: nada foi mudado ainda.</p>}{p.history.map((h: any) => <div class="card row" key={h.revision}><span class="grow">{h.revision}. {told(h.config)}</span>{h.revision === p.revision ? <span class="soft">Em vigor</span> : <button class="plain" onClick={() => change({ rollback_to: h.revision })}>Voltar a esta</button>}</div>)}</>;
+}
 function Log({ fail }: { fail(x: unknown): void }) { const [r, setR] = useState<any>(); useEffect(() => { api('GET', 'audit').then(setR, fail); }, []); if (!r) return <Loading />; return !r.items.length ? <p class="soft">Nada registrado ainda.</p> : <dl class="card">{r?.items.map((a: any) => <><dt>{a.action} {a.target} <span class="soft">{a.detail}</span></dt><dd class="soft">{when(a.at * 1000)}</dd></>)}</dl>; }
 
 const hexed = (b: ArrayBuffer): string => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''), sum = async (b: Blob): Promise<string> => hexed(await crypto.subtle.digest('SHA-256', await b.arrayBuffer())), MB = (n: number): string => (n / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' MB';
@@ -123,7 +139,7 @@ function Reports({ fail }: { fail(x: unknown): void }) {
 
 const Now = ({ fail }: { fail(x: unknown): void }) => <Live api={api} fail={fail} />;
 const tab = (V: (p: { api: typeof api; fail(x: unknown): void }) => any) => ({ fail }: { fail(x: unknown): void }) => <V api={api} fail={fail} />;
-const TABS = [['vivo', 'Ao vivo', Now], ['resumo', 'Resumo', Overview], ['provedores', 'Provedores', tab(Providers)], ['diagnostico', 'Diagnóstico', Diagnostics], ['contas', 'Contas', tab(Accounts)], ['voz', 'Voz', tab(Voice)], ['conhecimento', 'Conhecimento', Knowledge], ['revisao', 'Revisão', Reviews], ['versoes', 'Versões', Releases], ['relatorios', 'Relatórios', Reports], ['registro', 'Registro', Log]] as const;
+const TABS = [['vivo', 'Ao vivo', Now], ['resumo', 'Resumo', Overview], ['provedores', 'Provedores', tab(Providers)], ['diagnostico', 'Diagnóstico', Diagnostics], ['contas', 'Contas', tab(Accounts)], ['voz', 'Voz', tab(Voice)], ['personalidade', 'Personalidade', Personality], ['conhecimento', 'Conhecimento', Knowledge], ['revisao', 'Revisão', Reviews], ['versoes', 'Versões', Releases], ['relatorios', 'Relatórios', Reports], ['registro', 'Registro', Log]] as const;
 function Admin() {
   const [inside, setInside] = useState<boolean>(), [here, setTab] = useState(location.hash.slice(1)), [note, setNote] = useState(''), [turn, setTurn] = useState(0), [stuck, setStuck] = useState(false);
   useEffect(() => { api('GET', 'diagnostics').then(() => setInside(true), (x) => { if (!(x instanceof Refused && x.status === 401)) setNote(x instanceof Error ? x.message : 'Falhou.'); setInside(false); }); const h = () => { setTab(location.hash.slice(1)); setNote(''); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []);

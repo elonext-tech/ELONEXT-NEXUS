@@ -58,6 +58,9 @@ capsule.addEventListener('pointermove', (e) => { if (!from || !(e.buttons & 1) |
 capsule.addEventListener('click', (e) => { from = null; if (dragged && e.detail) { dragged = false; return; } dragged = false; void core.invoke('ghost_open'); });
 const center = (): void => void core.invoke<At>('ghost_center').then(put);
 $('center').addEventListener('click', center); $('close').addEventListener('click', () => void close());
+// O passeio só existe no Windows, só quando pedem, e nunca para quem prefere menos movimento.
+const stroll = $('stroll'); stroll.hidden = !/Windows/.test(navigator.userAgent) || matchMedia('(prefers-reduced-motion:reduce)').matches;
+stroll.addEventListener('click', () => void close().then(() => core.invoke('ghost_stroll')));
 addEventListener('contextmenu', (e) => { e.preventDefault(); if (capsule.contains(e.target as Node)) void (panel.hidden ? open() : close()); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) void close(); else if (e.key === 'Home' && e.target !== list) { e.preventDefault(); center(); } });
 
