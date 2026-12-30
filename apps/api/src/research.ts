@@ -70,6 +70,42 @@ async function crossref(e: Env, terms: string, signal?: AbortSignal): Promise<Ne
     return { title: w.title[0], body: `Trabalho científico: "${w.title[0]}"${authors ? `, de ${authors}` : ''}${w['container-title']?.[0] ? `, publicado em ${w['container-title'][0]}` : ''}${year ? ` (${year})` : ''}. DOI ${w.DOI}.`, source: 'Crossref', license: 'Metadados abertos (Crossref)', url: 'https://doi.org/' + w.DOI, topic: 'ciencia', ttl: ttlSeconds('stable') };
   });
 }
+// ---- números oficiais: IBGE e Banco Mundial
+const INDICATORS: Array<[RegExp, string, string, (n: number) => string]> = [
+  [/\bpib per capita\b/, 'NY.GDP.PCAP.CD', 'PIB per capita', (n) => `US$ ${round(n, 0)}`], [/\b(?:pib|produto interno bruto)\b/, 'NY.GDP.MKTP.CD', 'PIB', (n) => 'US$ ' + large(n)],
+  [/\binflacao\b/, 'FP.CPI.TOTL.ZG', 'inflação', (n) => round(n, 1) + '%'], [/\b(?:(?:taxa de )?desemprego)\b/, 'SL.UEM.TOTL.ZS', 'taxa de desemprego', (n) => round(n, 1) + '%'],
+  [/\bexpectativa de vida\b/, 'SP.DYN.LE00.IN', 'expectativa de vida', (n) => round(n, 1) + ' anos'], [/\b(?:populacao|habitantes|(?:pessoas|gente) (?:vivem?|moram?|tem|ha|existem?))\b/, 'SP.POP.TOTL', 'população', (n) => round(n, 0) + ' pessoas'],
+];
+const round = (n: number, d: number): string => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: d }).format(n);
+const large = (n: number): string => { const [by, one, many] = n >= 1e12 ? [1e12, 'trilhão', 'trilhões'] : n >= 1e9 ? [1e9, 'bilhão', 'bilhões'] : [1e6, 'milhão', 'milhões']; return `${round(n / by, 2)} ${n / by < 2 ? one : many}`; };
+/** Só o que não muda a pergunta. Sobrando outra palavra ("população carcerária", "do estado de"), o número do país não responde. */
+const PLAIN = /\b(?:qual|quais|quantos|quantas|quanto|e|foi|era|sao|a|o|as|os|de|do|da|dos|das|no|na|nos|nas|em|que|existe|existem|ha|tem|tinha|possui|possuia|vive|vivem|mora|moram|pessoas|gente|numero|total|media|estimad[oa]|estimativa|atual|atualmente|ano|anual|taxa|pais)\b/g;
+let countries: Map<string, string> | undefined;
+function countryOf(name: string): { code: string; label: string } | null {
+  const names = new Intl.DisplayNames('pt', { type: 'region' });
+  if (!countries) { countries = new Map([['eua', 'US']]); for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) { const c = String.fromCharCode(a, b), n = names.of(c); if (n && n !== c && !/^(?:EU|EZ|UN|XA|XB|ZZ|QO)$/.test(c)) countries.set(tokens(fold(n)).join(' '), c); } }
+  const code = countries.get(tokens(name).join(' ')); return code ? { code, label: names.of(code)! } : null;
+}
+export interface Figure { series: string; name: string; show(n: number): string; code: string; country: string; year: number | null }
+/** País, número e, se a pessoa disse, o ano. O ano corrente vale como "o mais recente", porque o número dele ainda não fechou. */
+export function figure(question: string, today = new Date()): Figure | null {
+  const n = normalize(question), found = INDICATORS.find(([re]) => re.test(n)); if (!found) return null;
+  const said = n.match(/\b(?:19[6-9]\d|20\d\d)\b/g) ?? [], year = said[0] ? Number(said[0]) : null; if (said.length > 1 || year && year > today.getUTCFullYear()) return null;
+  const c = countryOf(n.replace(found[0], ' ').replace(/\b\d{4}\b/g, ' ').replace(PLAIN, ' ').replace(/\s+/g, ' ').trim()); if (!c) return null;
+  return { series: found[1], name: found[2], show: found[3], code: c.code, country: c.label, year: year === today.getUTCFullYear() ? null : year };
+}
+/** A projeção oficial do dia, a mesma do relógio da população do IBGE. */
+async function ibge(e: Env, signal?: AbortSignal): Promise<NewItem[]> {
+  const j = await get(e, 'https://servicodados.ibge.gov.br/api/v1/projecoes/populacao/BR', signal), n = Number(j?.projecao?.populacao), day = String(j?.horario ?? '').match(/^\d{2}\/\d{2}\/\d{4}/)?.[0]; if (!(n > 1e8 && n < 1e9) || !day) return [];
+  return [{ title: 'Brasil: população', body: `O Brasil tem cerca de ${large(n)} de habitantes. A projeção do IBGE para ${day} é de ${round(n, 0)} pessoas.`, source: 'IBGE', license: 'Dados abertos governamentais', url: 'https://www.ibge.gov.br/apps/populacao/projecao/', language: 'pt', topic: 'geografia', ttl: ttlSeconds('volatile') }];
+}
+async function worldbank(e: Env, f: Figure, signal?: AbortSignal): Promise<NewItem[]> {
+  const j = await get(e, `https://api.worldbank.org/v2/country/${f.code}/indicator/${f.series}?` + new URLSearchParams({ format: 'json', ...(f.year ? { date: String(f.year) } : { mrnev: '1' }) }), signal), r = j?.[1]?.[0];
+  if (typeof r?.value !== 'number' || !/^\d{4}$/.test(r.date ?? '')) return [];
+  return [{ title: `${f.country}: ${f.name} (${r.date})`, body: `${f.country}, ${r.date}: ${f.name} de ${f.show(r.value)}, segundo o Banco Mundial.${f.year ? '' : ' É o dado mais recente publicado.'}`, source: 'Banco Mundial', license: 'CC BY 4.0', url: `https://data.worldbank.org/indicator/${f.series}?locations=${f.code}`, language: 'pt', topic: 'economia', ttl: ttlSeconds('volatile') }];
+}
+/** Fontes de um número só: o que elas dizem é a resposta inteira. */
+export const EXACT = new Set(['Wikidata', 'IBGE', 'Banco Mundial']);
 /** "fotos de X" pede imagem; "como tirar foto de X" não. */
 export const imageSubject = (q: string): string | null => normalize(q).match(/^(?:(?:me )?(?:mostra|mostre|procura|procure|busca|busque|quero ver|ver) )?(?:me )?(?:uma? |as |os |umas )?(?:imagem|imagens|foto|fotos|fotografias?) d(?:e|o|a|os|as) (.{2,80})$/)?.[1] ?? null;
 /** Só o endereço da página do arquivo, com autor e licença dele. A miniatura é montada na tela, quando aparece. */
@@ -83,7 +119,7 @@ async function commons(e: Env, subject: string, signal?: AbortSignal): Promise<N
 }
 export const pictures = async (e: Env, subject: string, signal?: AbortSignal): Promise<Item[]> => (await ingest(e, await commons(e, subject, signal), 'pesquisa')).items.filter((i) => i.status === 'active').slice(0, 4);
 const FILLER = /^(?:qual|quais|que|o|a|os|as|e|foi|sao|quem|quando|onde|como|quanto|quantos|por|significa|explica|fale|sobre|me|um|uma|de|do|da)$/;
-export const terms = (q: string): string => { const w = normalize(q).replace(/^para (?:o )?que (?=(?:se )?(?:serve|usa))/, '').split(' '); while (w.length > 1 && FILLER.test(w[0]!)) w.shift(); while (w.length > 1 && /^(?:funcionam?|servem?|trabalham?|o|a|os|as)$/.test(w[0]!)) w.shift(); return w.join(' ').slice(0, 120); };
+export const terms = (q: string): string => { const w = normalize(q).replace(/^para (?:o )?que (?=(?:se )?(?:serve|usa))/, '').replace(/^onde (?:e que )?(?:ficam?|se localizam?) (?=\S)/, '').split(' '); while (w.length > 1 && FILLER.test(w[0]!)) w.shift(); while (w.length > 1 && /^(?:funcionam?|servem?|trabalham?|o|a|os|as)$/.test(w[0]!)) w.shift(); return w.join(' ').slice(0, 120); };
 
 /** Um assunto de uma comparação: só a enciclopédia, com o nome puro. */
 export async function lookUp(e: Env, subject: string, lang: string, signal?: AbortSignal): Promise<Item[]> { return (await ingest(e, await wikipedia(e, subject, lang, 'stable', signal), 'pesquisa')).items.filter((i) => i.status === 'active'); }
@@ -93,6 +129,9 @@ export async function research(e: Env, question: string, lang: string, signal?: 
   const attempt = async (name: string, f: () => Promise<NewItem[]>): Promise<Item[]> => {
     try { const got = await f(); steps.push(`${name}:${got.length}`); return got.length ? (await ingest(e, got, 'pesquisa')).items : []; } catch (x) { if (signal?.aborted) throw x; failed = true; steps.push(name + ':falhou'); return []; }
   };
+  // O número oficial vem antes: para o Brasil de hoje, o IBGE; para economia e anos passados, o Banco Mundial. Sem ele, seguem as outras fontes.
+  const fig = figure(question);
+  if (fig) { const home = fig.code === 'BR' && fig.series === 'SP.POP.TOTL' && !fig.year; found.push(...await attempt(home ? 'ibge' : 'worldbank', () => home ? ibge(e, signal) : worldbank(e, fig, signal))); if (found.length) return { items: found, failed: false, steps }; }
   const r = relation(question);
   if (r) { found.push(...await attempt('wikidata', () => wikidata(e, r, lang, v, signal))); if (found.length) return { items: found, failed, steps }; }
   if (/\b(?:artigos? cientificos?|estudos? sobre|papers?|doi)\b/.test(normalize(question))) { found.push(...await attempt('crossref', () => crossref(e, terms(question), signal))); if (found.length) return { items: found, failed, steps }; }

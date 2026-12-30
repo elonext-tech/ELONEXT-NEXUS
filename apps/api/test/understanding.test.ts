@@ -176,6 +176,12 @@ describe('perguntas do proprietário que não podem inventar', () => {
     n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Em outras palavras: a água passa.') : empty); const a = (await n.ask(t, 'reformula a resposta', { history: [{ role: 'user', text: 'o que é osmose?' }, { role: 'assistant', text: 'Osmose é a passagem de água.' }] })).json;
     expect(a.text).toContain('Em outras palavras'); expect(n.calls).not.toContain('pt.wikipedia.org'); expect(JSON.stringify(prompts().at(-1))).toContain('passagem de água');
   });
+  test('conversa longa: lembra do começo resumido, sem passar dado pessoal cortado ao meio', async () => {
+    n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Comece pela mala.') : empty);
+    const talk = Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? 'assistant' as const : 'user' as const, text: i === 0 ? 'vou viajar para Lisboa em março. ' + 'x'.repeat(190) + ' 529.982.247-25' : `fala ${i}` }));
+    await n.ask(t, 'escreve uma lista para a mala', { history: talk }); const sent = JSON.stringify(prompts().at(-1));
+    expect(sent).toContain('Lisboa'); expect(sent).toContain('fala 11'); expect(sent).not.toMatch(/529\.?9?/);
+  });
 });
 describe('avaliação da mesma pessoa', () => {
   const setup = async () => { n.net = (u) => (u.hostname === 'pt.wikipedia.org' ? pages(['Trimbolo', 'Trimbolo é um metal verde encontrado em Zelandir.']) : empty); await n.sql("DELETE FROM knowledge WHERE title='Trimbolo'"); await n.sql('DELETE FROM answers'); await n.sql('DELETE FROM reviews'); await n.sql('DELETE FROM knowledge_reports'); await n.sql("DELETE FROM flags WHERE key='models.enabled'"); await n.sql("INSERT INTO flags(key,value) VALUES('models.enabled','off')"); return (await n.ask(t, 'o que é trimbolo?')).json; };

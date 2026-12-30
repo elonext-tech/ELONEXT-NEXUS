@@ -88,7 +88,7 @@ export function coverage(q: string[], text: string): number {
 export function rrf(lists: number[][], k = 60): Map<number, number> { const s = new Map<number, number>(); for (const l of lists) l.forEach((id, i) => s.set(id, (s.get(id) ?? 0) + 1 / (k + i + 1))); return s; }
 
 /** O jeito de perguntar não é o assunto: o artigo "Cérebro humano" serve para "como funciona o cérebro humano" sem ter a palavra "funciona". */
-const HOW = /^(?:#\w+|como|funcionam?|funcionar|servem?|servir|trabalham?)$/;
+const HOW = /^(?:#\w+|como|funcionam?|funcionar|servem?|servir|trabalham?|onde|localiza(?:m|d[oa]s?)?)$/;
 /** Knowledge + Semantic + Freshness: busca híbrida. Vencidos voltam marcados, para uso só quando não houver nada melhor. */
 export async function search(e: Env, f: Record<string, string>, q: string, k: number, o: { topic?: string; offset?: number; after?: 'relevant' | 'any' } = {}): Promise<Hit[]> {
   const said = ftsTerms(q); if (!said.length) return []; const match = (await rare(e, said)).join(' OR ');

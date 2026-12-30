@@ -25,7 +25,9 @@ export function listen(on: { /** O microfone abriu de verdade. */ start?(): void
  * No Windows o motor da janela não reconhece fala: grava uma frase e a central escreve. O microfone só abre depois da escolha e do toque, e fecha antes do envio.
  * `write` manda o som e devolve o texto.
  */
-export function record(on: { start?(): void; wait?(): void; text(t: string, final: boolean): void; end(problem?: string): void }, write: (wav: Uint8Array, signal: AbortSignal) => Promise<string>): () => void {
+type On = { start?(): void; wait?(): void; text(t: string, final: boolean): void; end(problem?: string): void };
+type Write = (wav: Uint8Array, signal: AbortSignal) => Promise<string>;
+function capture(on: On, write: Write): () => void {
   const off = new AbortController(); let stream: MediaStream | undefined, ctx: AudioContext | undefined, over = false, clock: ReturnType<typeof setTimeout> | undefined;
   const free = () => { clearTimeout(clock); stream?.getTracks().forEach((t) => t.stop()); stream = undefined; void ctx?.close().catch(() => {}); ctx = undefined; }, hidden = () => { if (document.hidden) off.abort(); };
   const finish = (problem?: string) => { if (over) return; over = true; document.removeEventListener('visibilitychange', hidden); free(); on.end(problem); };
@@ -50,5 +52,38 @@ export function record(on: { start?(): void; wait?(): void; text(t: string, fina
   })();
   return () => off.abort();
 }
-export function speak(text: string): void { if (!canSpeak()) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(plain(text).replace(/\[\d+\]/g, '')); u.lang = 'pt-BR'; const v = speechSynthesis.getVoices().find((x) => x.lang === 'pt-BR' && x.localService); if (v) u.voice = v; u.onstart = () => talk(true); u.onend = u.onerror = () => talk(false); u.onboundary = (e) => sound(0.5 + (e.charLength || 4) % 6 / 10); speechSynthesis.speak(u); }
-export const silence = (): void => { if (canSpeak()) { speechSynthesis.cancel(); talk(false); } };
+/** Voz do próprio Windows, quando o programa tem. O número diz qual pedido parar, mesmo que ele ainda não tenha começado. */
+type Core = { invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>; Channel?: new () => { onmessage: (m: unknown) => void } };
+const native = (): Core | undefined => { const c = (globalThis as any).__TAURI__?.core as Core | undefined; return c?.Channel ? c : undefined; };
+let last = 0; const ticket = (): number => last = Math.max(Date.now(), last + 1);
+const ways = (c: Core): Promise<{ hear?: boolean; say?: boolean } | null> => c.invoke<{ hear?: boolean; say?: boolean } | null>('voice_ways').catch(() => null);
+/**
+ * Ouve uma frase. O reconhecimento do Windows só entra se a pessoa o ligou no menu perto do relógio, porque manda o áudio à Microsoft;
+ * sem isso, ou se ele não abrir, a frase é gravada e quem escreve é a central.
+ */
+export function record(on: On, write: Write): () => void {
+  const c = native(); if (!c) return capture(on, write);
+  const id = ticket(); let over = false, web: (() => void) | undefined;
+  const finish = (problem?: string) => { if (over) return; over = true; document.removeEventListener('visibilitychange', hidden); on.end(problem); };
+  const off = () => { if (web) return web(); if (over) return; void c.invoke('voice_stop', { id }).catch(() => {}); finish(); }, hidden = () => { if (document.hidden) off(); };
+  const other = () => { if (over) return; document.removeEventListener('visibilitychange', hidden); web = capture(on, write); };
+  document.addEventListener('visibilitychange', hidden);
+  void (async () => {
+    if (!(await ways(c))?.hear) return other(); if (over) return;
+    const signs = new c.Channel!(); signs.onmessage = (m) => { if (!over && m === 'open') { on.start?.(); sound(0.5); } };
+    const h = await c.invoke<{ text: string | null; problem: string | null; other: boolean }>('voice_hear', { id, on: signs }).catch(() => ({ text: null, problem: 'A voz não funcionou agora.', other: false }));
+    if (over) return; if (h.other) return other(); finish(h.problem ?? undefined); if (h.text) on.text(h.text, true);
+  })();
+  return off;
+}
+const local = (): SpeechSynthesisVoice | undefined => canSpeak() ? speechSynthesis.getVoices().find((x) => x.lang === 'pt-BR' && x.localService) : undefined;
+let saying = 0;
+/** A voz em português que a janela já tem mexe a boca do robô com cada palavra: ela vem primeiro. Sem ela, a do Windows; por fim, a que houver. */
+export function speak(text: string, /** Terminou sozinha: não vale para quem foi interrompida. */ done?: () => void): void {
+  silence(); const c = native(); if (!c || local()) return utter(text, done);
+  const id = saying = ticket(), signs = new c.Channel!(); signs.onmessage = (m) => { if (saying === id && m === 'open') { talk(true); sound(0.6); } };
+  void c.invoke<boolean>('voice_say', { id, text: plain(text).replace(/\[\d+\]/g, ''), on: signs }).catch(() => false).then((ok) => { if (saying !== id) return; saying = 0; talk(false); if (ok !== true) utter(text, done); else done?.(); });
+}
+let uttered = 0;
+function utter(text: string, done?: () => void): void { if (!canSpeak()) return; speechSynthesis.cancel(); const mine = ++uttered, u = new SpeechSynthesisUtterance(plain(text).replace(/\[\d+\]/g, '')); u.lang = 'pt-BR'; const v = local(); if (v) u.voice = v; u.onstart = () => talk(true); u.onend = () => { if (mine !== uttered) return; talk(false); done?.(); }; u.onerror = () => { if (mine === uttered) talk(false); }; u.onboundary = (e) => sound(0.5 + (e.charLength || 4) % 6 / 10); speechSynthesis.speak(u); }
+export const silence = (): void => { if (saying) { const id = saying; saying = 0; void native()?.invoke('voice_hush', { id }).catch(() => {}); talk(false); } if (canSpeak()) { uttered++; speechSynthesis.cancel(); talk(false); } };

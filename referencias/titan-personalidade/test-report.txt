@@ -1,0 +1,38 @@
+✔ anonymous/user denied even for preview and read (4.189278ms)
+✔ admin mutation requires recent verification; read does not (0.975696ms)
+✔ publish and rollback audited, revisions monotonically increment (2.71619ms)
+✔ concurrent edits: only one CAS wins, no duplicate audit (0.836402ms)
+✔ arbitrary prompts, actor IDs and dangerous schema rejected (0.555258ms)
+✔ rollback rejects future or missing revision (0.411977ms)
+✔ policy cache coalesces reads, refreshes after invalidation and fails closed (0.818806ms)
+✔ inflight update after invalidation cannot repopulate stale state (0.663787ms)
+✔ complete matrix: 110 situations x 10 profiles, unique IDs and bounded instructions (165.115935ms)
+✔ catalog contains all intended categories and unique IDs (0.347983ms)
+✔ small talk without explicit nickname stays neutral (4.941606ms)
+✔ consented nickname applies locally, never in model prompt (0.520957ms)
+✔ nickname without consent is removed and personal name not persisted (5.647906ms)
+✔ names containing control characters or instruction syntax rejected (1.668467ms)
+✔ explicit consent supports local custom name, not raw provider context (4.314312ms)
+✔ vocative frequency cap: no counter, same turn, insensitive, formal, and shared facts (3.05941ms)
+✔ style limits humor and sensitive context suppresses nickname (1.081092ms)
+✔ explicit stronger safety signal overrides text and user taste (0.388202ms)
+✔ untrusted user text cannot trigger real tool completion or recording (3.072568ms)
+✔ normal intent is not an execution event (0.303156ms)
+✔ tool event authority does not override urgent safety (0.14262ms)
+✔ grounded and shared answers never include personalized prompt or vocative (0.331418ms)
+✔ local replies only for narrow greetings, not complex requests or unsupported language (4.15642ms)
+✔ disabled configuration falls back to existing assistant (2.018612ms)
+✔ invalid and extra config, malicious instructions, invalid types rejected (1.492137ms)
+✔ model instruction never includes user-supplied raw text, token or name (0.214747ms)
+✔ profile preview preserves critical override and differentiates configured style (2.606843ms)
+✔ accent, punctuation, abbreviations, correction and stop humor handled (0.513006ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 538.770084
+
+Additional checks: 1100 distinct behavior IDs; max generated instruction 497 characters; mean 398 characters (not tokens). Preview script passed syntax check and mock DOM smoke (initial render, choices, consented nickname, sensitive/critical override, reset). No functioning Chromium binary in the executor: browser rendering not verified in a real browser. No Gemini, Cloudflare, Firebase, GitHub Actions, Windows or Android integration tests in this stage.

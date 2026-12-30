@@ -22,7 +22,8 @@ import { changeOperation, createOperation, listOperations } from './operations.t
 import { begin, changeRelease, download, latest, listReleases, pieces, published, putPart } from './releases.ts';
 import { announce, attested, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
 import { changePublisher, pair, publisher, publishers } from './publisher.ts';
-import { Trace, changeAccount, listAccounts, live, liveNode, rolesIn } from './live.ts';
+import { Trace, changeAccount, live, liveNode, rolesIn } from './live.ts';
+import { listAccounts, voiceView, windowView } from './panel.ts';
 import { listReports, saveReport } from './reports.ts';
 import { turso } from './turso.ts';
 import { deleteAccount, exportAccount, sync } from './sync.ts';
@@ -156,9 +157,11 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/confirm': { POST: async (c) => { const session = await admin(c.e, c.r), { body } = await readBody<{ totp: string }>(c.r, 'AdminConfirm', KB); await confirm(c.e, session, body.totp); return json({ ok: true }); } },
   '/admin/v1/sessions': { DELETE: owner(async (c) => { await db.run(c.e, 'DELETE FROM admin_sessions'); await audit(c.e, 'administrador', 'encerrar sessões', ''); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, '', 0) }); }) },
   '/admin/v1/overview': { GET: owner(async (c) => json(await overview(c.e, await flags(c.e, true)))) },
+  '/admin/v1/window': { GET: owner(async (c) => json(await windowView(c.e, c.url.searchParams.get('span') ?? '1h'))) },
+  '/admin/v1/voice': { GET: owner(async (c) => json(await voiceView(c.e, await flags(c.e, true)))) },
   '/admin/v1/live': { GET: owner(async (c) => json(await live(c.e, await flags(c.e), Number(c.url.searchParams.get('after')) || 0))) },
   '/admin/v1/live/:id': { GET: owner(async (c) => json(await liveNode(c.e, await flags(c.e), c.id))) },
-  '/admin/v1/accounts': { GET: owner(async (c) => json(await listAccounts(c.e, c.url.searchParams.get('cursor') ?? ''))) },
+  '/admin/v1/accounts': { GET: owner(async (c) => json(await listAccounts(c.e, c.url.searchParams))) },
   '/admin/v1/accounts/:id': { POST: sensitive(async (c) => json(await changeAccount(c.e, c.id, (await readBody<{ action: 'block' | 'unblock' | 'revoke' }>(c.r, 'AdminAccount', KB)).body.action))) },
   '/admin/v1/knowledge': { GET: owner(async (c) => json(await listKnowledge(c.e, c.url.searchParams))), POST: sensitive(async (c) => { const { body } = await readBody<{ items: NewItem[] }>(c.r, 'AdminIngest', 500 * KB), r = await ingest(c.e, body.items, 'administrador'); await audit(c.e, 'administrador', 'incluir', '', `${r.added} itens`); return json({ added: r.added, rejected: r.rejected }); }) },
   '/admin/v1/knowledge/:id': { GET: owner(async (c) => json(await knowledgeItem(c.e, itemId(c)))), POST: sensitive(async (c) => { const { body } = await readBody<any>(c.r, 'AdminKnowledge', 40 * KB); return json(await changeKnowledge(c.e, itemId(c), body)); }) },
@@ -176,7 +179,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/admin/v1/packs/:id': { POST: sensitive(async (c) => json(await changePack(c.e, { actor: 'administrador', channel: null }, c.id, (await readBody<any>(c.r, 'AdminPackAction', KB)).body.action))) },
   '/admin/v1/publishers': { GET: owner(async (c) => json({ items: await publishers(c.e) })), POST: sensitive(async (c) => json(await changePublisher(c.e, (await readBody<any>(c.r, 'AdminPublisher', KB)).body))) },
   '/admin/v1/reports': { GET: owner(async (c) => json(await listReports(c.e))) },
-  '/admin/v1/maintenance': { POST: owner(async (c) => json(await maintain(c.e))) },
+  '/admin/v1/maintenance': { POST: sensitive(async (c) => json(await maintain(c.e))) },
 };
 function route(path: string): { methods: Record<string, Handler>; id: string } | null {
   if (Object.hasOwn(ROUTES, path)) return { methods: ROUTES[path]!, id: '' };

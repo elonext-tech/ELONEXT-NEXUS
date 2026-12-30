@@ -2,14 +2,15 @@ import '@nexus/design/site/fontes.css';
 import 'virtual:tokens.css';
 import './base.css';
 import { NexusClient, NexusError, type Answer, type Command, type Hit, type Release, type Question, type Settings } from '@nexus/sdk-js';
-import { detectIntent, yours } from '@nexus/core';
+import { detectIntent, sayWhen, yours, type Repeat } from '@nexus/core';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { browserKv } from './kv.ts';
 import { Offline } from './offline.ts';
 import { newer, platform, type Background, type Files, type Found, type Platform } from './platform.ts';
-import { Store, agenda, type Item, type Outcome } from './store.ts';
-import { Brand, Edit, Field, Icon, Loading, Markdown, Notice, Picture, Robot, Source, Sure, formData, when } from './ui.tsx';
+import { Diary, allow, coming, notify, type Ring } from './diary.ts';
+import { Store, type Item, type Outcome } from './store.ts';
+import { Brand, Edit, Field, Icon, Loading, Markdown, Notice, Picture, Robot, Source, Sure, formData } from './ui.tsx';
 import { mood } from './mood.ts';
 import { LABEL, Operations } from './operations.ts';
 import { desk } from './desk.ts';
@@ -19,7 +20,9 @@ interface Turn { q: string; a?: Answer; text: string; status?: string; problem?:
 type Attachment = NonNullable<Question['attachments']>[number];
 /** A escolha de falar vale só neste computador. Sem ela, nada grava nem sai daqui. */
 const voiceOn = (): boolean => localStorage.getItem('nexus-voice') === 'on', setVoice = (on: boolean): void => localStorage.setItem('nexus-voice', on ? 'on' : 'off');
-interface App { client: NexusClient; store: Store; offline: Offline; host: Platform; ops: Operations }
+/** Conversa por voz sem tocar de novo a cada fala. Desligada até a pessoa escolher. */
+const handsFree = (): boolean => localStorage.getItem('nexus-voice-loop') === 'on';
+interface App { diary: Diary; client: NexusClient; store: Store; offline: Offline; host: Platform; ops: Operations }
 const VIEWS = [['conversa', 'Conversa'], ['pesquisa', 'Pesquisa'], ['memoria', 'Memória'], ['ajustes', 'Ajustes']] as const;
 const say = (x: unknown): string => x instanceof Error ? x.message : 'Algo não funcionou. Tente de novo.';
 
@@ -28,6 +31,16 @@ async function readFile(f: File): Promise<Attachment> {
   if (!f.type.startsWith('image/')) { if (f.size > 200_000 || /^(?:audio|video|application\/(?:zip|pdf|octet))/.test(f.type)) throw new Error('Envie texto de até 200 KB ou uma imagem.'); return { type: 'text', name: f.name.slice(0, 200), data: await f.text() }; }
   const b = await createImageBitmap(f), k = Math.min(1, 1280 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d')!.drawImage(b, 0, 0, c.width, c.height);
   return { type: 'image', name: f.name.slice(0, 200), mime: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.82).split(',')[1]! };
+}
+
+const canLook = (): boolean => !!navigator.mediaDevices?.getDisplayMedia;
+/** Uma imagem só do que a pessoa escolher no seletor do sistema. A captura para na hora, e nada sai daqui antes de Enviar. */
+async function look(): Promise<Attachment> {
+  const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  try {
+    const v = document.createElement('video'); v.muted = true; v.srcObject = s; await v.play(); if (!v.videoWidth) await new Promise((f) => { v.onresize = f; setTimeout(f, 2000); }); if (!v.videoWidth) throw new Error('Não consegui ver a tela. Tente de novo.');
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d')!.drawImage(v, 0, 0); const b = await new Promise<Blob | null>((f) => c.toBlob(f, 'image/jpeg', 0.9)); if (!b) throw new Error('Não consegui ver a tela. Tente de novo.'); return await readFile(new File([b], 'sua tela', { type: 'image/jpeg' }));
+  } finally { s.getTracks().forEach((t) => t.stop()); }
 }
 
 function Enter({ app, onDone }: { app: App; onDone(): void }) {
@@ -65,7 +78,8 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   const others = mates.items.filter((d) => d.id !== mates.me);
   const sendTo = async (c: Command, target: string) => { try { await app.ops.send(titled(c), { name: c.name, args: c.args }, target); watch.current = Date.now() + 120_000; changed(); return 'Enviado. Vai aparecer lá quando o ELONEXT abrir ou sincronizar.'; } catch (x) { return say(x); } };
   const last = (f: (t: Turn) => Turn) => setTurns((all) => { const n = [...all.slice(0, -1), f(all.at(-1)!)]; return n; });
-  const finish = (t: Partial<Turn>) => setTurns((all) => { const { status: _, ...old } = all.at(-1)!, n = [...all.slice(0, -1), { ...old, ...t }]; void app.store.put('conversation', { turns: n.slice(-40).map(({ q, a, text }) => ({ q, text, ...(a ? { a: { ...a, steps: undefined } } : {}) })) }, id, !settings.sync_conversations); if (aloud.current && t.text) speak(t.text); return n; });
+  const again = useRef<(() => void) | null>(null), all = useRef(turns), work = useRef<Promise<void> | null>(null); all.current = turns;
+  const finish = (t: Partial<Turn>) => { setTurns((all) => { const { status: _, ...old } = all.at(-1)!, n = [...all.slice(0, -1), { ...old, ...t }]; void app.store.put('conversation', { turns: n.slice(-40).map(({ q, a, text }) => ({ q, text, ...(a ? { a: { ...a, steps: undefined } } : {}) })) }, id, !settings.sync_conversations); return n; }); if (aloud.current && t.text) speak(t.text, () => { if (handsFree() && aloud.current && !document.hidden) setTimeout(() => again.current?.(), 350); }); };
 
   const [doing, setDoing] = useState(false), [talking, setTalking] = useState(false); useEffect(() => onTalk(setTalking), []);
   const face = mood({ ears: !!ears && open, waking: !!ears && !open && !writing, busy: busy || writing, doing, talking, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem });
@@ -75,18 +89,26 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
     const t = String(c.args.text ?? '');
     if (c.name === 'create_note') { const how = await app.store.keep({ text: t, ...(c.args.about ? { about: String(c.args.about) } : {}) }); return c.args.about ? `${how === 'changed' ? 'Atualizei' : 'Guardei'}. ${yours(t)}` : 'Anotado.'; }
     if (c.name === 'forget') { const i = app.store.find(String(c.args.query))[0]; if (!i) return 'Não encontrei isso no que você guardou.'; await app.store.remove(i.collection, i.id); return 'Apaguei da sua memória.'; }
+    if (c.name === 'create_task' || c.name === 'create_event') { const made = await app.diary.remind(t); if (made) return made + ((await allow()) ? app.host.version ? ' Deixe o ELONEXT aberto, mesmo em segundo plano, para ele avisar.' : ' Aqui no navegador, o aviso aparece enquanto o ELONEXT estiver aberto.' : ' O navegador não deixa mostrar avisos; ele aparece aqui dentro, com o ELONEXT aberto.'); }
+    if (!app.host.can(c.name) && c.name === 'set_alarm') return perform({ name: 'create_task', args: { text: `Alarme às ${c.args.time}` }, confirm: false });
+    if (!app.host.can(c.name) && c.name === 'set_timer') { await app.diary.add('O tempo acabou', Date.now() + Number(c.args.seconds) * 1000); await allow(); return 'Contando. Deixe esta página aberta.'; }
+    // Aqui não há como enviar: abre o texto pronto, e quem envia é a pessoa.
+    if (!app.host.can(c.name) && c.name === 'send_message') { await app.host.run({ name: 'open_site', args: { url: 'https://wa.me/?text=' + encodeURIComponent(t) }, confirm: false }); return `Abri o WhatsApp com o texto pronto. Escolha ${c.args.to} e toque em enviar. Eu não enviei nada.`; }
     if (c.name === 'create_task') { await app.store.put('task', { text: t, done: false }); return 'Tarefa criada.'; }
     if (c.name === 'search_files' && app.host.files) { sessionStorage.setItem('files', String(c.args.query ?? '')); location.hash = 'pesquisa'; return 'Veja em Pesquisa.'; }
     if (c.name === 'create_event') { sessionStorage.setItem('event', t); location.hash = 'memoria'; return 'Escolha a data e a hora em Memória.'; }
     if (c.name === 'operation') { if (!shared) return 'Ligue "Operações entre aparelhos" nos Ajustes para eu acompanhar isso.'; try { const s = await app.ops.speak(String(c.args.action)); changed(); return s; } catch (x) { return say(x); } }
     try { return await app.host.run(c); } catch (x) { return typeof x === 'string' ? x : say(x); }
   }
-  async function send(raw: string) {
-    const q = raw.trim(); if (!q || busy) return; const history = turns.slice(-6).filter((t) => t.text && !t.problem).flatMap((t) => [{ role: 'user' as const, text: t.q.slice(0, 4000) }, { role: 'assistant' as const, text: t.text.slice(0, 4000) }]);
+  /** Pedido novo cancela o anterior, até na central, e só começa quando ele largou a tela. */
+  async function send(raw: string) { const q = raw.trim(); if (!q) return; silence(); while (work.current) { stop.current?.abort(); await work.current; await new Promise((f) => setTimeout(f)); } const w = handle(q); work.current = w; try { await w; } finally { if (work.current === w) work.current = null; } }
+  async function handle(q: string) {
+    const history = all.current.slice(-6).filter((t) => t.text && !t.problem).flatMap((t) => [{ role: 'user' as const, text: t.q.slice(0, 4000) }, { role: 'assistant' as const, text: t.text.slice(0, 4000) }]);
     setText(''); setNote(''); setTurns((t) => [...t, { q, text: '' }]); setBusy(true); const sent = files; setFiles([]);
     const settle = async (a: Answer) => { if (a.command?.name === 'forget' && !app.store.find(String(a.command.args.query)).length) return finish({ a, text: await execute(a.command) }); if (a.command) { if (shared && others.some((d) => runs(d, a.command!)) && a.command.name !== 'operation' && !OWN.includes(a.command.name) && a.command.name !== 'search_files' && !app.host.can(a.command.name)) return last((t) => ({ ...t, a, offer: a.command! })); return app.host.needsConfirmation(a.command) ? last((t) => ({ ...t, a, pending: a.command! })) : finish({ a, text: await execute(a.command) }); } finish({ a, text: a.text }); };
     try {
       const own = sent.length || !app.host.version ? null : desk(q); if (own && app.host.can(own.name)) { finish({ text: await execute(own) }); setBusy(false); return; }
+      const dates = sent.length ? null : await app.diary.speak(q); if (dates !== null) { finish({ text: dates }); setBusy(false); return; }
       const near = sent.length ? null : app.offline.answer(q, history.length > 0);
       if (near && (near.command || !near.notice)) await settle(near);                                   // conta, conversa curta e comando: na hora, sem rede
       else if (!sent.length && detectIntent(q).type === 'personal') { const own = app.store.find(q); finish({ text: own.length > 1 ? own.slice(0, 5).map((i) => '- ' + yours(String(i.data.text))).join('\n') : own.length ? yours(String(own[0]!.data.text)) : 'Não encontrei isso no que você guardou.' }); }
@@ -102,17 +124,18 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
     }
     setBusy(false);
   }
+  const show = async () => { try { const f = await look(); setFiles((l) => [...l, f].slice(-4)); setNote('A imagem da tela só sai daqui quando você tocar em Enviar.'); } catch (x) { setNote((x as { name?: string } | null)?.name === 'NotAllowedError' ? 'Você não autorizou ver a tela.' : say(x)); } };
   const attach = async (e: Event) => { const i = e.currentTarget as HTMLInputElement; try { const next = await Promise.all([...i.files ?? []].slice(0, 4).map(readFile)); setFiles(next); setNote(''); } catch (x) { setNote(say(x)); } i.value = ''; };
   const central = app.host.name === 'windows', hear = () => {
-    if (ears) { ears(); setEars(null); return; } if (central && !voiceOn()) { setAsking(true); return; } silence(); setNote(''); setOpen(false); setWriting(false);
+    if (ears) { ears(); setEars(null); return; } if (central && !voiceOn()) { setAsking(true); return; } silence(); stop.current?.abort(); setNote(''); setOpen(false); setWriting(false);
     const on = { start: () => setOpen(true), wait: () => { setOpen(false); setWriting(true); }, text: (t: string, final: boolean) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p?: string) => { hush.current = null; setEars(null); setOpen(false); setWriting(false); if (p) setNote(p); } };
     const off = central ? record(on, async (wav, signal) => (await app.client.transcribe(wav, voiceOn(), [], signal)).text) : listen(on); hush.current = off; setEars(() => off);
-  };
+  }; again.current = ears || busy ? null : hear;
   return <><main><div class="column" aria-live="polite" aria-busy={busy}><Robot state={face} />{!turns.length && <Newer app={app} />}{shared && <Shared app={app} me={mates.me} devices={mates.items} execute={(c) => OWN.includes(c.name) ? perform(c) : app.host.run(c)} onChange={changed} stamp={stamp} />}{!turns.length && <p class="soft">Pergunte algo, anote uma ideia ou peça uma conta.</p>}
     {turns.map((t, i) => <><p class="me" key={'q' + i}>{t.q}</p><Reply key={'a' + i} t={t} app={app} others={others} onSend={async (d) => finish({ text: d ? await sendTo(t.offer!, d) : 'Cancelado.', offer: undefined as never })} onRun={async (yes) => finish({ text: yes ? await execute(t.pending!) : 'Cancelado.', pending: undefined as never })} /></>)}<div ref={end} /></div></main>
     <form class="composer" onSubmit={(e) => { e.preventDefault(); aloud.current = false; void send(text); }}>{asking && <div class="card" role="alertdialog" aria-label="Usar a voz"><p>Usar a voz neste computador?</p><p class="soft">O microfone só abre quando você toca em Falar e fecha quando você termina a frase. A frase vai para a central do ELONEXT virar texto e não fica guardada. Você pode desligar em Ajustes.</p><div class="row"><button type="button" class="primary" onClick={() => { setVoice(true); setAsking(false); hear(); }}>Usar a voz</button><button type="button" onClick={() => setAsking(false)}>Agora não</button></div></div>}{note && <p class="warning" role="status">{note}</p>}{files.length > 0 && <div class="row soft">{files.map((f) => f.name).join(', ')}<button type="button" class="plain" onClick={() => setFiles([])}>Retirar</button></div>}
       <div class="row"><textarea class="grow" rows={1} aria-label="Mensagem" placeholder="Mensagem" value={text} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form!.requestSubmit(); } }} /></div>
-      <div class="row"><label class="button row"><Icon name="attach" />Anexar<input type="file" multiple accept="image/*,text/*,.md,.csv,.json" onChange={attach} /></label>{(central || canListen()) && <button type="button" aria-pressed={!!ears} onClick={hear}><Icon name="mic" />{ears ? 'Parar' : 'Falar'}</button>}<span class="grow" />{busy ? <button type="button" onClick={() => stop.current?.abort()}>Cancelar</button> : <button class="primary" disabled={!text.trim()}><Icon name="send" />Enviar</button>}</div></form></>;
+      <div class="row"><label class="button row"><Icon name="attach" />Anexar<input type="file" multiple accept="image/*,text/*,.md,.csv,.json" onChange={attach} /></label>{canLook() && <button type="button" onClick={() => void show()}>Mostrar tela</button>}{(central || canListen()) && <button type="button" aria-pressed={!!ears} onClick={() => { aloud.current = false; hear(); }}><Icon name="mic" />{ears ? 'Parar' : 'Falar'}</button>}<span class="grow" />{busy ? <button type="button" onClick={() => stop.current?.abort()}>Cancelar</button> : <button class="primary" disabled={!text.trim()}><Icon name="send" />Enviar</button>}</div></form></>;
 }
 const NOTICE: Record<string, string> = { no_provider: 'Não encontrei isso no que já está guardado, e a pesquisa com IA está desligada.', quota_exhausted: 'O limite de hoje acabou. O que já está guardado continua funcionando.', provider_failed: 'Não consegui uma resposta agora. Tente mais tarde.' };
 /** A dúvida aparece junto da resposta, não escondida. */
@@ -120,7 +143,7 @@ const DOUBT: Record<string, string> = { unsourced: 'Escrita por IA, sem fonte. P
 function Reply({ t, app, onRun, others, onSend }: { t: Turn; app: App; onRun(yes: boolean): void; others: Device[]; onSend(device: string | null): void }) {
   const [rated, setRated] = useState<'good' | 'wrong'>(), [lost, setLost] = useState(false), a = t.a, rate = (v: 'good' | 'wrong') => { if (v === 'wrong') void app.offline.forget(t.q); return app.client.feedback(a!.id, v, undefined, v === 'wrong' ? { question: t.q, text: t.text } : undefined).then(() => { setLost(false); setRated(v); }, () => setLost(true)); };
   if (t.offer) return <div class="card" role="alertdialog" aria-label="Enviar a outro aparelho"><p>{titled(t.offer)}</p><p class="soft">Isto não roda aqui. Em qual aparelho?</p><div class="row">{others.filter((d) => runs(d, t.offer!)).map((d) => <button key={d.id} onClick={() => onSend(d.id)}>{called(d)}</button>)}<button class="plain" onClick={() => onSend(null)}>Cancelar</button></div></div>;
-  if (t.pending) return <div class="card" role="alertdialog" aria-label="Confirmar"><p>Confirmar: {({ open_site: 'abrir o site', open_app: 'abrir o aplicativo', forget: 'apagar da sua memória', send_message: 'enviar mensagem', call: 'ligar' } as Record<string, string>)[t.pending.name] ?? t.pending.name} {t.pending.name === 'forget' ? `“${app.store.find(String(t.pending.args.query))[0]?.data.text ?? t.pending.args.query}”` : Object.values(t.pending.args).join(' ')}</p><div class="row"><button class="primary" onClick={() => onRun(true)}>Confirmar</button><button onClick={() => onRun(false)}>Cancelar</button></div></div>;
+  if (t.pending) return <div class="card" role="alertdialog" aria-label="Confirmar"><p>Confirmar: {({ open_site: 'abrir o site', open_app: 'abrir o aplicativo', forget: 'apagar da sua memória', send_message: app.host.can('send_message') ? 'enviar mensagem' : 'abrir o WhatsApp com a mensagem para', call: 'ligar' } as Record<string, string>)[t.pending.name] ?? t.pending.name} {t.pending.name === 'forget' ? `“${app.store.find(String(t.pending.args.query))[0]?.data.text ?? t.pending.args.query}”` : Object.values(t.pending.args).join(' ')}</p><div class="row"><button class="primary" onClick={() => onRun(true)}>Confirmar</button><button onClick={() => onRun(false)}>Cancelar</button></div></div>;
   return <div class="card">{t.problem ? <p class="danger" role="alert">{t.problem}</p> : <Markdown text={t.text || (a?.kind === 'unavailable' ? NOTICE[a.notice ?? ''] ?? 'Não encontrei uma resposta segura.' : t.status ?? 'Um momento…')} />}
     {a?.kind === 'answer' && t.text && DOUBT[a.notice ?? ''] && <p class="warning soft">{DOUBT[a.notice!]}</p>}
     {a?.citations?.some((c) => c.source === 'Wikimedia Commons') && <div class="pictures">{a.citations.map((c) => <figure key={c.n}><Picture url={c.url} title={c.title} /><figcaption class="soft">{c.author}. {c.license}</figcaption></figure>)}</div>}
@@ -147,14 +170,16 @@ function useUndo(s: Store): [(i: Item) => void, () => ReturnType<typeof Notice>]
   const [gone, setGone] = useState<Item>(), back = () => { void s.put(gone!.collection, gone!.data, gone!.id, gone!.local); setGone(undefined); };
   return [(i) => { void s.remove(i.collection, i.id); setGone(i); }, () => gone ? <div class="notice undo" role="status"><span class="grow">Apagado.</span><button type="button" class="plain" onClick={back}>Desfazer</button><button type="button" class="plain" onClick={() => setGone(undefined)}>Fechar</button></div> : null];
 }
+const local = (at: number): string => { const d = new Date(at); return new Date(at - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
+const Again = ({ value = '' }: { value?: string }) => <select name="repeat" aria-label="Repetir" defaultValue={value}><option value="">Uma vez</option><option value="day">Todo dia</option><option value="weekdays">Segunda a sexta</option><option value="week">Toda semana</option><option value="month">Todo mês</option><option value="year">Todo ano</option></select>;
 function Memory({ app }: { app: App }) {
   const s = app.store, [erase, undo] = useUndo(s), [edit, setEdit] = useState<string>(), [text] = useState(() => { const t = sessionStorage.getItem('event') ?? ''; sessionStorage.removeItem('event'); return t; });
-  const row = (i: Item, extra?: string) => <div class="card" key={i.id}>{edit === i.id ? <form class="row" onSubmit={(e) => { const t = formData(e).text?.trim(); if (t) void s.put(i.collection, { ...i.data, text: t }, i.id, i.local); setEdit(undefined); }}><Edit value={i.data.text} /><button class="primary">Salvar</button></form>
+  const row = (i: Item, extra?: string) => <div class="card" key={i.id}>{edit === i.id ? <form class="row" onSubmit={(e) => { const d = formData(e), t = d.text?.trim(), at = new Date(d.at ?? '').getTime(); if (t) void (at ? app.diary.add(t, at, (d.repeat || undefined) as Repeat | undefined, i.id) : s.put(i.collection, { ...i.data, text: t }, i.id, i.local)); setEdit(undefined); }}><Edit value={i.data.text} />{i.collection === 'event' && <><input class="when" name="at" type="datetime-local" required aria-label="Nova data e hora" defaultValue={local(i.data.at)} /><Again value={i.data.repeat} /></>}<button class="primary">Salvar</button></form>
     : <div class="row">{i.collection === 'task' && <input type="checkbox" aria-label={'Concluir ' + i.data.text} checked={!!i.data.done} onChange={() => s.put('task', { ...i.data, done: !i.data.done }, i.id, i.local)} />}<span class={'grow' + (i.data.done ? ' done' : '')}>{extra && <span class="soft">{extra} </span>}{i.data.text}{i.local && <span class="soft"> (só neste aparelho)</span>}</span><button class="plain" onClick={() => setEdit(i.id)}>Editar</button><button class="plain danger" onClick={() => erase(i)}>Apagar</button></div>}</div>;
   const none = (l: Item[], text: string) => !l.length && <p class="soft">{text}</p>;
   const add = (c: 'note' | 'task') => (e: Event) => { const f = e.currentTarget as HTMLFormElement, t = formData(e).text?.trim(); if (t) void s.put(c, c === 'task' ? { text: t, done: false } : { text: t }); f.reset(); };
-  const event = (e: Event) => { const f = e.currentTarget as HTMLFormElement, d = formData(e), at = new Date(d.at ?? '').getTime(); if (d.text?.trim() && at) void s.put('event', { text: d.text.trim(), at }); f.reset(); }, soon = agenda(s, Date.now() - 3_600_000);
-  return <main><div class="column"><h2>Agenda</h2><form class="row" onSubmit={event}><input class="grow wide" name="text" required aria-label="Evento" placeholder="Evento" defaultValue={text} /><input class="when" name="at" type="datetime-local" required aria-label="Data e hora" /><button>Adicionar</button></form>{none(soon, 'Nenhum evento marcado.')}{soon.map((i) => row(i, when(i.data.at)))}
+  const event = (e: Event) => { const f = e.currentTarget as HTMLFormElement, d = formData(e), at = new Date(d.at ?? '').getTime(); if (d.text?.trim() && at) void app.diary.add(d.text.trim(), at, (d.repeat || undefined) as Repeat | undefined).then(allow); f.reset(); }, soon = coming(s, Date.now() - 3_600_000);
+  return <main><div class="column"><h2>Agenda e lembretes</h2><form class="row" onSubmit={event}><input class="grow wide" name="text" required aria-label="Evento" placeholder="Evento" defaultValue={text} /><input class="when" name="at" type="datetime-local" required aria-label="Data e hora" /><Again /><button>Adicionar</button></form>{none(soon.map((x) => x.i), 'Nenhum evento marcado.')}{soon.map(({ i, at }) => row(i, sayWhen(at, i.data.repeat)))}
     <h2>Tarefas</h2><form class="row" onSubmit={add('task')}><input class="grow" name="text" required aria-label="Tarefa" placeholder="Tarefa" /><button>Adicionar</button></form>{none(s.list('task'), 'Nenhuma tarefa.')}{s.list('task').map((i) => row(i))}
     <h2>Notas</h2><form class="row" onSubmit={add('note')}><input class="grow" name="text" required aria-label="Nota" placeholder="Nota" /><button>Adicionar</button></form>{none(s.list('note'), 'Nenhuma nota. Na conversa, comece com "anota".')}{s.list('note').map((i) => row(i))}{undo()}</div></main>;
 }
@@ -187,12 +212,13 @@ function Preferences({ app, settings, onSettings, onOut, onNew }: { app: App; se
   const [drop, undo] = useUndo(app.store), [code, setCode] = useState(''), [problem, setProblem] = useState(''), [sure, setSure] = useState(false), [devices, setDevices] = useState<Awaited<ReturnType<NexusClient['devices']>>>(), [login, setLogin] = useState(false);
   const load = () => app.client.devices().then(setDevices, (x) => setProblem(say(x))); useEffect(() => { void load(); if (app.host.name === 'web') app.client.config().then((c) => setLogin(!!c.firebase), () => {}); }, []);
   const set = async (k: keyof Settings, v: boolean) => { setProblem(''); try { onSettings((await app.client.settings({ [k]: v })).settings); } catch (x) { setProblem(say(x)); } };
-  const [floating, setFloating] = useState(() => !!app.host.ghost?.on()), [voice, setVoiced] = useState(voiceOn);
+  const [floating, setFloating] = useState(() => !!app.host.ghost?.on()), [voice, setVoiced] = useState(voiceOn), [loop, setLoop] = useState(handsFree);
   const option = (k: keyof Settings, label: string, help: string) => <label class="check"><input type="checkbox" checked={!!settings[k]} onChange={(e) => set(k, e.currentTarget.checked)} /><span>{label}<br /><span class="soft">{help}</span></span></label>;
   const save = async () => { try { const a = document.createElement('a'); a.href = URL.createObjectURL(await app.client.exportAccount()); a.download = 'elonext-dados.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch (x) { setProblem(say(x)); } };
   const erase = async () => { try { await app.client.deleteAccount(); await app.store.clear(); await app.offline.clear(); onOut(); } catch (x) { setProblem(say(x)); } };
   return <main><div class="column"><Newer app={app} /><Notice text={problem} onClose={() => setProblem('')} />
-    {app.host.name === 'windows' && <><h2>Voz</h2><label class="check"><input type="checkbox" checked={voice} onChange={(e) => { setVoice(e.currentTarget.checked); setVoiced(e.currentTarget.checked); }} /><span>Falar com o ELONEXT<br /><span class="soft">O microfone só abre quando você toca em Falar. A frase vai para a central virar texto e não fica guardada.</span></span></label></>}
+    {app.host.name === 'windows' && <><h2>Voz</h2><label class="check"><input type="checkbox" checked={voice} onChange={(e) => { setVoice(e.currentTarget.checked); setVoiced(e.currentTarget.checked); }} /><span>Falar com o ELONEXT<br /><span class="soft">O microfone só abre quando você toca em Falar, ou depois da resposta se você ligar a conversa contínua. A frase vai para a central virar texto e não fica guardada.</span></span></label></>}
+    {canSpeak() && (app.host.name === 'windows' || canListen()) && <>{app.host.name !== 'windows' && <h2>Voz</h2>}<label class="check"><input type="checkbox" checked={loop} onChange={(e) => { const on = e.currentTarget.checked; localStorage.setItem('nexus-voice-loop', on ? 'on' : 'off'); setLoop(on); }} /><span>Conversa contínua<br /><span class="soft">Depois de responder em voz alta, o microfone abre de novo sozinho. Para parar, fique em silêncio ou toque em Parar.</span></span></label></>}
     {app.host.ghost && <><h2>GHOST ONE</h2><label class="check"><input type="checkbox" checked={floating} onChange={(e) => { app.host.ghost!.set(e.currentTarget.checked); setFloating(e.currentTarget.checked); }} /><span>Cápsula sobre outros programas<br /><span class="soft">Aparece no alto da tela quando você sai do ELONEXT. Um clique volta para cá.</span></span></label></>}
     {app.host.background && <Behind b={app.host.background} fail={(x) => setProblem(typeof x === 'string' ? x : say(x))} />}
     <h2>Privacidade</h2>{option('sync_conversations', 'Sincronizar conversas', 'Desligado, elas ficam só neste aparelho.')}{option('sync_operations', 'Operações entre aparelhos', 'Você pede em um aparelho e outro executa. O pedido fica guardado por até 30 dias.')}{option('share_default', 'Contribuir com o conhecimento coletivo', 'Perguntas gerais, sem dado pessoal, podem ajudar outras pessoas.')}{option('allow_training_providers', 'Permitir IAs que treinam com o conteúdo', 'Alguns serviços gratuitos usam o que recebem para treinar. Dado pessoal nunca vai para eles.')}<p class="soft">Ao marcar Errada, a pergunta e a resposta vão para revisão, sem dizer de quem são. Com dado pessoal, não vão.</p><p class="soft">Ao usar Falar, alguns navegadores enviam o áudio ao fabricante para transcrever.</p>
@@ -210,14 +236,16 @@ function Root({ app }: { app: App }) {
   // Nem todo sistema avisa que a rede voltou, e a central pode cair sozinha: sem conexão, tenta de novo a cada meio minuto com a tela à vista.
   useEffect(() => { if (sync !== 'offline') return; const t = setInterval(() => { if (!document.hidden) void begin(); }, 30_000); return () => clearInterval(t); }, [sync]);
   useEffect(() => { void begin(); let t = 0; const hash = () => { setView(location.hash.slice(1)); if (location.hash === '#memoria') void run(); }, soon = () => { draw((n) => n + 1); clearTimeout(t); if (app.store.pending) t = window.setTimeout(run, 1500); }, back = () => { if (!document.hidden) void run(); }, cut = () => setSync('offline'); const off = app.store.onChange(soon); addEventListener('hashchange', hash); addEventListener('online', begin); addEventListener('offline', cut); document.addEventListener('visibilitychange', back); return () => { off(); removeEventListener('hashchange', hash); removeEventListener('online', begin); removeEventListener('offline', cut); document.removeEventListener('visibilitychange', back); }; }, []);
+  const [rings, setRings] = useState<Ring[]>([]); useEffect(() => { if (!settings) return; const look = () => { const l = app.diary.due(); if (!l.length) return; setRings((o) => [...o, ...l].slice(-5)); for (const r of l) void notify(r.late ? 'Lembrete atrasado' : 'Lembrete', r.text); }; look(); const t = setInterval(look, 10_000); return () => clearInterval(t); }, [!!settings]);
   const title = settings ? VIEWS.find(([v]) => v === view)?.[1] ?? 'Conversa' : ''; useEffect(() => { document.title = title ? `${title} | ELONEXT` : 'ELONEXT'; }, [title]);
   if (settings === undefined) return <main><div class="column"><Loading>Abrindo…</Loading></div></main>; if (!settings) return <Enter app={app} onDone={begin} />;
   const at = VIEWS.some(([v]) => v === view) ? view : 'conversa', change = (s: Settings) => { localStorage.setItem('nexus-settings', JSON.stringify(s)); setSettings(s); };
   return <div class="shell"><header><Brand title={VIEWS.find(([v]) => v === at)![1]} /><span class="soft" role="status">{sync === 'offline' ? 'Sem conexão' : sync === 'busy' ? 'Sincronizando' : sync === 'error' ? 'Não sincronizou' : ''}</span></header>
+    {rings.length > 0 && <div class="rings" role="alert">{rings.map((r) => { const gone = () => setRings((l) => l.filter((x) => x !== r)); return <div class="card row" key={r.id + r.at}><span class="grow"><span class="soft">{r.late ? 'Passou da hora, ' : 'Lembrete, '}{sayWhen(r.at)}</span><br />{r.text}</span><button onClick={() => { void app.diary.add(r.text, Date.now() + 600_000); gone(); }}>Daqui a 10 min</button><button class="primary" onClick={gone}>Certo</button></div>; })}</div>}
     {at === 'conversa' ? <Chat key={talk} app={app} settings={settings} id={talk} /> : at === 'pesquisa' ? <Search app={app} /> : at === 'memoria' ? <Memory app={app} /> : <Preferences app={app} settings={settings} onSettings={change} onOut={() => { localStorage.removeItem('nexus-settings'); setSettings(null); }} onNew={(id) => { setTalk(id ?? crypto.randomUUID()); location.hash = 'conversa'; }} />}
     <nav aria-label="Principal">{VIEWS.map(([v, l]) => <a key={v} href={'#' + v} {...(v === at ? { 'aria-current': 'page' as const } : {})}><Icon name={v} />{l}</a>)}</nav></div>;
 }
 const host = await platform(), client = new NexusClient({ base: host.base, ...(host.token ? { token: host.token } : {}) });
 const [store, offline] = await Promise.all([browserKv('memoria').then((k) => Store.open(k, client)), browserKv('respostas').then((k) => Offline.open(k))]);
-render(<Root app={{ client, store, offline, host, ops: new Operations(client) }} />, document.getElementById('app')!);
+render(<Root app={{ client, store, offline, host, diary: new Diary(store), ops: new Operations(client) }} />, document.getElementById('app')!);
 if (host.name === 'web' && 'serviceWorker' in navigator && import.meta.url.includes('/assets/')) void navigator.serviceWorker.register('/sw.js');

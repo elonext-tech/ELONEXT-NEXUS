@@ -191,10 +191,10 @@ mod imp { // o próprio sistema não abre outra cópia
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::{menu::{MenuBuilder, SubmenuBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
     let sort = crate::tile::MENU.iter().fold(SubmenuBuilder::new(app, "Organizar janelas"), |s, (id, name, _)| s.text(*id, *name)).build()?;
-    let menu = MenuBuilder::new(app).text("open", "Abrir o ELONEXT").item(&sort).text("update", "Procurar atualização").separator().text("quit", "Sair").build()?;
+    let menu = MenuBuilder::new(app).text("open", "Abrir o ELONEXT").item(&sort).text("voice", "Voz do Windows").text("update", "Procurar atualização").separator().text("quit", "Sair").build()?;
     let mut t = TrayIconBuilder::new().tooltip(crate::edition::NAME).menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() { t = t.icon(i.clone()); }
-    t.on_menu_event(|a, e| match e.id().as_ref() { "open" => crate::front(a), "quit" => a.exit(0), "update" => { let a = a.clone(); std::thread::spawn(move || crate::update::run(&a)); } id => if let Some(m) = crate::tile::named(id) { organize(a, m); } })
+    t.on_menu_event(|a, e| match e.id().as_ref() { "open" => crate::front(a), "quit" => a.exit(0), "voice" => { let a = a.clone(); std::thread::spawn(move || crate::voice::ask(&a)); } "update" => { let a = a.clone(); std::thread::spawn(move || crate::update::run(&a)); } id => if let Some(m) = crate::tile::named(id) { organize(a, m); } })
         .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { crate::front(t.app_handle()); })
         .build(app)?;
     Ok(())

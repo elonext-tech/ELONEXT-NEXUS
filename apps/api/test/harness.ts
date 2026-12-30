@@ -21,12 +21,14 @@ export function front(mf: Miniflare): Miniflare {
   return new Proxy(mf, { get: (t, k) => (k === 'dispatchFetch' ? gate.dispatchFetch.bind(gate) : k === 'dispose' ? async () => { await gate.dispose(); await t.dispose(); } : typeof (t as any)[k] === 'function' ? (t as any)[k].bind(t) : (t as any)[k]) });
 }
 export const SECRETS = { INVITE_CODE: 'convite-de-teste', ADMIN_TOKEN: 'segredo-do-painel-com-32-caracteres!', ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP', ADMIN_RECOVERY: 'on' };
-type Net = (url: URL, body: any, headers: Headers) => { status?: number; json?: unknown; sse?: unknown[]; headers?: Record<string, string>; delay?: number } | undefined;
+type Net = (url: URL, body: any, headers: Headers) => { status?: number; json?: unknown; text?: string; sse?: unknown[]; headers?: Record<string, string>; delay?: number } | undefined;
 
 export class Nexus {
   calls: string[] = [];
   bodies: any[] = [];
   net: Net = () => undefined;
+  /** Só o ensaio com provedor de verdade (benchmarks/gemini.ts) usa: devolve a resposta real, aos poucos. */
+  real?: (url: URL, body: string) => Promise<Response> | undefined;
   mf!: Miniflare;
   static async start({ AI, ...vars }: Record<string, string> = {}): Promise<Nexus> {
     const n = new Nexus();
@@ -37,10 +39,12 @@ export class Nexus {
         const url = new URL(req.url); n.calls.push(url.hostname);
         const text = await req.text(); let body: any; try { body = JSON.parse(text); } catch { body = text; }
         n.bodies.push(body);
+        const live = await n.real?.(url, text); if (live) return new MfResponse(live.body as any, { status: live.status, headers: { 'content-type': live.headers.get('content-type') ?? '', 'retry-after': live.headers.get('retry-after') ?? '' } });
         const r = n.net(url, body, req.headers);
         if (!r) return new MfResponse('sem simulação', { status: 599 });
         if (r.delay) await new Promise((ok) => setTimeout(ok, r.delay));
         if (r.sse) return new MfResponse(r.sse.map((x) => `data: ${typeof x === 'string' ? x : JSON.stringify(x)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+        if (r.text !== undefined) return new MfResponse(r.text, { headers: { 'content-type': 'application/xml' } });
         return new MfResponse(JSON.stringify(r.json ?? {}), { status: r.status ?? 200, headers: { 'content-type': 'application/json', ...r.headers } });
       },
     }));

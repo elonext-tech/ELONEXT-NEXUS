@@ -10,10 +10,9 @@ import { PART, packageOf } from './releases.ts';
  * (que ninguém reaproveita, ao contrário do nome), pelo ramo e pelo fluxo. Um projeto copiado ou um pull request não passa.
  */
 const ISSUER = 'https://token.actions.githubusercontent.com', DAYS = 14, KEEP = DAYS * 86_400;
-const SOURCES: Record<string, { platforms: string[]; workflow: string; refs: Record<string, 'stable' | 'beta'>; /** Fluxo que só publica pacotes de voz: não entrega compilação. */ packs?: string }> = {
-  '1507911531': { platforms: ['android'], workflow: 'POCO/.github/workflows/versao.yml', refs: { 'refs/heads/main': 'stable', 'refs/heads/claude/intelligent-wright-0x9t47': 'beta', 'refs/heads/homologacao': 'beta' } },
-  '1515089211': { platforms: ['windows'], workflow: 'ELONEXT-NEXUS/.github/workflows/versao-computador.yml', packs: 'ELONEXT-NEXUS/.github/workflows/pacotes-de-voz.yml', refs: { 'refs/heads/main': 'stable', 'refs/heads/claude/intelligent-wright-0x9t47': 'beta', 'refs/heads/homologacao': 'beta' } },
-};
+/** Só o repositório da NEXUS entrega. Cada fluxo entrega uma coisa só: o do Android não manda Windows, e o de vozes não manda compilação. */
+const REPO = '1515089211', FLOWS: Record<string, string> = { 'versao-android.yml': 'android', 'versao-computador.yml': 'windows', 'pacotes-de-voz.yml': 'pack' };
+const REFS: Record<string, 'stable' | 'beta'> = { 'refs/heads/main': 'stable', 'refs/heads/claude/intelligent-wright-0x9t47': 'beta', 'refs/heads/homologacao': 'beta' };
 /** `package` diz a quem assina qual chave usar. Quem define é a central, pelo canal. */
 export interface Build { platform: string; channel: 'stable' | 'beta'; package: string; version_code: number; version_name: string; size: number; sha256: string; hashes: string[]; notes: string; proof: string; commit: string; at: number }
 export interface Origin { platforms: string[]; channel: 'stable' | 'beta'; commit: string }
@@ -22,9 +21,10 @@ const name = (platform: string, channel: string): string => `build:${platform}:$
 
 export async function origin(e: Env, r: Request): Promise<Origin> {
   const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(r.headers.get('authorization') ?? '')?.[1], t = now(), aud = new URL(r.url).origin; if (!token) throw new ApiError('unauthorized');
-  const c = await verifyJwt(token, ISSUER + '/.well-known/jwks', (c) => { const s = Object.hasOwn(SOURCES, String(c.repository_id)) ? SOURCES[String(c.repository_id)]! : null; return !!s && c.iss === ISSUER && c.aud === aud && c.exp > t && c.nbf <= t + 60 && c.runner_environment === 'github-hosted'
-    && (c.event_name === 'push' || c.event_name === 'workflow_dispatch') && Object.hasOwn(s.refs, String(c.ref)) && [s.workflow, s.packs].some((w) => w && String(c.job_workflow_ref).toLowerCase() === `elonext-tech/${w}@${c.ref}`.toLowerCase()); });
-  if (!c) throw new ApiError('unauthorized'); const s = SOURCES[String(c.repository_id)]!, packs = !!s.packs && String(c.job_workflow_ref).toLowerCase().startsWith(`elonext-tech/${s.packs}@`.toLowerCase()); return { platforms: packs ? ['pack'] : s.platforms, channel: s.refs[c.ref]!, commit: String(c.sha).slice(0, 40) };
+  const flow = (c: { job_workflow_ref?: unknown; ref?: unknown }): string | undefined => Object.entries(FLOWS).find(([w]) => String(c.job_workflow_ref).toLowerCase() === `elonext-tech/elonext-nexus/.github/workflows/${w}@${String(c.ref)}`.toLowerCase())?.[1];
+  const c = await verifyJwt(token, ISSUER + '/.well-known/jwks', (c) => String(c.repository_id) === REPO && c.iss === ISSUER && c.aud === aud && c.exp > t && c.nbf <= t + 60 && c.runner_environment === 'github-hosted'
+    && (c.event_name === 'push' || c.event_name === 'workflow_dispatch') && Object.hasOwn(REFS, String(c.ref)) && !!flow(c));
+  if (!c) throw new ApiError('unauthorized'); return { platforms: [flow(c)!], channel: REFS[c.ref]!, commit: String(c.sha).slice(0, 40) };
 }
 export async function putBuildPart(e: Env, hash: string, r: Request): Promise<{ ok: true }> {
   if (Number(r.headers.get('content-length')) > PART) throw new ApiError('payload_too_large'); const b = await r.arrayBuffer(); if (!b.byteLength || b.byteLength > PART || await sha256(b) !== hash) throw new ApiError('invalid_request', 'O pedaço chegou diferente: a soma não confere.');

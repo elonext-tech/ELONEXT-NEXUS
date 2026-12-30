@@ -1,3 +1,4 @@
+import { readWhen } from './when.ts';
 import { calculate } from './math.ts';
 import { solve } from './logic.ts';
 import { smallTalk } from './conversation.ts';
@@ -20,11 +21,26 @@ const CALLED = /^(?:(?:ei|ok|oi),? )?(?:(?:it|elonext)\b[,:]? ?|por favor,? )+/i
 const WHO = /^(?:el[ae]s?|ess[ae]|est[ae]|aquel[ae]|voce)(?: (?:pessoa|contato|numero|cara))?$/;
 const QUESTION = /^(?:o que|que|qual|quais|quem|quando|onde|como|por que|quant)\b/;
 
+/** A hora e a data de agora, do jeito que se fala. Quem responde é o relógio do aparelho, no fuso dele; "que horas abre o banco" é outra pergunta. */
+const CLOCK = /^(?:(?:e|entao|oi|ola) )?(?:(?:(?:voce|vc|tu) )?(?:pode|poderia|consegue|sabe|saberia) )?(?:(?:me|mim) )?(?:(?:dizer|falar|informar|diz|diga|fala|fale|ve|ver|olha) )?(?:que horas?(?: que)?(?: (?:sao|e|eh|ta|esta|tem))?|quantas horas(?: sao)?|(?:qual|quais) (?:(?:e|eh|sao) )?(?:(?:a|o|as) )?(?:horas?|horario|data)(?: (?:de hoje|atual|certa))?|as horas|a (?:hora|data)(?: (?:de hoje|atual|certa))?|(?:hoje (?:e|eh) )?(?:que dia|dia quanto)(?: (?:da semana|do mes))?(?: (?:e|eh|estamos))?|que data (?:e|eh)|(?:em )?que (?:ano|mes|dia) (?:(?:nos |a gente )?(?:estamos|esta|ta)|e|eh))(?: (?:e|eh|hoje|agora|ai|aqui|mesmo|por favor|neste momento|nesse momento))*$/;
+/** Pedaços que sozinhos falam de outra coisa: "que dia?" depois de combinar um encontro. */
+const BARE = /^(?:(?:e|entao) )?(?:que (?:horas?|dia)|as horas|a (?:hora|data))$/;
+/**
+ * "Pesquisa onde fica o Brasil" pergunta onde fica o Brasil: a ordem de pesquisar não faz parte do assunto. "Pesquisa" e "busca" também são coisas
+ * ("pesquisa de mercado"), então só saem quando o que vem depois é mesmo a pergunta.
+ */
+const LOOK = /^(?:(?:elonext|it|por favor|voc[eê]|vc),? )*(?:(?:pode|consegue) )?(?:(?:me )?(?:pesquise|pesquisar|procure|procurar?|busque|buscar)(?: (?:(?:para|pra) mim|na internet|na web|na net))*(?: (?:sobre|por))?|(?:pesquisa|busca)(?: (?:(?:para|pra) mim|na internet|na web|na net))*(?:(?: (?:sobre|por))|(?= (?:o que|que|qual|quais|quem|quando|onde|como|por que|quant[oa]s?|[oa]s?) )))[:,]? (?=\S)/iu;
+export const topicOfSearch = (q: string): string => q.trim().replace(LOOK, '');
+
+/** "Pesquisa X no Google" abre o Google com X, no navegador de quem pediu. A central não lê o Google. */
+const VERB = '(?:pesquis[ae]r?|busc[ae]r?|busque|procur[ae]r?)', GOOGLE = new RegExp(`^(?:(?:abr[ea]|abrir) (?:o )?google e ${VERB} (?:por |sobre )?(.{2,200})|${VERB} no google (?:por |sobre )?(.{2,200})|${VERB} (?:por |sobre )?(.{2,200}?) no google)$`, 'i');
+
 function command(raw: string): Intent | null {
   if (raw.length > 700) return null;   // o maior comando tem 500 caracteres de texto
   const f = fold(raw).replace(/[?!]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[ .]+$/, ''), n = called(f);
   let m: RegExpMatchArray | null;
-  if (/^(?:que horas (?:sao|e)|que dia e hoje|qual a (?:hora|data)(?: de hoje)?)$/.test(n)) return cmd('show_time');
+  if (CLOCK.test(n.replace(/,/g, '')) && !BARE.test(n)) return cmd('show_time');
+  if ((m = called(raw.trim()).replace(/[?!.]+$/, '').match(GOOGLE))) return cmd('open_site', { url: 'https://www.google.com/search?q=' + encodeURIComponent((m[1] ?? m[2] ?? m[3])!.trim()) });
   if (/^(?:o )?que (?:e que )?(?:voce|vc|tu) (?:(?:esta|ta|tava|estava) fazendo|fazia)(?: agora| ai)?$/.test(n)) return cmd('operation', { action: 'status' });
   if (QUESTION.test(n)) return null;
   if (/^(?:cancela|cancele|cancelar)(?: (?:isso|tudo|a operacao|essa operacao|a tarefa))?$/.test(n)) return cmd('operation', { action: 'cancel' });
@@ -44,7 +60,10 @@ function command(raw: string): Intent | null {
   if ((m = text.match(/^(?:anota|anote|anotar|cria uma nota|crie uma nota|nova nota)(?:\s*:|\s+que|\s+a[ií])?\s+(.{2,500})$/i))) return note(m[1]!);
   if ((m = text.match(/^(?:(?:por favor,? |quero que (?:você |vc |voce )?)?(?:guard[ae]|memoriz[ae]|anot[ae]|n[ãa]o (?:se )?esque[cç]a|lembr[ae](?:-se)?|(?:grav|salv)[ae]|registr[ae])(?: isso| a[ií]| na mem[óo]ria)?(?: de)?(?:\s*:\s*|\s+que\s+)|(?:guard[ae]|memoriz[ae])\s+)(.{2,500})$/i))) return note(m[1]!);
   if ((m = text.match(/^(?:apag|exclu|delet|remov|esque[cç])\S*\s+(?:(?:a|as|minha|minhas|essa) )?(?:nota|anota[cç][ãa]o|lembran[cç]a|mem[óo]ria|o que (?:eu )?(?:guardei|anotei|disse|falei|salvei))\s+(?:de que |que |sobre |de |do |da )?(.{2,200})$/i) ?? text.match(/^(?:apag|exclu|delet|remov|tir)\S*\s+(.{2,200}?) da (?:sua |minha )?mem[óo]ria$/i) ?? text.match(/^esque[cç]\S*\s+(?:de\s+)?(?:que\s+|sobre\s+)?(?!(?:isso|isto|tudo|nada|disso)\b)(.{2,200})$/i))) return cmd('forget', { query: m[1]! }, true);
-  if ((m = text.match(/^(?:me lembr[ae]r? (?:de|que)|lembrete[: ]+|cria uma tarefa[: ]+|crie uma tarefa[: ]+|nova tarefa[: ]+|adiciona (?:à|a) (?:minha )?lista[: ]+)\s*(.{2,500})$/i))) return cmd('create_task', { text: m[1]! });
+  if ((m = text.match(/^(?:cancel|desmar[cq]|apag|exclu|delet|remov|tir)\S*\s+(?:(?:o|a|meu|minha|esse|essa) )?(?:lembrete|tarefa|compromisso|evento|alarme) (?:de que |que |de |do |da |das |dos |para )?(.{2,200})$/i))) return cmd('forget', { query: m[1]! }, true);
+  // A hora no começo ("me lembra amanhã às 8 de pagar a luz") vai para o fim: o pedido é um só, e quem o executa lê a hora no próprio relógio.
+  if ((m = text.match(/^(?:me (?:lembr|avis)[ae]r?|(?:cri[ae]|coloc[ae]|coloque|p[oõ]e|bot[ae]|adicion[ae]) um lembrete)\s+(.{4,400})$/i) ?? text.match(/^(.{3,80}?),? me (?:lembr|avis)[ae]r? (?=de |que |para |pra )(.{4,400})$/i))) { const w = readWhen(m[2] ? `${m[2]} ${m[1]}` : m[1]!); if (w?.text && !(m[2] && readWhen(m[1]!)?.text)) return cmd('create_task', { text: `${w.text} ${w.phrase}` }); }
+  if ((m = text.match(/^(?:me lembr[ae]r? (?:de|que)|(?:cri[ae]|coloc[ae]|coloque) um lembrete (?:de|para|pra)|lembrete[: ]+|cria uma tarefa[: ]+|crie uma tarefa[: ]+|nova tarefa[: ]+|adiciona (?:à|a) (?:minha )?lista[: ]+)\s*(.{2,500})$/i))) return cmd('create_task', { text: m[1]! });
   if ((m = text.match(/^(?:marca|marque|agenda|agende|cria um evento|crie um evento)[: ]+(.{3,300})$/i))) return cmd('create_event', { text: m[1]! });
   if ((m = text.match(/^(?:procura|procure|busca|busque|acha|ache) (?:o |os |um |meus? )?(?:arquivos?|documentos?|pdfs?|planilhas?)\s+(?:de |do |da |sobre |chamado )?(.{2,100})$/i))) return cmd('search_files', { query: m[1]! });
   if ((m = text.match(/^(?:manda|mande|envia|envie|enviar|mandar) (?:uma )?mensagem (?:para|pra|pro) (?:o |a )?(.{1,60}?)(?: dizendo| falando|:)(?: que)?\s+(.{1,500})$/i)) && !WHO.test(fold(m[1]!))) return cmd('send_message', { to: m[1]!, text: m[2]! }, true);

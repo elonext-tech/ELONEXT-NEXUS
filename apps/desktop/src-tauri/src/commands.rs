@@ -28,6 +28,8 @@ pub enum Action {
     Url(String),
     /// Tenta cada programa na ordem, com argumentos fixos e sem shell.
     Program(Vec<(&'static str, Vec<String>)>),
+    /// Um programa do menu Iniciar, pelo nome já conferido. Quem escolhe o que abrir é a lista do Windows.
+    Installed(String),
     Timer(u64),
     /// Tecla de mídia do Windows.
     Key(u8),
@@ -93,7 +95,7 @@ pub fn plan(os: Os, c: &Command) -> Result<Action, String> {
             }
             Ok(Action::Url(u.into()))
         }
-        Command::OpenApp { app: name } => app(os, name).ok_or_else(|| "Este aplicativo não está na lista autorizada.".into()),
+        Command::OpenApp { app: name } => app(os, name).or_else(|| crate::programs::asked(name).filter(|_| os == Os::Windows).map(Action::Installed)).ok_or_else(|| "Este aplicativo não está na lista autorizada.".into()),
         Command::SetTimer { seconds } if (1..=86_400).contains(seconds) => Ok(Action::Timer(*seconds)),
         Command::SetTimer { .. } => Err("O temporizador vai de um segundo a um dia.".into()),
         Command::Media { action } => match os {
@@ -171,6 +173,11 @@ mod tests {
     #[test]
     fn programas_do_windows_nao_aparecem_em_outro_sistema() {
         for a in ["paint", "Captura de tela", "relógio"] { for os in ALL { assert_eq!(plan(os, &Command::OpenApp { app: a.into() }).is_ok(), os == Os::Windows, "{a} {os:?}"); } }
+    }
+    #[test]
+    fn programa_instalado_so_no_windows_e_so_pelo_nome() {
+        for os in ALL { assert_eq!(plan(os, &Command::OpenApp { app: "WhatsApp".into() }).ok(), (os == Os::Windows).then(|| Action::Installed("whatsapp".into())), "{os:?}"); }
+        assert!(matches!(plan(Os::Windows, &Command::OpenApp { app: "calculadora".into() }), Ok(Action::Program(_))), "a lista fixa vem antes");
     }
     #[test]
     fn limites_de_tempo_e_volume() {

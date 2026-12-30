@@ -51,8 +51,7 @@ describe('provedores e custo zero', () => {
     expect((await n.ask(token, 'quanto é 2+2')).json.text).toContain('4');
   });
   test('provedor que treina com os dados só é usado com autorização da pessoa', async () => {
-    n = await Nexus.start({ GEMINI_API_KEY: 'g' }); const h = await n.admin(); const { token } = await n.device(); n.net = () => chat('Ondas.');
-    await n.call('POST', '/admin/v1/flags', { key: 'provider.gemini.enabled', value: 'on' }, { headers: h });
+    n = await Nexus.start({ GEMINI_API_KEY: 'g' }); const { token } = await n.device(); n.net = () => chat('Ondas.');
     expect((await n.ask(token, poem)).json.kind).toBe('unavailable');
     await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token });
     expect((await n.ask(token, poem)).json.text).toBe('Ondas.');
@@ -99,4 +98,11 @@ describe('provedores e custo zero', () => {
     n = await Nexus.start({ NEXUS_ENV: 'homologacao', GROQ_API_KEY: 'a' }); const h = await n.admin(); n.net = (u) => (u.pathname.endsWith('/models') ? { json: { data: [{ id: 'openai/gpt-oss-120b' }] } } : chat('43'));
     expect((await n.call('POST', '/admin/v1/diagnostics/groq', undefined, { headers: h })).json).toMatchObject({ state: 'tested', answer: { right: false, text: '43' } });
   });
+});
+describe('fim da resposta ao vivo', () => {
+  const live = (...parts: string[]) => new ReadableStream<Uint8Array>({ start(c) { for (const p of parts) c.enqueue(new TextEncoder().encode(p)); c.close(); } }), piece = (t: string, why?: string) => `data: ${JSON.stringify({ choices: [{ delta: { content: t }, ...(why ? { finish_reason: why } : {}) }] })}\n\n`;
+  test('conexão que cai no meio é falha, não resposta', async () => { const { readSse } = await import('../src/providers.ts'); await expect(readSse(live(piece('Plantas de sombra ou meia')), () => {})).rejects.toMatchObject({ status: 502 }); });
+  test('erro no meio da escrita é falha', async () => { const { readSse } = await import('../src/providers.ts'); await expect(readSse(live(piece('Oi. '), 'data: {"error":{"code":503}}\n\n'), () => {})).rejects.toMatchObject({ status: 503 }); });
+  test('limite de tamanho para na última frase inteira', async () => { const { readSse } = await import('../src/providers.ts'); expect(await readSse(live(piece('Use hortelã. Regue pouco. Se a'), piece(' planta vai', 'length')), () => {})).toBe('Use hortelã. Regue pouco.'); });
+  test('fim normal, com ou sem o aviso final', async () => { const { readSse } = await import('../src/providers.ts'); expect(await readSse(live(piece('Pronto', 'stop')), () => {})).toBe('Pronto'); expect(await readSse(live(piece('Pronto'), 'data: [DONE]\n\n'), () => {})).toBe('Pronto'); });
 });

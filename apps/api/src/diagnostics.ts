@@ -43,8 +43,8 @@ function probe(e: Env, f: Record<string, string>, id: string): Probe | null {
         if (!list?.some((x) => x.id.replace(/^models\//, '') === m.id)) throw new Bad(`o modelo autorizado ${m.id} não aparece no catálogo da conta`);
       },
       async test() {
-        // A API do Gemini não informa se o projeto tem faturamento. Gerar só depois que o proprietário confere e liga no painel.
-        if (id === 'gemini' && f['provider.gemini.enabled'] !== 'on') return false;
+        // A API do Gemini não informa se o projeto tem faturamento: quem confere é o proprietário. Desligado no painel, nada é gerado.
+        if (id === 'gemini' && f['provider.gemini.enabled'] === 'off') return false;
         if (!(await take(e, 'provider:' + p.id, p.dailyRequests))) throw new Bad('a cota diária da central para este provedor acabou');
         const r = await egress(p.endpoint!, { timeoutMs: 15_000, method: 'POST', headers: { ...key, 'content-type': 'application/json' }, body: JSON.stringify(payload(p, m!, [{ role: 'user', content: id === 'gemini' ? [{ type: 'text', text: 'Qual é a cor desta imagem? Uma palavra.' }, { type: 'image_url', image_url: { url: RED } }] : SUM }], 256, false)) }); await checked(Promise.resolve(r)).catch((x) => { throw id === 'openrouter' && r.status === 404 ? new Bad('a conta não permite modelos gratuitos que usam o conteúdo: veja openrouter.ai/settings/privacy') : x; }); const j = await r.json() as any;
         const said = String(j.choices?.[0]?.message?.content ?? ''); await tally(e, p.id, !!said.trim(), j.usage); if (await charged(e, p, j.usage)) throw new Bad('o provedor informou custo diferente de zero e foi desligado'); if (!said.trim()) throw new Bad('resposta sem conteúdo'); me.answer = prove(said, id === 'gemini' ? /vermelh/i : /\b42\b/, m!.id, j.usage);
