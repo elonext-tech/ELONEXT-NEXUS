@@ -71,7 +71,7 @@ describe('pacotes', () => {
   test('sem terminar a conferência não publica, e a conferência anda em etapas pequenas', async () => {
     await start(); const f = file(PART + 10), t = oidc(), r = await n.call('POST', '/v1/publisher/packs', about(f), { token: t }), go = (action: string) => n.call('POST', '/v1/publisher/packs/' + r.json.id, { action }, { token: t }); expect((await go('verify')).status).toBe(409);
     for (const [i, p] of cut(f).entries()) await raw('PUT', `/v1/publisher/packs/${r.json.id}?part=${i}`, t, { 'x-sha256': sha(p) }, p); const v = await go('verify'); expect(v.json).toMatchObject({ done: false, size: f.length }); expect(v.json.checked).toBeLessThan(PART); expect((await go('publish')).json.detail).toContain('conferência');
-    expect((await verify(t, r.json.id)).json).toMatchObject({ done: true, checked: f.length }); expect((await go('publish')).status).toBe(200);
+    expect((await verify(t, r.json.id)).json).toMatchObject({ done: true, checked: f.length }); expect((await go('publish')).status).toBe(200); expect((await go('publish')).status).toBe(200);   // repetir não é erro
   });
   test('o aparelho pede pela soma que já conhece, mesmo com um pacote mais novo no ar', async () => {
     await start(); const a = file(300, 1), b = file(300, 2), t = oidc(); await publish(t, a); await publish(t, b, { version: 2 }); const { token } = await n.device();

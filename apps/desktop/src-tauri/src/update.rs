@@ -118,6 +118,14 @@ mod win {
             })
         })
     }
+    /// Segura o arquivo sem deixar ninguém mudar, trocar ou apagar, e confere de novo por esse mesmo acesso: o que se abre é o que foi conferido.
+    fn hold(file: &Path, o: &Offer, own: &signature::Signature) -> Result<fs::File, String> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut f = fs::OpenOptions::new().read(true).share_mode(1 /* FILE_SHARE_READ */).open(file).map_err(|_| "Não consegui abrir o instalador.")?;
+        save(&mut f, &mut io::sink(), o.size, &o.sha256)?;
+        signature::follows(own, &signature::of(file))?;
+        Ok(f)
+    }
     /// Baixa e confere tudo; devolve o instalador pronto para abrir.
     fn fetch(dir: &Path, o: &Offer, from: &url::Url, token: Option<&str>, own: &signature::Signature) -> Result<PathBuf, String> {
         const DISK: &str = "Não consegui gravar o instalador.";
@@ -156,6 +164,7 @@ mod win {
         let dir = app.path().app_local_data_dir().map_err(|_| "Não encontrei onde guardar o instalador.")?.join("atualizacao");
         let own = std::env::current_exe().map_or(signature::Signature::Bad, |p| signature::of(&p));
         let file = fetch(&dir, &o, &from, token.as_deref(), &own)?;
+        let _hold = hold(&file, &o, &own)?;
         if !open(&file) { return Err("A instalação não começou. O ELONEXT continua como estava.".into()); }
         app.exit(0);
         Ok("Instalando.".into())
@@ -194,6 +203,9 @@ mod win {
             assert!(fetch(&dir, &offer(b"nada"), &once(page("200 OK", 4, b"nada")), None, &Unsigned).is_err(), "não é um programa");
             let f = fetch(&dir, &offer(&body), &once(page("200 OK", body.len(), &body)), None, &Unsigned).unwrap();
             assert_eq!(fs::read(&f).unwrap(), body);
+            let held = hold(&f, &offer(&body), &Unsigned).unwrap();
+            assert!(fs::write(&f, b"x").is_err() && fs::remove_file(&f).is_err() && fs::rename(&f, dir.join("outro.exe")).is_err(), "ninguém troca o que foi conferido");
+            drop(held); assert!(hold(&f, &offer(&other), &Unsigned).is_err(), "trocado antes de abrir");
             let zone = fs::read_to_string(format!("{}:Zone.Identifier", f.display())).expect("o Windows precisa saber que veio da internet");
             assert!(zone.contains("ZoneId="), "{zone}");
             assert!(fetch(&dir, &offer(&body), &once(page("200 OK", body.len(), &body)), None, &Valid("ELONEXT".into())).is_err(), "sem assinatura não substitui versão assinada");

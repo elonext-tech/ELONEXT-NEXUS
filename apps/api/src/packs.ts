@@ -67,6 +67,7 @@ export async function changePack(e: Env, by: Packer, id: string, action: 'publis
   const p = await load(e, by, id); if (action === 'verify') return verifyPack(e, p);
   if (action === 'discard') { if (p.status === 'published') throw new ApiError('conflict', 'Retire o pacote antes de apagar.'); await erase(e, 'packs', p); return { ok: true }; }
   if (action === 'withdraw') { if (!(await db.all(e, "UPDATE packs SET status='withdrawn' WHERE id=? AND status='published' RETURNING id", id)).length) throw new ApiError('conflict', 'Só um pacote publicado pode ser retirado.'); await audit(e, by.actor, 'retirar pacote', `${p.name} ${p.version}`, p.sha256); return { ok: true }; }
+  if (p.status === 'published') return { ok: true, pack: view(p) };   // a primeira resposta se perdeu e quem publica repetiu
   if (p.status !== 'uploading' || !whole(p)) throw new ApiError('conflict', 'O envio ainda não terminou.'); if (!summed(p).ok) throw new ApiError('conflict', 'Falta terminar a conferência do arquivo inteiro: repita "verify" até o fim.');
   const ok = await db.all(e, "UPDATE packs SET status='published',published_at=?2 WHERE id=?1 AND status='uploading' AND NOT EXISTS (SELECT 1 FROM packs x WHERE x.name=?3 AND x.channel=?4 AND x.status='published' AND x.version>=?5) RETURNING id", id, now(), p.name, p.channel, p.version);
   if (!ok.length) throw new ApiError('conflict', 'Já existe uma versão igual ou mais nova deste pacote.'); await audit(e, by.actor, 'publicar pacote', `${p.name} ${p.version}`, p.sha256);
