@@ -12,10 +12,13 @@ import { Store, agenda, type Item, type Outcome } from './store.ts';
 import { Brand, Edit, Field, Icon, Loading, Markdown, Notice, Picture, Robot, Source, Sure, formData, when } from './ui.tsx';
 import { mood } from './mood.ts';
 import { LABEL, Operations } from './operations.ts';
-import { canListen, canSpeak, listen, onSound, onTalk, silence, speak } from './voice.ts';
+import { desk } from './desk.ts';
+import { canListen, canSpeak, listen, record, onSound, onTalk, silence, speak } from './voice.ts';
 
 interface Turn { q: string; a?: Answer; text: string; status?: string; problem?: string; pending?: Command; /** Não existe aqui: pode ir para outro aparelho da conta. */ offer?: Command }
 type Attachment = NonNullable<Question['attachments']>[number];
+/** A escolha de falar vale só neste computador. Sem ela, nada grava nem sai daqui. */
+const voiceOn = (): boolean => localStorage.getItem('nexus-voice') === 'on', setVoice = (on: boolean): void => localStorage.setItem('nexus-voice', on ? 'on' : 'off');
 interface App { client: NexusClient; store: Store; offline: Offline; host: Platform; ops: Operations }
 const VIEWS = [['conversa', 'Conversa'], ['pesquisa', 'Pesquisa'], ['memoria', 'Memória'], ['ajustes', 'Ajustes']] as const;
 const say = (x: unknown): string => x instanceof Error ? x.message : 'Algo não funcionou. Tente de novo.';
@@ -34,7 +37,7 @@ function Enter({ app, onDone }: { app: App; onDone(): void }) {
   return <main><form class="column" onSubmit={go}><Brand title="ELONEXT" /><p>Use o convite, ou o código mostrado em outro aparelho seu.</p><Field label="Convite ou código"><input name="code" required autocomplete="off" autocapitalize="none" /></Field><button class="primary" disabled={busy}>Entrar</button>{problem && <p class="danger" role="alert">{problem}</p>}</form></main>;
 }
 
-const OWN = ['create_note', 'create_task', 'create_event', 'forget'], VERB: Record<string, string> = { open_site: 'Abrir o site', open_app: 'Abrir', forget: 'Apagar da memória', send_message: 'Enviar mensagem para', call: 'Ligar para', set_alarm: 'Alarme', set_timer: 'Timer', media: 'Mídia', flashlight: 'Lanterna', volume: 'Volume', search_files: 'Procurar arquivo' };
+const OWN = ['create_note', 'create_task', 'create_event', 'forget'], VERB: Record<string, string> = { open_site: 'Abrir o site', open_app: 'Abrir', forget: 'Apagar da memória', send_message: 'Enviar mensagem para', call: 'Ligar para', set_alarm: 'Alarme', set_timer: 'Timer', media: 'Mídia', flashlight: 'Lanterna', volume: 'Volume', open_folder: 'Abrir a pasta', window: 'Janela', mute: 'Som', search_files: 'Procurar arquivo' };
 const titled = (c: Command): string => `${VERB[c.name] ?? c.name} ${c.name === 'send_message' ? `${c.args.to}: ${c.args.text}` : Object.values(c.args).join(' ')}`.trim().slice(0, 200);
 const PLACE: Record<string, string> = { web: 'Navegador', android: 'Android', windows: 'Windows', linux: 'Linux', macos: 'Mac' }, called = (d: Device): string => d.name ?? PLACE[d.platform] ?? d.platform;
 /** O navegador só abre sites e guarda notas; oferecer a ele o resto seria pedir algo que não vai acontecer. */
@@ -49,10 +52,10 @@ function Shared({ app, me, devices, execute, onChange, stamp }: { app: App; me: 
 }
 
 function Chat({ app, settings, id }: { app: App; settings: Settings; id: string }) {
-  const [turns, setTurns] = useState<Turn[]>(() => (app.store.get('conversation', id)?.data.turns ?? []) as Turn[]), [text, setText] = useState(''), [files, setFiles] = useState<Attachment[]>([]), [busy, setBusy] = useState(false), [ears, setEars] = useState<(() => void) | null>(null), [open, setOpen] = useState(false), [note, setNote] = useState('');
+  const [turns, setTurns] = useState<Turn[]>(() => (app.store.get('conversation', id)?.data.turns ?? []) as Turn[]), [text, setText] = useState(''), [files, setFiles] = useState<Attachment[]>([]), [busy, setBusy] = useState(false), [ears, setEars] = useState<(() => void) | null>(null), [open, setOpen] = useState(false), [writing, setWriting] = useState(false), [asking, setAsking] = useState(false), [note, setNote] = useState('');
   const stop = useRef<AbortController | null>(null), end = useRef<HTMLDivElement>(null), aloud = useRef(false); const count = useRef(0);
   // Pergunta nova desce a tela; texto chegando só acompanha quem já está no fim, sem puxar quem voltou para ler.
-  useEffect(() => { const m = end.current?.closest('main'), added = turns.length !== count.current; count.current = turns.length; if (m && (added || m.scrollHeight - m.scrollTop - m.clientHeight < 200)) end.current!.scrollIntoView({ block: 'end' }); }, [turns]); useEffect(() => () => { stop.current?.abort(); silence(); }, []);
+  useEffect(() => { const m = end.current?.closest('main'), added = turns.length !== count.current; count.current = turns.length; if (m && (added || m.scrollHeight - m.scrollTop - m.clientHeight < 200)) end.current!.scrollIntoView({ block: 'end' }); }, [turns]); const hush = useRef<(() => void) | null>(null); useEffect(() => () => { hush.current?.(); stop.current?.abort(); silence(); }, []);
   const [online, setOnline] = useState(navigator.onLine), [fresh, setFresh] = useState(false), was = useRef(false);
   useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
   useEffect(() => { const ended = was.current && !busy; was.current = busy; setFresh(ended); if (!ended) return; const t = setTimeout(() => setFresh(false), 1900); return () => clearTimeout(t); }, [busy]);
@@ -65,7 +68,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
   const finish = (t: Partial<Turn>) => setTurns((all) => { const { status: _, ...old } = all.at(-1)!, n = [...all.slice(0, -1), { ...old, ...t }]; void app.store.put('conversation', { turns: n.slice(-40).map(({ q, a, text }) => ({ q, text, ...(a ? { a: { ...a, steps: undefined } } : {}) })) }, id, !settings.sync_conversations); if (aloud.current && t.text) speak(t.text); return n; });
 
   const [doing, setDoing] = useState(false), [talking, setTalking] = useState(false); useEffect(() => onTalk(setTalking), []);
-  const face = mood({ ears: !!ears && open, busy, doing, talking, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem });
+  const face = mood({ ears: !!ears && open, waking: !!ears && !open && !writing, busy: busy || writing, doing, talking, online, fresh, pending: !!(turns.at(-1)?.pending ?? turns.at(-1)?.offer), problem: !!turns.at(-1)?.problem });
   const float = app.host.ghost; useEffect(() => { float?.show(face, 0); return float && onSound((v) => float.show(face, v)); }, [face]); useEffect(() => () => float?.show('idle', 0), []);
   async function execute(c: Command): Promise<string> { setDoing(true); try { return await perform(c) ?? 'Este comando não existe aqui. No Android, use o aplicativo ELONEXT.'; } finally { setDoing(false); } }
   async function perform(c: Command): Promise<string | null> {
@@ -83,6 +86,7 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
     setText(''); setNote(''); setTurns((t) => [...t, { q, text: '' }]); setBusy(true); const sent = files; setFiles([]);
     const settle = async (a: Answer) => { if (a.command?.name === 'forget' && !app.store.find(String(a.command.args.query)).length) return finish({ a, text: await execute(a.command) }); if (a.command) { if (shared && others.some((d) => runs(d, a.command!)) && a.command.name !== 'operation' && !OWN.includes(a.command.name) && a.command.name !== 'search_files' && !app.host.can(a.command.name)) return last((t) => ({ ...t, a, offer: a.command! })); return app.host.needsConfirmation(a.command) ? last((t) => ({ ...t, a, pending: a.command! })) : finish({ a, text: await execute(a.command) }); } finish({ a, text: a.text }); };
     try {
+      const own = sent.length || !app.host.version ? null : desk(q); if (own && app.host.can(own.name)) { finish({ text: await execute(own) }); setBusy(false); return; }
       const near = sent.length ? null : app.offline.answer(q, history.length > 0);
       if (near && (near.command || !near.notice)) await settle(near);                                   // conta, conversa curta e comando: na hora, sem rede
       else if (!sent.length && detectIntent(q).type === 'personal') { const own = app.store.find(q); finish({ text: own.length > 1 ? own.slice(0, 5).map((i) => '- ' + yours(String(i.data.text))).join('\n') : own.length ? yours(String(own[0]!.data.text)) : 'Não encontrei isso no que você guardou.' }); }
@@ -99,12 +103,16 @@ function Chat({ app, settings, id }: { app: App; settings: Settings; id: string 
     setBusy(false);
   }
   const attach = async (e: Event) => { const i = e.currentTarget as HTMLInputElement; try { const next = await Promise.all([...i.files ?? []].slice(0, 4).map(readFile)); setFiles(next); setNote(''); } catch (x) { setNote(say(x)); } i.value = ''; };
-  const hear = () => { if (ears) { ears(); setEars(null); return; } silence(); setOpen(false); const off = listen({ start: () => setOpen(true), text: (t, final) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p) => { setEars(null); if (p) setNote(p); } }); setEars(() => off); };
+  const central = app.host.name === 'windows', hear = () => {
+    if (ears) { ears(); setEars(null); return; } if (central && !voiceOn()) { setAsking(true); return; } silence(); setNote(''); setOpen(false); setWriting(false);
+    const on = { start: () => setOpen(true), wait: () => { setOpen(false); setWriting(true); }, text: (t: string, final: boolean) => { setText(t); if (final) { aloud.current = true; void send(t); } }, end: (p?: string) => { hush.current = null; setEars(null); setOpen(false); setWriting(false); if (p) setNote(p); } };
+    const off = central ? record(on, async (wav, signal) => (await app.client.transcribe(wav, voiceOn(), [], signal)).text) : listen(on); hush.current = off; setEars(() => off);
+  };
   return <><main><div class="column" aria-live="polite" aria-busy={busy}><Robot state={face} />{!turns.length && <Newer app={app} />}{shared && <Shared app={app} me={mates.me} devices={mates.items} execute={(c) => OWN.includes(c.name) ? perform(c) : app.host.run(c)} onChange={changed} stamp={stamp} />}{!turns.length && <p class="soft">Pergunte algo, anote uma ideia ou peça uma conta.</p>}
     {turns.map((t, i) => <><p class="me" key={'q' + i}>{t.q}</p><Reply key={'a' + i} t={t} app={app} others={others} onSend={async (d) => finish({ text: d ? await sendTo(t.offer!, d) : 'Cancelado.', offer: undefined as never })} onRun={async (yes) => finish({ text: yes ? await execute(t.pending!) : 'Cancelado.', pending: undefined as never })} /></>)}<div ref={end} /></div></main>
-    <form class="composer" onSubmit={(e) => { e.preventDefault(); aloud.current = false; void send(text); }}>{note && <p class="warning" role="status">{note}</p>}{files.length > 0 && <div class="row soft">{files.map((f) => f.name).join(', ')}<button type="button" class="plain" onClick={() => setFiles([])}>Retirar</button></div>}
+    <form class="composer" onSubmit={(e) => { e.preventDefault(); aloud.current = false; void send(text); }}>{asking && <div class="card" role="alertdialog" aria-label="Usar a voz"><p>Usar a voz neste computador?</p><p class="soft">O microfone só abre quando você toca em Falar e fecha quando você termina a frase. A frase vai para a central do ELONEXT virar texto e não fica guardada. Você pode desligar em Ajustes.</p><div class="row"><button type="button" class="primary" onClick={() => { setVoice(true); setAsking(false); hear(); }}>Usar a voz</button><button type="button" onClick={() => setAsking(false)}>Agora não</button></div></div>}{note && <p class="warning" role="status">{note}</p>}{files.length > 0 && <div class="row soft">{files.map((f) => f.name).join(', ')}<button type="button" class="plain" onClick={() => setFiles([])}>Retirar</button></div>}
       <div class="row"><textarea class="grow" rows={1} aria-label="Mensagem" placeholder="Mensagem" value={text} onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.currentTarget.form!.requestSubmit(); } }} /></div>
-      <div class="row"><label class="button row"><Icon name="attach" />Anexar<input type="file" multiple accept="image/*,text/*,.md,.csv,.json" onChange={attach} /></label>{canListen() && <button type="button" aria-pressed={!!ears} onClick={hear}><Icon name="mic" />{ears ? 'Parar' : 'Falar'}</button>}<span class="grow" />{busy ? <button type="button" onClick={() => stop.current?.abort()}>Cancelar</button> : <button class="primary" disabled={!text.trim()}><Icon name="send" />Enviar</button>}</div></form></>;
+      <div class="row"><label class="button row"><Icon name="attach" />Anexar<input type="file" multiple accept="image/*,text/*,.md,.csv,.json" onChange={attach} /></label>{(central || canListen()) && <button type="button" aria-pressed={!!ears} onClick={hear}><Icon name="mic" />{ears ? 'Parar' : 'Falar'}</button>}<span class="grow" />{busy ? <button type="button" onClick={() => stop.current?.abort()}>Cancelar</button> : <button class="primary" disabled={!text.trim()}><Icon name="send" />Enviar</button>}</div></form></>;
 }
 const NOTICE: Record<string, string> = { no_provider: 'Não encontrei isso no que já está guardado, e a pesquisa com IA está desligada.', quota_exhausted: 'O limite de hoje acabou. O que já está guardado continua funcionando.', provider_failed: 'Não consegui uma resposta agora. Tente mais tarde.' };
 /** A dúvida aparece junto da resposta, não escondida. */
@@ -179,11 +187,12 @@ function Preferences({ app, settings, onSettings, onOut, onNew }: { app: App; se
   const [drop, undo] = useUndo(app.store), [code, setCode] = useState(''), [problem, setProblem] = useState(''), [sure, setSure] = useState(false), [devices, setDevices] = useState<Awaited<ReturnType<NexusClient['devices']>>>(), [login, setLogin] = useState(false);
   const load = () => app.client.devices().then(setDevices, (x) => setProblem(say(x))); useEffect(() => { void load(); if (app.host.name === 'web') app.client.config().then((c) => setLogin(!!c.firebase), () => {}); }, []);
   const set = async (k: keyof Settings, v: boolean) => { setProblem(''); try { onSettings((await app.client.settings({ [k]: v })).settings); } catch (x) { setProblem(say(x)); } };
-  const [floating, setFloating] = useState(() => !!app.host.ghost?.on());
+  const [floating, setFloating] = useState(() => !!app.host.ghost?.on()), [voice, setVoiced] = useState(voiceOn);
   const option = (k: keyof Settings, label: string, help: string) => <label class="check"><input type="checkbox" checked={!!settings[k]} onChange={(e) => set(k, e.currentTarget.checked)} /><span>{label}<br /><span class="soft">{help}</span></span></label>;
   const save = async () => { try { const a = document.createElement('a'); a.href = URL.createObjectURL(await app.client.exportAccount()); a.download = 'elonext-dados.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } catch (x) { setProblem(say(x)); } };
   const erase = async () => { try { await app.client.deleteAccount(); await app.store.clear(); await app.offline.clear(); onOut(); } catch (x) { setProblem(say(x)); } };
   return <main><div class="column"><Newer app={app} /><Notice text={problem} onClose={() => setProblem('')} />
+    {app.host.name === 'windows' && <><h2>Voz</h2><label class="check"><input type="checkbox" checked={voice} onChange={(e) => { setVoice(e.currentTarget.checked); setVoiced(e.currentTarget.checked); }} /><span>Falar com o ELONEXT<br /><span class="soft">O microfone só abre quando você toca em Falar. A frase vai para a central virar texto e não fica guardada.</span></span></label></>}
     {app.host.ghost && <><h2>GHOST ONE</h2><label class="check"><input type="checkbox" checked={floating} onChange={(e) => { app.host.ghost!.set(e.currentTarget.checked); setFloating(e.currentTarget.checked); }} /><span>Cápsula sobre outros programas<br /><span class="soft">Aparece no alto da tela quando você sai do ELONEXT. Um clique volta para cá.</span></span></label></>}
     {app.host.background && <Behind b={app.host.background} fail={(x) => setProblem(typeof x === 'string' ? x : say(x))} />}
     <h2>Privacidade</h2>{option('sync_conversations', 'Sincronizar conversas', 'Desligado, elas ficam só neste aparelho.')}{option('sync_operations', 'Operações entre aparelhos', 'Você pede em um aparelho e outro executa. O pedido fica guardado por até 30 dias.')}{option('share_default', 'Contribuir com o conhecimento coletivo', 'Perguntas gerais, sem dado pessoal, podem ajudar outras pessoas.')}{option('allow_training_providers', 'Permitir IAs que treinam com o conteúdo', 'Alguns serviços gratuitos usam o que recebem para treinar. Dado pessoal nunca vai para eles.')}<p class="soft">Ao marcar Errada, a pergunta e a resposta vão para revisão, sem dizer de quem são. Com dado pessoal, não vão.</p><p class="soft">Ao usar Falar, alguns navegadores enviam o áudio ao fabricante para transcrever.</p>

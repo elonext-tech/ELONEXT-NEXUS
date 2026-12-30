@@ -24,7 +24,10 @@ fn hold(v: i32, from: i32, room: i32, size: i32) -> i32 { v.clamp(from, from + (
 impl Places {
     /// O último monitor usado; se ele sumiu, o principal. O registro do que sumiu fica, para quando ele voltar.
     fn screen<'a>(&self, all: &'a [Screen]) -> Option<&'a Screen> {
-        all.iter().find(|s| Some(&s.key) == self.last.as_ref()).or_else(|| all.iter().find(|s| s.primary)).or(all.first())
+        let name = |k: &str| k.rsplit_once(' ').map(|(n, _)| n.to_owned());
+        all.iter().find(|s| Some(&s.key) == self.last.as_ref())
+            // O mesmo monitor com outra resolução continua sendo o dela.
+            .or_else(|| { let n = name(self.last.as_ref()?)?; all.iter().find(|s| name(&s.key).as_ref() == Some(&n)) }).or_else(|| all.iter().find(|s| s.primary)).or(all.first())
     }
     /// Canto da cápsula, em pixels da tela.
     pub fn spot(&self, all: &[Screen]) -> Option<(i32, i32)> {
@@ -97,6 +100,19 @@ mod tests {
         assert!(!p.drop_at(&all, 9000, 9000));
         p.at.insert("A".into(), (1e300, -1e300));
         assert_eq!(p.spot(&all), Some((712, 0)), "registro estragado");
+    }
+    #[test]
+    fn escala_ou_resolucao_nova_mantem_o_monitor_e_cabe() {
+        let (mut all, mut p) = (screens(), Places::default());
+        all[1].key = r"\\.\DISPLAY2 2560x1440".into();
+        assert!(p.drop_at(&all, -176, 1100));
+        all[1].scale = 1.0;
+        assert_eq!(p.spot(&all), Some((-2560 + 1192, 450)), "mesma distância do canto, em pontos");
+        all[1].scale = 3.0;
+        assert_eq!(p.spot(&all), Some((-264, 1050)), "não sai da tela");
+        (all[1].key, all[1].w, all[1].h, all[1].scale) = (r"\\.\DISPLAY2 1920x1080".into(), 1920, 1040, 1.0);
+        let (x, _) = p.spot(&all).unwrap();
+        assert!((-2560..-640).contains(&x), "continua no segundo monitor: {x}");
     }
     #[test]
     fn centro_so_apaga_o_monitor_atual() {

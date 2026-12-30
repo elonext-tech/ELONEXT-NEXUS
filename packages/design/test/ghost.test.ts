@@ -11,3 +11,4 @@ test('o que se repete dá a volta; o resultado para no último quadro', () => { 
 test('só o som escolhe a altura das barras', () => { const c: Clip = CLIPS.listening; expect([0, 0.5, 9, NaN].map((v) => frame(c, 0, v) / c.frames)).toEqual([0, 2, 4, 0]); });
 test('em repouso respira e depois descansa entre os fôlegos', () => { expect(breath(BREATH / 2).rise).toBeCloseTo(1); expect(breath(AWAKE + 100)).toEqual({ rise: 0, next: PAUSE - 100 }); expect(breath(AWAKE + PAUSE + BREATH / 2).rise).toBeCloseTo(1); });
 test('a cápsula tem no Web a medida que ela desenha', () => { expect(css()).toContain(`width:${SIZE.width}px;height:${SIZE.height}px`); });
+test('ativação abre a cápsula com luz própria, sem usar o quadro de quem já está ouvindo', () => { expect(LOOK.waking.open).toBe(true); expect(LOOK.waking.clip).not.toBe(LOOK.listening.clip); });
