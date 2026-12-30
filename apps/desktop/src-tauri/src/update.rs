@@ -100,11 +100,15 @@ mod win {
         get(&place(SERVER, &path)?, token).and_then(|p| p.take(1 << 20).read_to_end(&mut feed)).map_err(|_| OFF)?;
         Ok(pick(&feed, code(now), edition::ID, channel))
     }
+    /// COM em apartamento de uma thread só: os serviços do Explorer usados aqui não atendem no outro modo (0x80004002).
+    fn solo<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+        std::thread::scope(|s| s.spawn(|| unsafe { let on = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok(); let r = f(); if on { CoUninitialize(); } r }).join()).unwrap_or_else(|e| std::panic::resume_unwind(e))
+    }
     /// Registra de onde o arquivo veio e deixa o antivírus olhar: o mesmo serviço que os navegadores usam.
     fn mark(file: &Path, from: &url::Url) -> windows::core::Result<()> {
         use windows::{core::{GUID, HSTRING, PCWSTR}, Win32::{System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER}, UI::Shell::{AttachmentServices, IAttachmentExecute}}};
-        let _com = crate::audio::hold();
-        unsafe {
+        solo(|| unsafe {
             CoCreateInstance::<_, IAttachmentExecute>(&AttachmentServices, None, CLSCTX_INPROC_SERVER).and_then(|a| {
                 let (f, u) = (HSTRING::from(file), HSTRING::from(from.as_str()));
                 a.SetClientGuid(&GUID::from_u128(0x6f1b7a52_3c0e_4d19_9b0a_5e2c8d41e7f3))?;
@@ -112,7 +116,7 @@ mod win {
                 a.SetLocalPath(PCWSTR(f.as_ptr()))?;
                 a.Save()
             })
-        }
+        })
     }
     /// Baixa e confere tudo; devolve o instalador pronto para abrir.
     fn fetch(dir: &Path, o: &Offer, from: &url::Url, token: Option<&str>, own: &signature::Signature) -> Result<PathBuf, String> {
@@ -133,12 +137,11 @@ mod win {
     fn open(file: &Path) -> bool {
         use windows_sys::Win32::UI::{Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW}, WindowsAndMessaging::SW_SHOWNORMAL};
         let (f, args): (Vec<u16>, _) = (file.as_os_str().encode_wide().chain([0]).collect(), wide("/P /R /UPDATE"));
-        let _com = crate::audio::hold();
-        unsafe {
+        solo(|| unsafe {
             let mut i: SHELLEXECUTEINFOW = std::mem::zeroed();
             (i.cbSize, i.fMask, i.lpFile, i.lpParameters, i.nShow) = (size_of::<SHELLEXECUTEINFOW>() as u32, SEE_MASK_NOASYNC, f.as_ptr(), args.as_ptr(), SW_SHOWNORMAL);
             ShellExecuteExW(&mut i) != 0
-        }
+        })
     }
     fn work(app: &AppHandle) -> Result<String, String> {
         if edition::store() { return app.opener().open_url("ms-windows-store://downloadsandupdates", None::<&str>).map(|()| "Quem atualiza este ELONEXT é a Microsoft Store. Abri a página dela.".into()).map_err(|_| "Abra a Microsoft Store para atualizar.".into()); }
