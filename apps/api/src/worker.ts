@@ -9,7 +9,7 @@ import { ask, checkFiles, instant, type Answer, type AskRequest } from './ask.ts
 import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, metered, now, type Ctx, type Env } from './env.ts';
-import { admit, flush, note, settle } from './ledger.ts';
+import { OLD_REPLAY, admit, flush, note, settle } from './ledger.ts';
 import { listReviews, resolveReview } from './review.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
@@ -42,7 +42,7 @@ function replay(old: { body_hash: string; response: string | null } | null, hash
   return new Response(old.response, { headers: { ...BASE_HEADERS, 'content-type': 'application/json; charset=utf-8', 'idempotent-replay': 'true' } });
 }
 async function once(c: Call, who: Principal, raw: string, run: () => Promise<unknown>): Promise<Response> {
-  const key = repeatKey(c, who); if (!key) return json(await run()); const hash = await sha256(raw);
+  const key = repeatKey(c, who); if (!key) return json(await run()); const hash = await sha256(raw), before = await db.one<{ body_hash: string; response: string | null }>(c.e, OLD_REPLAY, key, now()); if (before) return replay(before, hash);
   if (!(await db.all(c.e, 'INSERT INTO replays(key,body_hash,expires_at) VALUES(?1,?2,?3) ON CONFLICT(key) DO UPDATE SET body_hash=?2,response=NULL,expires_at=?3 WHERE expires_at<?4 RETURNING key', key, hash, now() + 86_400, now())).length) return replay(await db.one(c.e, 'SELECT body_hash,response FROM replays WHERE key=?', key), hash);
   try { const text = JSON.stringify(await run()); await db.run(c.e, 'UPDATE replays SET response=? WHERE key=?', text, key); return reply(text); }
   catch (x) { await db.run(c.e, 'DELETE FROM replays WHERE key=?', key); throw x; }
@@ -134,7 +134,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/publisher/releases': { POST: signer(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 40 * KB)).body))) },
   '/v1/publisher/releases/:id': { PUT: signer(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: signer(async (c, who) => { const { action } = (await readBody<any>(c.r, 'PublisherAction', KB)).body; if (action === 'publish') await attested(c.e, c.id); return json(await changeRelease(c.e, c.id, action, 'assinador ' + who)); }) },
   '/v1/publisher/packs': { POST: async (c) => { const by = await packer(c.e, c.r); return json(await beginPack(c.e, by, (await readBody<any>(c.r, 'PublisherPack', 24 * KB)).body)); } },
-  '/v1/publisher/packs/:id': { PUT: async (c) => json(await putPackPart(c.e, await packer(c.e, c.r), c.id, c.url.searchParams.get('part'), c.r)), POST: async (c) => { const by = await packer(c.e, c.r); return json(await changePack(c.e, by, c.id, (await readBody<any>(c.r, 'PublisherAction', KB)).body.action)); } },
+  '/v1/publisher/packs/:id': { PUT: async (c) => json(await putPackPart(c.e, await packer(c.e, c.r), c.id, c.url.searchParams.get('part'), c.r)), POST: async (c) => { const by = await packer(c.e, c.r); return json(await changePack(c.e, by, c.id, (await readBody<any>(c.r, 'PublisherPackAction', KB)).body.action)); } },
   '/v1/builds': { POST: async (c) => { const from = await origin(c.e, c.r), { body } = await readBody<Build>(c.r, 'Build', 16 * KB); return json(await announce(c.e, from, body)); } },
   '/v1/builds/:id': { PUT: async (c) => { await origin(c.e, c.r); return json(await putBuildPart(c.e, c.id, c.r)); } },
   '/v1/operations': { GET: device(async (c, who) => json(await listOperations(c.e, who, Number(c.url.searchParams.get('since') ?? 0)))), POST: device(async (c, who) => json(await createOperation(c.e, who, (await readBody<any>(c.r, 'OperationRequest', 16 * KB)).body))) },
@@ -196,7 +196,7 @@ export default {
     const e = await withDatabase(env);
     const url = new URL(r.url), origin = r.headers.get('origin') ?? '', id = randomId('r_', 9), desktop = DESKTOP_ORIGINS.has(origin) && !url.pathname.startsWith('/admin');
     const cors: Record<string, string> = desktop ? { 'access-control-allow-origin': origin, 'access-control-expose-headers': 'retry-after, idempotent-replay', vary: 'origin' } : {};
-    if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, range, if-range, if-none-match, x-nexus-names', 'access-control-max-age': '86400' } : {}) } });
+    if (r.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...(desktop ? { 'access-control-allow-methods': 'GET, POST, PATCH, DELETE', 'access-control-allow-headers': 'authorization, content-type, idempotency-key, range, if-range, if-none-match, x-nexus-names, x-elonext-voice-consent', 'access-control-max-age': '86400' } : {}) } });
     let res: Response; const ip = r.headers.get('cf-connecting-ip');
     try {
       if (ip && !burst('i' + network(ip), 300)) throw new ApiError('rate_limited', '', 60);

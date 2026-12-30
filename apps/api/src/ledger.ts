@@ -5,6 +5,8 @@ import { limitOf, sumInto } from './limits.ts';
 
 // ---- entrada: limites e repetição, na mesma transação
 export interface Repeat { key: string; hash: string; /** Já pronta quando a resposta é só cálculo; nula enquanto o pedido está em andamento. */ response: string | null }
+/** Chaves gravadas pela versão anterior da central, até um dia depois da troca de tabela. Vazia a tabela antiga, isto pode sair. */
+export const OLD_REPLAY = 'SELECT body_hash,response FROM idempotency WHERE key=?1 AND expires_at>=?2';
 /** O dia e o minuto da conta cabem numa linha só: perguntas do dia, minuto da última e quantas nele. Duas linhas custavam três gravações a mais por pedido. */
 const DAY = 100_000_000, MINUTE = 10_000;
 const STATE = '(SELECT COALESCE((SELECT used FROM quota WHERE bucket=?1 AND win=?2),0) a,COALESCE((SELECT used FROM quota WHERE bucket=\'global\' AND win=?2),0) g)', COUNT = `CASE WHEN a/${MINUTE}%${MINUTE}<?3 THEN 0 ELSE a%${MINUTE} END`;
@@ -17,10 +19,10 @@ export async function admit(e: Env, f: Record<string, string>, account: string, 
   const t = Math.floor(Date.now() / 1000), win = Math.floor(t / 86_400), minute = Math.floor(t % 86_400 / 60), bucket = 'ask:' + account, perMinute = Math.min(MINUTE - 1, limitOf(f, 'ask_per_minute')), perDay = limitOf(f, 'ask_per_day'), all = [bucket, win, minute, perMinute, perDay, limitOf(f, 'global_per_day')] as const;
   const res = await e.DB.batch<any>([
     db.st(e, `SELECT a/${DAY} day,${COUNT} minute FROM ${STATE}`, bucket, win, minute),
-    ...(r ? [db.st(e, `INSERT INTO replays(key,body_hash,response,expires_at) SELECT ?7,?8,?9,?10 FROM ${STATE} WHERE ${FREE} ON CONFLICT(key) DO UPDATE SET body_hash=?8,response=?9,expires_at=?10 WHERE expires_at<?11 RETURNING key`, ...all, r.key, r.hash, r.response, t + 86_400, t)] : []),
+    ...(r ? [db.st(e, `INSERT INTO replays(key,body_hash,response,expires_at) SELECT ?7,?8,?9,?10 FROM ${STATE} WHERE ${FREE} AND NOT EXISTS(SELECT 1 FROM idempotency WHERE key=?7 AND expires_at>=?11) ON CONFLICT(key) DO UPDATE SET body_hash=?8,response=?9,expires_at=?10 WHERE expires_at<?11 RETURNING key`, ...all, r.key, r.hash, r.response, t + 86_400, t)] : []),
     db.st(e, `INSERT INTO quota(bucket,win,used,expires_at) SELECT ?1,?2,(a/${DAY}+1)*${DAY}+max(?3,a/${MINUTE}%${MINUTE})*${MINUTE}+${COUNT}+1,?7 FROM ${STATE} WHERE ${FREE} UNION ALL SELECT 'global',?2,g+1,?7 FROM ${STATE} WHERE ${FREE}
       ON CONFLICT(bucket,win) DO UPDATE SET used=excluded.used RETURNING bucket`, ...all, (win + 2) * 86_400),
-    ...(r ? [db.st(e, 'SELECT body_hash,response FROM replays WHERE key=?', r.key)] : []),
+    ...(r ? [db.st(e, OLD_REPLAY + ' UNION ALL SELECT body_hash,response FROM replays WHERE key=?1', r.key, t)] : []),
   ]);
   if (!res[r ? 2 : 1]!.results.length) { const s = res[0]!.results[0] as { minute: number }; throw s.minute >= perMinute ? new ApiError('rate_limited', '', 60 - (t % 60)) : new ApiError('quota_exhausted', '', 86_400 - (t % 86_400)); }
   return r && !res[1]!.results.length ? res[3]!.results[0] ?? null : null;

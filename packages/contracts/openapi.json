@@ -410,6 +410,19 @@
     "summary": "Voz em texto, em português: WAV PCM de 16 bits, mono, 16 kHz, até 15 segundos. Nada é guardado",
     "parameters": [
      {
+      "name": "x-elonext-voice-consent",
+      "in": "header",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "maxLength": 1,
+       "enum": [
+        "1"
+       ]
+      },
+      "description": "A pessoa autorizou o envio da voz. Sem ele: 403 consent_required."
+     },
+     {
       "name": "x-nexus-names",
       "in": "header",
       "required": false,
@@ -1437,7 +1450,7 @@
     }
    },
    "post": {
-    "summary": "Publica ou descarta o pacote",
+    "summary": "Confere a soma do arquivo inteiro em etapas (repetir verify até done), publica ou descarta o pacote",
     "parameters": [
      {
       "name": "id",
@@ -1467,7 +1480,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/PublisherAction"
+        "$ref": "#/components/schemas/PublisherPackAction"
        }
       }
      }
@@ -4860,6 +4873,24 @@
       "type": "string",
       "maxLength": 10,
       "enum": [
+       "publish",
+       "discard"
+      ]
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "additionalProperties": false
+   },
+   "PublisherPackAction": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "verify",
        "publish",
        "discard"
       ]

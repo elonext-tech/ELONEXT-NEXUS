@@ -11,7 +11,7 @@ const wav = (pcm: Buffer, o: { format?: number; channels?: number; rate?: number
 };
 let said: any = { text: 'Ligar para a Ana.' }, status = 200;
 const start = async () => { said = { text: 'Ligar para a Ana.' }; status = 200; n = await Nexus.start({ AI: 'on' }); n.net = (u) => (u.hostname === 'ai.test' ? { status, json: said } : empty); };
-const send = async (token: string, body: Buffer, headers: Record<string, string> = {}) => { const r = await n.mf.dispatchFetch(ORIGIN + '/v1/transcribe', { method: 'POST', body, headers: { 'content-type': 'audio/wav', ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers } } as any), text = await r.text(); return { status: r.status, text, json: JSON.parse(text), headers: r.headers }; };
+const send = async (token: string, body: Buffer, headers: Record<string, string> = {}) => { const r = await n.mf.dispatchFetch(ORIGIN + '/v1/transcribe', { method: 'POST', body, headers: { 'content-type': 'audio/wav', 'x-elonext-voice-consent': '1', ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers } } as any), text = await r.text(); return { status: r.status, text, json: JSON.parse(text), headers: r.headers }; };
 const used = async (b: string) => (await n.sql('SELECT used FROM quota WHERE bucket=?', b))[0]?.used ?? 0;
 
 describe('transcrição', () => {
@@ -49,6 +49,32 @@ describe('transcrição', () => {
   });
   test('desligada no painel ou sem o Workers AI, diz que não está disponível', async () => {
     await start(); const { token } = await n.device(); await n.sql("INSERT INTO flags(key,value) VALUES('voice.enabled','off')"); expect((await send(token, wav(tone(1)))).status).toBe(503); await n.stop(); n = await Nexus.start(); const d = await n.device(); expect((await send(d.token, wav(tone(1)))).status).toBe(503);
+  });
+});
+describe('achados da revisão', () => {
+  const day = () => Math.floor(Date.now() / 86_400_000);
+  test('silêncio e cota esgotada contam tentativas: no teto do dia a conta para, sem gravar nada e sem atingir a outra', async () => {
+    await start(); const a = await n.device(), b = await n.device(); await n.sql("INSERT INTO flags(key,value) VALUES('limits.voice_tries_per_account','3'),('limits.voice_per_minute','100')");
+    for (let i = 0; i < 3; i++) expect((await send(a.token, wav(tone(1, 10)))).json.notice).toBe('no_speech'); await new Promise((ok) => setTimeout(ok, 300));
+    const all = async () => JSON.stringify([await n.sql('SELECT * FROM quota ORDER BY bucket'), await n.sql('SELECT * FROM measures'), await n.sql('SELECT COUNT(*) n FROM traces')]), before = await all();
+    for (let i = 0; i < 6; i++) { const r = await send(a.token, i % 2 ? Buffer.from('lixo que nem é lido') : wav(tone(1, 10))); expect(r.status).toBe(429); expect(r.json.code).toBe('quota_exhausted'); } await new Promise((ok) => setTimeout(ok, 300)); expect(await all()).toBe(before);
+    expect((await send(b.token, wav(tone(1)))).status).toBe(200);
+  });
+  test('o teto de tentativas de todos vale para qualquer conta, e o do minuto diz quanto esperar', async () => {
+    await start(); const a = await n.device(), b = await n.device(); await n.sql("INSERT INTO flags(key,value) VALUES('limits.voice_tries_per_day','2')"); for (let i = 0; i < 2; i++) expect((await send(a.token, wav(tone(1, 10)))).status).toBe(200);
+    const r = await send(b.token, wav(tone(1))); expect(r.json.code).toBe('quota_exhausted'); expect(r.json.detail).toContain('cota gratuita'); await n.sql("UPDATE flags SET value='100' WHERE key='limits.voice_tries_per_day'"); await n.sql("INSERT INTO flags(key,value) VALUES('limits.voice_per_minute','1')");
+    await send(b.token, wav(tone(1))); expect((await send(b.token, wav(tone(1)))).json.code).toBe('rate_limited');
+  });
+  test('sem consentimento explícito o áudio é recusado com código próprio, antes de gastar', async () => {
+    await start(); const { token } = await n.device(); for (const v of ['', '0', 'sim']) { const r = await send(token, wav(tone(1)), { 'x-elonext-voice-consent': v }); expect(r.status).toBe(403); expect(r.json.code).toBe('consent_required'); } expect(n.calls).not.toContain('ai.test'); expect(await used('voice-tries')).toBe(0);
+  });
+  test('com a prova do aplicativo exigida no Android, vale a mesma regra das perguntas', async () => {
+    await start(); const { token } = await n.device(); expect((await send(token, wav(tone(1)))).status).toBe(200); await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.android','on')");
+    expect((await n.ask(token, 'liga a lanterna')).status).toBe(403); const r = await send(token, wav(tone(1))); expect(r.status).toBe(403); expect(r.json.code).toBe('forbidden');
+  });
+  test('apagar a conta apaga os contadores de voz, pacotes e downloads dela, e só os dela', async () => {
+    await start(); const a = await n.device(), b = await n.device(); for (const d of [a, b]) { await send(d.token, wav(tone(1))); for (const k of ['pack:', 'dl:', 'sync:', 'fb:']) await n.sql('INSERT INTO quota(bucket,win,used,expires_at) VALUES(?,?,1,9999999999)', k + d.account_id, day()); }
+    expect((await n.call('DELETE', '/v1/account', undefined, { token: a.token })).status).toBe(200); const left = (await n.sql('SELECT bucket FROM quota')).map((x) => x.bucket).join(); expect(left).not.toContain(a.account_id); for (const k of ['voice:', 'voice-min:', 'voice-try:', 'pack:', 'dl:']) expect(left).toContain(k + b.account_id);
   });
 });
 describe('peças da transcrição', () => {

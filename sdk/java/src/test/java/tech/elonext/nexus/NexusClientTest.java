@@ -180,11 +180,11 @@ class NexusClientTest {
     }
     @Test void voiceQuotaRestsOnlyTheVoice() throws Exception {
         List<String> seen = Collections.synchronizedList(new ArrayList<>()); byte[] wav = {'R', 'I', 'F', 'F', 0, 1};
-        handler = x -> { seen.add(x.getRequestURI().getPath() + " " + x.getRequestHeaders().getFirst("Content-Type") + " " + x.getRequestHeaders().getFirst("X-Nexus-Names")); send(x, 200, "application/json", "{\"text\":\"Ligar para a Ana.\",\"language\":\"pt\",\"seconds\":1,\"latency_ms\":5}"); };
-        NexusClient c = client(); assertEquals("Ligar para a Ana.", c.transcribe(wav, Arrays.asList("Ana Lúcia", "João"))); assertEquals("/v1/transcribe audio/wav Ana%20L%C3%BAcia%2CJo%C3%A3o", seen.get(0));
+        handler = x -> { seen.add(x.getRequestURI().getPath() + " " + x.getRequestHeaders().getFirst("Content-Type") + " " + x.getRequestHeaders().getFirst("X-Nexus-Names") + " " + x.getRequestHeaders().getFirst("X-Elonext-Voice-Consent") + " " + x.getRequestHeaders().getFirst("X-Firebase-AppCheck")); send(x, 200, "application/json", "{\"text\":\"Ligar para a Ana.\",\"language\":\"pt\",\"seconds\":1,\"latency_ms\":5}"); };
+        NexusClient c = client().proof(() -> "prova"); assertThrows(IllegalArgumentException.class, () -> c.transcribe(wav, false, null)); assertTrue(seen.isEmpty()); assertEquals("Ligar para a Ana.", c.transcribe(wav, true, Arrays.asList("Ana Lúcia", "João"))); assertEquals("/v1/transcribe audio/wav Ana%20L%C3%BAcia%2CJo%C3%A3o 1 prova", seen.get(0));
         handler = x -> { x.getResponseHeaders().add("Retry-After", "7200"); send(x, 429, "application/problem+json", "{\"code\":\"quota_exhausted\",\"title\":\"O limite de hoje acabou.\"}"); };
-        assertEquals(429, assertThrows(NexusException.class, () -> c.transcribe(wav, null)).status); assertTrue(c.ready()); assertFalse(c.voiceReady());
-        int before = calls.get(); assertThrows(NexusException.class, () -> c.transcribe(wav, null)); assertEquals(before, calls.get()); clock += 7_200_000L; assertTrue(c.voiceReady());
+        assertEquals(429, assertThrows(NexusException.class, () -> c.transcribe(wav, true, null)).status); assertTrue(c.ready()); assertFalse(c.voiceReady());
+        int before = calls.get(); assertThrows(NexusException.class, () -> c.transcribe(wav, true, null)); assertEquals(before, calls.get()); clock += 7_200_000L; assertTrue(c.voiceReady());
     }
     @Test void packIsCheckedAgainstTheSumTheAppBrings() throws Exception {
         String sha = sum(FILE); List<String> ranges = Collections.synchronizedList(new ArrayList<>()); File t = dir.resolve("voz.pack").toFile(); handler = files(FILE, sha, ranges, 100_000); NexusClient c = client();

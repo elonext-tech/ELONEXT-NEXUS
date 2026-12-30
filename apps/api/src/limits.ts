@@ -11,10 +11,10 @@ export function takeStatement(e: Env, bucket: string, limit: number, amount = 1,
   const win = Math.floor(now() / windowSec);
   return db.st(e, `INSERT INTO quota(bucket,win,used,expires_at) VALUES(?1,?2,?3,?4) ON CONFLICT(bucket,win) DO UPDATE SET used=used+?3 WHERE used+?3<=?5 RETURNING used`, bucket, win, amount, (win + 2) * windowSec, limit);
 }
-/** Várias reservas numa ida só ao banco. Cada uma só vale se a anterior passou; devolve quantas passaram, na ordem. */
-export async function takeAll(e: Env, list: Array<[bucket: string, limit: number, amount: number]>): Promise<number> {
-  const day = today(), stop = list.findIndex(([, limit, amount]) => amount > limit), ask = stop < 0 ? list : list.slice(0, stop); if (!ask.length) return 0;
-  const r = await e.DB.batch(ask.map(([bucket, limit, amount], i) => db.st(e, `INSERT INTO quota(bucket,win,used,expires_at) SELECT ?1,?2,?3,?4 WHERE ${i ? 'changes()>0' : 'true'} ON CONFLICT(bucket,win) DO UPDATE SET used=used+?3 WHERE used+?3<=?5 RETURNING used`, bucket, day, amount, (day + 2) * 86_400, limit)));
+/** Várias reservas numa ida só ao banco; {@code window} em segundos, um dia se não vier. Cada uma só vale se a anterior passou; devolve quantas passaram, na ordem. */
+export async function takeAll(e: Env, list: Array<[bucket: string, limit: number, amount: number, window?: number]>): Promise<number> {
+  const t = now(), stop = list.findIndex(([, limit, amount]) => amount > limit), ask = stop < 0 ? list : list.slice(0, stop); if (!ask.length) return 0;
+  const r = await e.DB.batch(ask.map(([bucket, limit, amount, window = 86_400], i) => db.st(e, `INSERT INTO quota(bucket,win,used,expires_at) SELECT ?1,?2,?3,?4 WHERE ${i ? 'changes()>0' : 'true'} ON CONFLICT(bucket,win) DO UPDATE SET used=used+?3 WHERE used+?3<=?5 RETURNING used`, bucket, Math.floor(t / window), amount, (Math.floor(t / window) + 2) * window, limit)));
   let n = 0; while (n < r.length && r[n]!.results.length) n++; return n;
 }
 /** Freio de rajada na memória desta instância, antes de tocar no banco. É aproximado, porque cada instância conta a sua; os tetos exatos são os de take(). */
@@ -32,6 +32,8 @@ export const DEFAULT_FLAGS: Record<string, string> = {
   'limits.accounts_per_day': '50', 'limits.global_per_day': '4500', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
   // Voz: tetos próprios em neurônios (4 por comando de cinco segundos), dentro da mesma cota da conta.
   'voice.enabled': 'on', 'limits.voice_neurons_per_day': '2500', 'limits.voice_neurons_per_account': '240', 'limits.voice_per_minute': '10',
+  // Tentativas, contadas antes de ler o áudio: silêncio e recusa também custam linhas gravadas (umas oito por tentativa).
+  'limits.voice_tries_per_day': '1500', 'limits.voice_tries_per_account': '150',
 };
 const FLAG_KEYS = /^(?:ask|research|models|vectors|voice)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
 let cache: { at: number; for: Env; v: Record<string, string> } | undefined;

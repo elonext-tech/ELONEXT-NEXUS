@@ -4,6 +4,8 @@ Atualizado em 29/12/2026. Detalhes dos testes em [TEST_REPORT.md](TEST_REPORT.md
 
 ## Concluído
 
+- 30/12/2026, revisão independente da voz e dos pacotes: teto diário de tentativas antes de ler o áudio, consentimento exigido em cada envio, prova do aplicativo com a mesma regra das perguntas, soma do arquivo inteiro conferida em etapas (`verify`) antes de publicar, falhas do provedor numa janela de até uma hora, chaves de repetição antigas aceitas por 24 horas e contadores apagados com a conta. Falta nova revisão.
+
 - 30/12/2026, no branch, sem publicar: transcrição de voz (`POST /v1/transcribe`, nada é guardado), pacotes de voz (`/v1/packs`), escolha do modelo pelo que foi medido no dia, resposta com fonte frase a frase depois de conferida e estado da central no painel. Exige as migrações `0009` e `0010`, só com acréscimos. Falta: publicação, transcrição com voz real em português e revisão independente.
 
 - 29/12/2026, computador: a cápsula some em tela cheia, pode ser arrastada e lembra o lugar; desligar o microfone para a captura; monitor de CPU, memória e disco; limpeza de temporários com prévia e confirmação. Testado em Linux e, no Windows, pelo `versao-computador.yml`; falta a conferência num computador real.

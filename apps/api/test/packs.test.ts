@@ -13,8 +13,9 @@ const about = (f: Buffer, o: object = {}) => ({ name: 'voz-pt', version: 1, chan
 async function publish(token: string, f: Buffer, o: object = {}) {
   const r = await n.call('POST', '/v1/publisher/packs', about(f, o), { token }); if (r.status !== 200) return r;
   for (const [i, p] of cut(f).entries()) if (!r.json.have.includes(i)) expect((await raw('PUT', `/v1/publisher/packs/${r.json.id}?part=${i}`, token, { 'x-sha256': sha(p) }, p)).status).toBe(200);
-  return n.call('POST', '/v1/publisher/packs/' + r.json.id, { action: 'publish' }, { token });
+  const v = await verify(token, r.json.id); if (v.status !== 200) return v; return n.call('POST', '/v1/publisher/packs/' + r.json.id, { action: 'publish' }, { token });
 }
+const verify = async (token: string, id: string) => { for (;;) { const v = await n.call('POST', '/v1/publisher/packs/' + id, { action: 'verify' }, { token }); if (v.status !== 200 || v.json.done) return v; } };
 const used = async (b: string) => (await n.sql('SELECT used FROM quota WHERE bucket=?', b))[0]?.used ?? 0;
 
 describe('pacotes', () => {
@@ -42,6 +43,14 @@ describe('pacotes', () => {
     await start(); const f = file(PART + 10), t = oidc(), r = await n.call('POST', '/v1/publisher/packs', about(f), { token: t }), other = file(PART, 9);
     expect((await raw('PUT', `/v1/publisher/packs/${r.json.id}?part=0`, t, { 'x-sha256': sha(other) }, other)).status).toBe(400); expect((await n.call('POST', '/v1/publisher/packs/' + r.json.id, { action: 'publish' }, { token: t })).status).toBe(409);
     expect((await publish(t, f, { version: 3 })).status).toBe(200); expect((await publish(t, file(50), { version: 3 })).status).toBe(409); expect((await publish(t, file(50), { version: 2 })).status).toBe(409);
+  });
+  test('a soma do arquivo inteiro é conferida antes de publicar; a errada some e a mesma versão pode ser enviada de novo', async () => {
+    await start(); const f = file(PART + 700_001), t = oidc(), wrong = await publish(t, f, { sha256: 'a'.repeat(64) }); expect(wrong.status).toBe(400); expect(wrong.json.detail).toContain('arquivo inteiro'); expect((await n.sql('SELECT COUNT(*) n FROM packs'))[0].n).toBe(0); expect((await publish(t, f)).status).toBe(200);
+  });
+  test('sem terminar a conferência não publica, e a conferência anda em etapas pequenas', async () => {
+    await start(); const f = file(PART + 10), t = oidc(), r = await n.call('POST', '/v1/publisher/packs', about(f), { token: t }), go = (action: string) => n.call('POST', '/v1/publisher/packs/' + r.json.id, { action }, { token: t }); expect((await go('verify')).status).toBe(409);
+    for (const [i, p] of cut(f).entries()) await raw('PUT', `/v1/publisher/packs/${r.json.id}?part=${i}`, t, { 'x-sha256': sha(p) }, p); const v = await go('verify'); expect(v.json).toMatchObject({ done: false, size: f.length }); expect(v.json.checked).toBeLessThan(PART); expect((await go('publish')).json.detail).toContain('conferência');
+    expect((await verify(t, r.json.id)).json).toMatchObject({ done: true, checked: f.length }); expect((await go('publish')).status).toBe(200);
   });
   test('o aparelho pede pela soma que já conhece, mesmo com um pacote mais novo no ar', async () => {
     await start(); const a = file(300, 1), b = file(300, 2), t = oidc(); await publish(t, a); await publish(t, b, { version: 2 }); const { token } = await n.device();

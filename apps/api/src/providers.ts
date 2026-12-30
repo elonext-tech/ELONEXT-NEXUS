@@ -3,7 +3,7 @@ import { note } from './ledger.ts';
 import { count, incident, latencyBucket, limitOf, setFlag } from './limits.ts';
 import { egress } from './http.ts';
 import type { Trace } from './live.ts';
-import { rank, signals, type Skill } from './router.ts';
+import { rank, signals, windowOf, type Skill } from './router.ts';
 import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
 
 export interface Message { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
@@ -23,7 +23,7 @@ export async function tally(e: Env, id: string, ok: boolean, u: Usage | undefine
   await count(e, ...used(id, ok, u, more));
 }
 function used(id: string, ok: boolean, u: Usage | undefined, more: string[] = []): [string[], Record<string, number>] {
-  const t = tokensIn(u); return [[`provider.${id}.${ok ? 'ok' : 'fail'}`, ...(t.total ? [`provider.${id}.metered`] : []), ...more], { [`provider.${id}.tokens_in`]: t.in, [`provider.${id}.tokens_out`]: t.out, [`provider.${id}.tokens_undivided`]: t.undivided }];
+  const t = tokensIn(u); return [[`provider.${id}.${ok ? 'ok' : 'fail'}`, `now.${id}.${windowOf()}.${ok ? 'ok' : 'fail'}`, ...(t.total ? [`provider.${id}.metered`] : []), ...more], { [`provider.${id}.tokens_in`]: t.in, [`provider.${id}.tokens_out`]: t.out, [`provider.${id}.tokens_undivided`]: t.undivided }];
 }
 const OPEN_AFTER = 3, REST = 300;
 /** Chave recusada, conta sem permissão ou modelo indisponível: insistir não resolve, então o provedor descansa uma hora, um dia se repetir, e os outros seguem. */

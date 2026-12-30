@@ -6,14 +6,16 @@ export type Skill = 'code' | 'reason' | 'write' | 'sources' | 'image';
 export interface Signal { calls: number; fail: number; /** Tempo até o primeiro texto; sem ele, até a resposta inteira. */ ms: number | null }
 export interface Candidate { p: Provider; m: Model }
 
-/** Os sinais do dia, lidos uma vez a cada 30 segundos: são os mesmos contadores do painel. */
+/** Falha conta só na janela de agora, de meia em meia hora (esta e a anterior): um tropeço de manhã não castiga o provedor até a meia-noite. */
+export const windowOf = (at = Date.now()): number => Math.floor(at % 86_400_000 / 1_800_000);
+/** Os sinais, lidos uma vez a cada 30 segundos dos contadores do dia. {@code bad}: resposta que não passou na conferência com as fontes. */
 let kept: { at: number; for: Env; v: Map<string, Signal> } | undefined;
-export async function signals(e: Env, ids: string[]): Promise<Map<string, Signal>> {
+export async function signals(e: Env, ids: string[], given?: Array<{ name: string; value: number }>, slot = windowOf()): Promise<Map<string, Signal>> {
   if (kept && kept.for === e && Date.now() - kept.at < (e.FLAGS_TTL_MS === '0' ? 0 : 30_000)) return kept.v;
-  const m = await measured(e, today()).catch(() => []), v = new Map<string, Signal>();
+  const m = given ?? await measured(e, today()).catch(() => []), v = new Map<string, Signal>();
   for (const id of ids) {
-    const at = `provider.${id}.`, n = (k: string): number => m.find((x) => x.name === at + k)?.value ?? 0, mid = (k: string): number => percentile(m.filter((x) => x.name.startsWith(at + k)).map((x) => ({ le: Number(x.name.slice(at.length + k.length)), n: x.value })), 0.5);
-    v.set(id, { calls: n('ok') + n('fail'), fail: n('fail'), ms: mid('first.') || mid('ms.') || null });
+    const at = `provider.${id}.`, n = (k: string): number => m.reduce((a, x) => a + (x.name === `now.${id}.${slot}.${k}` || x.name === `now.${id}.${slot - 1}.${k}` ? x.value : 0), 0), mid = (k: string): number => percentile(m.filter((x) => x.name.startsWith(at + k)).map((x) => ({ le: Number(x.name.slice(at.length + k.length)), n: x.value })), 0.5);
+    v.set(id, { calls: n('ok') + n('fail'), fail: n('fail') + n('bad'), ms: mid('first.') || mid('ms.') || null });
   }
   kept = { at: Date.now(), for: e, v }; return v;
 }

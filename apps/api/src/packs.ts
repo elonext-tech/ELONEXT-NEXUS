@@ -2,9 +2,10 @@ import { randomId } from './crypto.ts';
 import { db, now, today, type Env } from './env.ts';
 import { ApiError, BASE_HEADERS } from './http.ts';
 import { audit, take } from './limits.ts';
+import { digestStep } from './digest.ts';
 import { origin } from './builds.ts';
 import { publisher } from './publisher.ts';
-import { PART, body, erase, etagged, hashes, makeRoom, putChunk, rangeOf, type Stored } from './releases.ts';
+import { PART, body, erase, etagged, hashes, makeRoom, piece, putChunk, rangeOf, type Stored } from './releases.ts';
 /**
  * Pacotes opcionais do aplicativo (vozes). São só dados: o aparelho confere a soma do arquivo inteiro contra a que já traz no próprio código antes de abrir.
  * Usam os mesmos pedaços, o mesmo espaço e as mesmas credenciais das versões; não há caminho de publicação pelo painel.
@@ -49,11 +50,24 @@ export async function beginPack(e: Env, by: Packer, b: { name: string; version: 
   return { id, part_size: PART, have };
 }
 export async function putPackPart(e: Env, by: Packer, id: string, part: string | null, r: Request): Promise<{ ok: true }> { const p = await load(e, by, id); await putChunk(e, 'packs', p, part, r); return { ok: true }; }
-export async function changePack(e: Env, by: Packer, id: string, action: 'publish' | 'discard' | 'withdraw') {
-  const p = await load(e, by, id);
+/** Quanto se soma por pedido: um oitavo de pedaço cabe nos 10 ms gratuitos mesmo na primeira vez, quando o código ainda está frio. Múltiplo de 64. */
+const STEP = 256 * 1024;
+interface Sum { at: number; s: number[]; ok?: 1 }
+const summed = (p: Pack): Sum => (JSON.parse(p.parts) as { sum?: Sum }).sum ?? { at: 0, s: [] };
+const whole = (p: Pack): boolean => Object.keys((JSON.parse(p.parts) as { got: object }).got).length === hashes(p).length;
+/** Uma etapa da soma do arquivo inteiro. Quem publica repete até {@code done}. Se a soma final não for a anunciada, o envio é apagado e a mesma versão pode ser enviada de novo. */
+async function verifyPack(e: Env, p: Pack): Promise<{ checked: number; size: number; done: boolean }> {
+  if (p.status !== 'uploading' || !whole(p)) throw new ApiError('conflict', 'O envio ainda não terminou.'); const { at, s, ok } = summed(p); if (ok) return { checked: p.size, size: p.size, done: true };
+  const b = await piece(e, p, Math.floor(at / PART)), part = b.subarray(at % PART, at % PART + STEP), next = at + part.length, last = next >= p.size, r = digestStep(at ? s : null, part, last ? p.size : undefined);
+  if (last && r !== p.sha256) { await erase(e, 'packs', p); throw new ApiError('invalid_request', 'A soma do arquivo inteiro não é a anunciada. O envio foi apagado: envie de novo.'); }
+  // Dois pedidos na mesma etapa chegam ao mesmo valor: o segundo não grava por cima do que já andou.
+  await db.run(e, "UPDATE packs SET parts=json_set(parts,'$.sum',json(?2)) WHERE id=?1 AND status='uploading' AND COALESCE(json_extract(parts,'$.sum.at'),0)=?3", p.id, JSON.stringify(last ? { at: next, s: [], ok: 1 } : { at: next, s: r }), at); return { checked: next, size: p.size, done: last };
+}
+export async function changePack(e: Env, by: Packer, id: string, action: 'publish' | 'discard' | 'withdraw' | 'verify') {
+  const p = await load(e, by, id); if (action === 'verify') return verifyPack(e, p);
   if (action === 'discard') { if (p.status === 'published') throw new ApiError('conflict', 'Retire o pacote antes de apagar.'); await erase(e, 'packs', p); return { ok: true }; }
   if (action === 'withdraw') { if (!(await db.all(e, "UPDATE packs SET status='withdrawn' WHERE id=? AND status='published' RETURNING id", id)).length) throw new ApiError('conflict', 'Só um pacote publicado pode ser retirado.'); await audit(e, by.actor, 'retirar pacote', `${p.name} ${p.version}`, p.sha256); return { ok: true }; }
-  if (p.status !== 'uploading' || Object.keys((JSON.parse(p.parts) as { got: object }).got).length !== hashes(p).length) throw new ApiError('conflict', 'O envio ainda não terminou.');
+  if (p.status !== 'uploading' || !whole(p)) throw new ApiError('conflict', 'O envio ainda não terminou.'); if (!summed(p).ok) throw new ApiError('conflict', 'Falta terminar a conferência do arquivo inteiro: repita "verify" até o fim.');
   const ok = await db.all(e, "UPDATE packs SET status='published',published_at=?2 WHERE id=?1 AND status='uploading' AND NOT EXISTS (SELECT 1 FROM packs x WHERE x.name=?3 AND x.channel=?4 AND x.status='published' AND x.version>=?5) RETURNING id", id, now(), p.name, p.channel, p.version);
   if (!ok.length) throw new ApiError('conflict', 'Já existe uma versão igual ou mais nova deste pacote.'); await audit(e, by.actor, 'publicar pacote', `${p.name} ${p.version}`, p.sha256);
   for (const old of await db.all<Pack>(e, "SELECT * FROM packs WHERE name=? AND channel=? AND status<>'uploading' ORDER BY version DESC LIMIT 20 OFFSET ?", p.name, p.channel, KEEP)) await erase(e, 'packs', old);

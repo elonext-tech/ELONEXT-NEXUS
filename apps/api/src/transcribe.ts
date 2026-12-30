@@ -1,7 +1,9 @@
 import { normalize } from '@nexus/core';
 import { db, now, type Env } from './env.ts';
 import { ApiError, readBytes } from './http.ts';
-import { count, latencyBucket, limitOf, take, takeAll } from './limits.ts';
+import { appCheck } from './appcheck.ts';
+import { note } from './ledger.ts';
+import { latencyBucket, limitOf, takeAll } from './limits.ts';
 import { FREE_NEURONS } from './registry.ts';
 import { edgeError } from './providers.ts';
 import type { Principal } from './auth.ts';
@@ -56,26 +58,33 @@ const untilMidnight = (): number => 86_400 - (now() % 86_400);
 const HINT = 'Nomes que podem aparecer:';
 
 export async function transcribe(e: Env, f: Record<string, string>, who: Principal, r: Request): Promise<Transcript> {
+  // Quem guarda a autorização é o aplicativo; aqui ela precisa ser dita em cada envio, para nenhum cliente mandar voz por engano.
+  if (r.headers.get('x-elonext-voice-consent') !== '1') throw new ApiError('consent_required', 'Para transcrever pela central, a pessoa precisa autorizar o envio da voz.');
   const t0 = Date.now(), type = (r.headers.get('content-type') ?? '').toLowerCase().replace(/\s/g, ''), wav = /^audio\/(?:wav|x-wav|wave|vnd\.wave)(?:;|$)/.test(type);
   if (!wav && !/^audio\/l16;rate=16000(?:;channels=1)?$/.test(type)) throw new ApiError('unsupported_media', 'Envie audio/wav, ou audio/L16;rate=16000 (mono, 16 bits, do byte menor para o maior).');
   if (f['voice.enabled'] === 'off' || !e.AI) throw new ApiError('unavailable', 'A transcrição pela central não está disponível.');
-  const names = namesOf(r.headers.get('x-nexus-names')); if (!(await take(e, 'voice-min:' + who.accountId, limitOf(f, 'voice_per_minute'), 1, 60))) throw new ApiError('rate_limited', '', 60 - (now() % 60));
+  const names = namesOf(r.headers.get('x-nexus-names'));
+  // Primeiro o dia, depois o minuto: assim nem a insistência barrada no minuto grava sem fim. Conta no teto do dia não grava mais nada.
+  const tries = await takeAll(e, [['voice-try:' + who.accountId, limitOf(f, 'voice_tries_per_account'), 1], ['voice-tries', limitOf(f, 'voice_tries_per_day'), 1], ['voice-min:' + who.accountId, limitOf(f, 'voice_per_minute'), 1, 60]]);
+  if (tries < 2) throw new ApiError('quota_exhausted', tries ? ALL : MINE, untilMidnight()); if (tries < 3) throw new ApiError('rate_limited', '', 60 - (now() % 60));
+  if (who.platform !== 'web') await appCheck(e, f, r, who.platform);   // a mesma regra das perguntas; depois do teto, porque grava medida
   const pcm = pcmOf(await readBytes(r, MAX_BYTES), wav), seconds = Math.round(pcm.length / RATE / 2 * 10) / 10, end = who.trace?.hop('voice');
   const done = (text: string): Transcript => { end?.(); return { text, language: 'pt', seconds, ...(text ? {} : { notice: 'no_speech' as const }), latency_ms: Date.now() - t0 }; };
-  if (silent(pcm)) { await count(e, ['voice.silent']); return done(''); }
+  if (silent(pcm)) { note(e, ['voice.silent']); return done(''); }
   const cost = Math.max(1, Math.ceil(seconds / 60 * PER_MINUTE)), over = (why: string): never => { end?.(false); throw new ApiError('quota_exhausted', why, untilMidnight()); };
-  const rest = await db.one<{ open_until: number }>(e, "SELECT open_until FROM breakers WHERE provider='whisper'"); if (rest && rest.open_until > now()) { await count(e, ['voice.quota']); over(ALL); }
+  const rest = await db.one<{ open_until: number }>(e, "SELECT open_until FROM breakers WHERE provider='whisper'"); if (rest && rest.open_until > now()) { note(e, ['voice.quota']); over(ALL); }
   const passed = await takeAll(e, [['voice:' + who.accountId, limitOf(f, 'voice_neurons_per_account'), cost], ['voice', limitOf(f, 'voice_neurons_per_day'), cost], ['neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), cost]]);
-  if (passed < 3) { await count(e, ['voice.quota']); over(passed ? ALL : 'Você já usou a transcrição de hoje. Ela volta amanhã; o reconhecimento do aparelho continua funcionando.'); }
+  if (passed < 3) { note(e, ['voice.quota']); over(passed ? ALL : MINE); }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const input = { audio: base64(wavOf(pcm)), task: 'transcribe', language: 'pt', vad_filter: true, condition_on_previous_text: false, ...(names.length ? { initial_prompt: `${HINT} ${names.join(', ')}.` } : {}) };
     const x = await Promise.race([e.AI.run(MODEL, input), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('tempo')), TIMEOUT); })]);
-    const text = spoken(x, names); await count(e, ['voice.ok', 'voice.ms.' + latencyBucket(Date.now() - t0), 'role.voice'], { 'voice.neurons': cost, 'voice.tenths': Math.round(seconds * 10) }); return done(text);
+    const text = spoken(x, names); note(e, ['voice.ok', 'voice.ms.' + latencyBucket(Date.now() - t0), 'role.voice'], { 'voice.neurons': cost, 'voice.tenths': Math.round(seconds * 10) }); return done(text);
   } catch (x) {
     // O erro do modelo pode repetir parte da entrada: daqui só sai a classe dele.
-    await count(e, ['voice.fail']); if (edgeError(x).shared) { await db.run(e, "INSERT INTO breakers(provider,failures,open_until,last_error) VALUES('whisper',1,?1,'HTTP 429') ON CONFLICT(provider) DO UPDATE SET open_until=?1,last_error='HTTP 429'", now() + untilMidnight()); over(ALL); }
+    note(e, ['voice.fail']); if (edgeError(x).shared) { await db.run(e, "INSERT INTO breakers(provider,failures,open_until,last_error) VALUES('whisper',1,?1,'HTTP 429') ON CONFLICT(provider) DO UPDATE SET open_until=?1,last_error='HTTP 429'", now() + untilMidnight()); over(ALL); }
     end?.(false); throw new ApiError('unavailable', 'A transcrição falhou agora. Tente de novo ou use o reconhecimento do aparelho.');
   } finally { clearTimeout(timer); }
 }
+const MINE = 'Você já usou a transcrição de hoje. Ela volta amanhã; o reconhecimento do aparelho continua funcionando.';
 const ALL = 'A cota gratuita de transcrição de hoje acabou. Ela volta amanhã; o reconhecimento do aparelho continua funcionando.';

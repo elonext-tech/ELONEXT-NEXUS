@@ -77,13 +77,14 @@ export const schemas: Record<string, Schema> = {
   AdminPublisher: obj({ action: str(10, { enum: ['approve', 'revoke'] }), code: str(20), id: str(64) }, ['action']),
   PublisherPair: obj({ name: str(40, { minLength: 1, pattern: '^[\\w À-ÿ.-]+$' }) }, ['name']),
   PublisherAction: obj({ action: str(10, { enum: ['publish', 'discard'] }) }, ['action']),
+  PublisherPackAction: obj({ action: str(10, { enum: ['verify', 'publish', 'discard'] }) }, ['action']),
   Build: obj({ platform: str(10, { enum: ['android', 'windows'] }), version_code: int({ minimum: 1, maximum: 999_999_999 }), version_name: str(20, { pattern: '^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$' }), size: int({ minimum: 1, maximum: 100 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 50), notes: str(4000), proof: str(4096, { minLength: 1, description: 'Declaração do GitHub com a soma deste arquivo. Quem assina confere por conta própria.' }) }, ['platform', 'version_code', 'version_name', 'size', 'sha256', 'hashes', 'proof']),
   PublisherPack: obj({ name: str(40, { pattern: '^[a-z0-9][a-z0-9-]{1,39}$' }), version: int({ minimum: 1, maximum: 999_999_999 }), channel: str(10, { enum: ['stable', 'beta'] }), size: int({ minimum: 1, maximum: 250 * 1024 * 1024 }), sha256: str(64, { pattern: '^[0-9a-f]{64}$' }), license: str(200, { minLength: 1 }), notes: str(1000), hashes: list(str(64, { pattern: '^[0-9a-f]{64}$' }), 125) }, ['name', 'version', 'channel', 'size', 'sha256', 'license', 'hashes']),
   AdminRestore: obj({ ndjson: str(1_400_000, { minLength: 1 }), sha256: str(64) }, ['ndjson']),
 };
 
 export const ERRORS: Record<string, number> = {
-  invalid_request: 400, unauthorized: 401, forbidden: 403, reauth_required: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
+  invalid_request: 400, unauthorized: 401, forbidden: 403, consent_required: 403, reauth_required: 403, not_found: 404, method_not_allowed: 405, conflict: 409, payload_too_large: 413, unsupported_media: 415,
   rate_limited: 429, quota_exhausted: 429, internal: 500, unavailable: 503,
 };
 type Op = [method: string, path: string, summary: string, body: string | null, response: string, auth: 'none' | 'device' | 'admin' | 'publisher' | 'github'];
@@ -119,7 +120,7 @@ export const OPERATIONS: Op[] = [
   ['post', '/v1/publisher/releases/{id}', 'Confere o certificado e publica, ou descarta o envio', 'PublisherAction', 'Any', 'publisher'],
   ['post', '/v1/publisher/packs', 'Começa o envio de um pacote de dados (assinador, ou o GitHub Actions do projeto no canal do próprio ramo)', 'PublisherPack', 'Any', 'publisher'],
   ['put', '/v1/publisher/packs/{id}', 'Envia um pedaço do pacote (?part=0…)', null, 'Any', 'publisher'],
-  ['post', '/v1/publisher/packs/{id}', 'Publica ou descarta o pacote', 'PublisherAction', 'Any', 'publisher'],
+  ['post', '/v1/publisher/packs/{id}', 'Confere a soma do arquivo inteiro em etapas (repetir verify até done), publica ou descarta o pacote', 'PublisherPackAction', 'Any', 'publisher'],
   ['post', '/v1/builds', 'Anuncia uma compilação aprovada nos testes (só o GitHub Actions do projeto)', 'Build', 'Any', 'github'],
   ['put', '/v1/builds/{id}', 'Envia um pedaço da compilação; o nome é a soma dele', null, 'Any', 'github'],
   ['get', '/v1/operations', 'Operações da conta que mudaram desde a revisão informada', null, 'OperationList', 'device'],
@@ -179,7 +180,7 @@ export const openapi = {
     const query = QUERY[path] ?? [], params: unknown[] = [...path.matchAll(/\{(\w+)\}/g)].map((m) => ({ name: m[1], in: 'path', required: true, schema: { type: 'string' } }));
     for (const [name, schema] of query) params.push({ name, in: 'query', required: false, schema });
     if (['/v1/ask', '/v1/sync', '/v1/feedback'].includes(path)) params.push({ name: 'Idempotency-Key', in: 'header', required: false, schema: str(64), description: 'Repetir com a mesma chave devolve a mesma resposta por 24 h.' });
-    if (path === '/v1/transcribe') params.push({ name: 'x-nexus-names', in: 'header', required: false, schema: str(2000), description: 'Até 10 nomes que podem ser ditos, separados por vírgula e codificados com percent-encoding. Só ajudam a grafia.' });
+    if (path === '/v1/transcribe') params.push({ name: 'x-elonext-voice-consent', in: 'header', required: true, schema: str(1, { enum: ['1'] }), description: 'A pessoa autorizou o envio da voz. Sem ele: 403 consent_required.' }, { name: 'x-nexus-names', in: 'header', required: false, schema: str(2000), description: 'Até 10 nomes que podem ser ditos, separados por vírgula e codificados com percent-encoding. Só ajudam a grafia.' });
     (p[path] ??= {})[method] = {
       summary, ...(params.length ? { parameters: params } : {}), security: auth === 'none' ? [] : auth === 'publisher' || auth === 'github' ? [{ [auth]: [] }] : auth === 'admin' ? [{ admin: [] }] : [{ device: [] }, { cookie: [] }],
       ...(body ? { requestBody: { required: true, content: body === 'Audio' ? Object.fromEntries(['audio/wav', 'audio/L16;rate=16000'].map((t) => [t, { schema: { type: 'string', format: 'binary' } }])) : { 'application/json': { schema: ref(body) } } } } : {}),

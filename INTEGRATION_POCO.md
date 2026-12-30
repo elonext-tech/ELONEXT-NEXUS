@@ -29,7 +29,7 @@ Copie de novo, sem editar, `sdk/java/src/main/java/tech/elonext/nexus/`. O adapt
 
 Contrato v1, só com acréscimos. Ainda não publicado.
 
-- `transcribe(...)`: WAV de 16 kHz, até 15 segundos. Peça consentimento antes de enviar a voz. A central não guarda o áudio nem o texto. Resposta 429 é cota do dia: use o reconhecimento do aparelho; as perguntas continuam funcionando. Nomes de contato em `x-nexus-names` são opcionais e também pedem consentimento.
+- `transcribe(wav, autorizado, nomes)`: WAV de 16 kHz, até 15 segundos. Peça consentimento antes. A central exige `X-Elonext-Voice-Consent: 1` em cada envio; sem ele responde 403 `consent_required`. Envie também a prova do aplicativo (`X-Firebase-AppCheck`), como nas perguntas. São até 150 tentativas por conta e por dia, contando silêncio. A central não guarda o áudio nem o texto. Resposta 429 é cota do dia: use o reconhecimento do aparelho; as perguntas continuam funcionando. Nomes de contato em `x-nexus-names` são opcionais e também pedem consentimento.
 - `packs()` e `downloadPack(...)`: lista com tamanho e download que continua de onde parou. Fixe no aplicativo a soma SHA-256 de cada pacote e confira o arquivo inteiro antes de usar.
 
 ## Operação final: atualização, aparelhos e diagnóstico

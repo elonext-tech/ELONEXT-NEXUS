@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, test } from 'vitest';
-import { rank, skillOf, type Candidate, type Signal } from '../src/router.ts';
+import { rank, signals, skillOf, type Candidate, type Signal } from '../src/router.ts';
 import { edgeError } from '../src/providers.ts';
 import { Nexus, chat, empty, wiki } from './harness.ts';
 let n: Nexus; afterEach(() => n?.stop());
@@ -23,6 +24,11 @@ describe('gravações juntas', () => {
     n = await Nexus.start(); const { token } = await n.device(), h = await n.admin(); await Promise.all(Array.from({ length: 6 }, () => n.ask(token, 'liga a lanterna'))); await n.sql("INSERT INTO metrics(day,name,value) VALUES(?,'route.local',4)", Math.floor(Date.now() / 86_400_000));
     await until(async () => (await n.sql("SELECT SUM(value) v FROM metric_days WHERE name='route.local'"))[0].v === 10); expect((await n.sql('SELECT COUNT(*) n FROM measures'))[0].n).toBe(1); expect((await n.call('GET', '/admin/v1/overview', undefined, { headers: h })).json.asks_today).toBe(10);
   });
+  test('chave usada na versão anterior da central ainda responde igual, na pergunta e na sincronização', async () => {
+    n = await Nexus.start(); const { token, account_id } = await n.device(), k = { 'idempotency-key': 'velha' }, q = { question: 'liga a lanterna' }, s = { since: 0, changes: [] }, put = (path: string, body: object) => n.sql('INSERT INTO idempotency(key,body_hash,response,expires_at) VALUES(?,?,?,?)', `${account_id}|${path}|velha`, createHash('sha256').update(JSON.stringify(body)).digest('hex'), '{"id":"antiga"}', Math.floor(Date.now() / 1000) + 3600);
+    await put('/v1/ask', q); await put('/v1/sync', s); for (const [p, b] of [['/v1/ask', q], ['/v1/sync', s]] as const) { const r = await n.call('POST', p, b, { token, headers: k }); expect(r.headers.get('idempotent-replay'), p).toBe('true'); expect(r.json.id).toBe('antiga'); }
+    expect((await n.call('POST', '/v1/ask', { question: 'desliga a lanterna' }, { token, headers: k })).status).toBe(409); expect((await n.sql('SELECT COUNT(*) n FROM replays'))[0].n).toBe(0); await n.sql('UPDATE idempotency SET expires_at=1'); expect((await n.call('POST', '/v1/ask', q, { token, headers: k })).json.id).not.toBe('antiga');
+  });
   test('comando repetido com a mesma chave devolve a mesma resposta; corpo diferente é conflito', async () => {
     n = await Nexus.start(); const { token } = await n.device(), k = { 'idempotency-key': 'k1' }, a = await n.ask(token, 'liga a lanterna', {}, k), b = await n.ask(token, 'liga a lanterna', {}, k); expect(b.json.id).toBe(a.json.id); expect(b.headers.get('idempotent-replay')).toBe('true'); expect((await n.ask(token, 'desliga a lanterna', {}, k)).status).toBe(409);
     expect((await n.sql('SELECT COUNT(*) n FROM replays'))[0].n).toBe(1); const other = await n.device(); expect((await n.ask(other.token, 'desliga a lanterna', {}, k)).status).toBe(200);
@@ -35,6 +41,10 @@ describe('escolha do modelo', () => {
   test('sem medição, vale o registro: a borda no fácil, o melhor no difícil', () => { expect(order(list, false)[0]).toBe('borda'); expect(order(list, true)[0]).toBe('a'); });
   test('especialidade desempata; demora e falha medidas mudam a ordem; poucas chamadas não', () => {
     expect(order(list, true, 'code')[0]).toBe('b'); expect(order(list, true, null, { a: { calls: 20, fail: 0, ms: 5000 } })[0]).toBe('b'); expect(order(list, true, null, { a: { calls: 20, fail: 8, ms: 300 } }).at(-1)).toBe('a'); expect(order(list, true, null, { a: { calls: 3, fail: 3, ms: 9000 } })[0]).toBe('a');
+  });
+  test('falha antiga não pesa, falha de agora pesa, e resposta reprovada na conferência conta como falha', async () => {
+    n = await Nexus.start(); const slot = Math.floor(Date.now() % 86_400_000 / 1_800_000), m = (day: Record<string, number>) => signals({ DB: {} as any, FLAGS_TTL_MS: '0' } as any, ['a'], Object.entries(day).map(([name, value]) => ({ name, value })), slot).then((x) => x.get('a')!);
+    expect(await m({ 'provider.a.ok': 100, 'provider.a.fail': 90, [`now.a.${slot - 3}.fail`]: 90 })).toMatchObject({ calls: 0, fail: 0 }); expect(await m({ [`now.a.${slot}.ok`]: 6, [`now.a.${slot - 1}.fail`]: 2, [`now.a.${slot}.bad`]: 3 })).toMatchObject({ calls: 8, fail: 5 });
   });
   test('a forma do pedido diz a especialidade', () => { expect(skillOf('escreva uma função em python que ordena')).toBe('code'); expect(skillOf('compare gato e cachorro')).toBe('reason'); expect(skillOf('um poema', { creative: true })).toBe('write'); expect(skillOf('o que é isto', { image: true })).toBe('image'); expect(skillOf('oi')).toBeNull(); });
   test('a cota da Cloudflare é reconhecida', () => { expect(edgeError(new Error('4006: you have used up your daily free allocation of 10,000 neurons')).shared).toBe(true); expect(edgeError(new Error('timeout')).shared).toBe(false); });
@@ -58,6 +68,9 @@ describe('resposta com fonte, frase a frase', () => {
   test('a primeira frase sai antes do fim e o que ficou na tela é a resposta', async () => {
     const { ev, shown, done } = await ask(['Na osmose, a água passa por uma membrana semipermeável [1]. ', 'A água vai do meio menos concentrado ', 'para o mais concentrado [1].']); expect(done).toMatchObject({ route: 'model', verified: true });
     expect(ev.filter((e) => e.event === 'delta')).toHaveLength(2); expect(ev.some((e) => e.event === 'replace')).toBe(false); expect(shown).toBe(done.text);
+  });
+  test('resposta reprovada fica anotada contra o provedor na janela de agora', async () => {
+    await ask(['Isso acontece em 93 segundos [1]. ', 'Fim da explicação da membrana [1].']); await until(async () => (await n.sql("SELECT COUNT(*) n FROM metric_days WHERE name LIKE 'now.groq.%.bad'"))[0].n === 1);
   });
   test('número inventado no meio não aparece, e o que já saiu é trocado pelo trecho da fonte', async () => {
     const { ev, shown, done } = await ask(['Na osmose, a água passa por uma membrana semipermeável [1]. ', 'Isso acontece em 93 segundos [1]. ', 'Fim da explicação da membrana [1].']);
