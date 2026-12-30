@@ -26,10 +26,12 @@ export function burst(key: string, limit: number): boolean {
 export const used = async (e: Env, bucket: string): Promise<number> => (await db.one<{ used: number }>(e, 'SELECT used FROM quota WHERE bucket=? AND win=?', bucket, today()))?.used ?? 0;
 
 export const DEFAULT_FLAGS: Record<string, string> = {
-  'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', registration: 'invite', 'registration.google': 'owner',
+  'ask.enabled': 'on', 'research.enabled': 'on', 'models.enabled': 'on', 'vectors.enabled': 'on', registration: 'invite', 'registration.google': 'open',
   'limits.ask_per_minute': '20', 'limits.ask_per_day': '300',
   // Medido em scripts/carga.ts: até 19 linhas gravadas no D1 por pergunta, e o plano gratuito dá 100 mil por dia.
-  'limits.accounts_per_day': '50', 'limits.global_per_day': '4500', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
+  // Chamadas a modelos por conta: a cota gratuita é uma só, e sem este teto uma pessoa gastaria a de todas.
+  'limits.models_per_account': '60',
+  'limits.accounts_per_day': '200', 'limits.global_per_day': '4500', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
   // Voz: tetos próprios em neurônios (4 por comando de cinco segundos), dentro da mesma cota da conta.
   'voice.enabled': 'on', 'limits.voice_neurons_per_day': '2500', 'limits.voice_neurons_per_account': '240', 'limits.voice_per_minute': '10',
   // Tentativas, contadas antes de ler o áudio: silêncio e recusa também custam linhas gravadas (umas oito por tentativa).

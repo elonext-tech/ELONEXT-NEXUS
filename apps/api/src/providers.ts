@@ -7,7 +7,7 @@ import { rank, signals, windowOf, type Skill } from './router.ts';
 import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
 
 export interface Message { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
-export interface Job { messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
+export interface Job { /** De quem é o pedido: vale o teto de chamadas por conta. */ account?: string; messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
 export interface Generated { text: string; provider: string; model: string; reusable: boolean; /** Informado pelo provedor; zero quando ele não informa. */ tokens: number }
 export type NoModel = 'no_provider' | 'quota_exhausted' | 'provider_failed';
 class ProviderError extends Error { readonly status: number; readonly retryAfter: number; /** A cota é de todos os modelos da borda, não só deste. */ readonly shared: boolean; constructor(status: number, retryAfter = 0, shared = false) { super('provedor ' + status); this.status = status; this.retryAfter = retryAfter; this.shared = shared; } }
@@ -69,8 +69,9 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
   const line = (can.length < 2 ? can : rank(can, job.hard, job.skill ?? null, await signals(e, PROVIDERS.map((p) => p.id)))).map((x) => ({ ...x, again: false }));
   if (!line.length) return 'no_provider';
   const start = Date.now(), left = (): number => start + TOTAL - Date.now(), costs = (p: Provider, m: Model): Array<[string, number, number]> => [
-    ...(m.neurons ? [['neurons', Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6), Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day'))] as [string, number, number]] : []), [`provider:${p.id}`, 1, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests))]];
-  const watch = ['neurons', ...line.map((x) => 'provider:' + x.p.id)]; let why: NoModel = 'quota_exhausted', attempts = 0;
+    ...(m.neurons ? [['neurons', Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6), Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day'))] as [string, number, number]] : []), [`provider:${p.id}`, 1, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests))],
+    ...(job.account ? [['models:' + job.account, 1, limitOf(f, 'models_per_account')] as [string, number, number]] : [])];
+  const watch = ['neurons', ...(job.account ? ['models:' + job.account] : []), ...line.map((x) => 'provider:' + x.p.id)]; let why: NoModel = 'quota_exhausted', attempts = 0;
   while (line.length && attempts < 3 && left() > LEAST) {
     let at = line.findIndex((x) => !busy(x.p)); if (at < 0) { if (left() > TOTAL - 6000) { await sleep(100); if (job.signal?.aborted) throw job.signal.reason; continue; } at = 0; }   // só resta quem está ocupado: espera a vez
     const { p, m, again } = line.splice(at, 1)[0]!; flying.set(p.id, (flying.get(p.id) ?? 0) + 1);
