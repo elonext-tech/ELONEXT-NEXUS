@@ -19,16 +19,23 @@ describe('o que não pode ir para todos', () => {
 
 /** Tudo o que a central guardou, menos o que é da própria conta. */
 const stored = async (): Promise<string> => { let out = ''; for (const t of ['knowledge', 'knowledge_history', 'edges', 'answers', 'answer_refs', 'reviews', 'feedback', 'traces', 'incidents', 'audit', 'metric_days', 'measures', 'leases', 'turns', 'replays']) out += JSON.stringify(await n.sql(`SELECT * FROM ${t}`)); return out; };
+/** Horário e código sorteado podem ter "982" por acaso. Só eles saem: número solto em qualquer outro campo, texto e soma continuam valendo. */
+const chance = (t: string): string => t.replace(/(?<=\\?"(?:at|ended|created_at|updated_at|expires_at|until)\\?":)1[789]\d{8}(?:\d{3})?(?=[,}])/g, '0').replace(/(?<=\\?")(?:an|ac|dv|ls|pb|pk|r|rl|rp|t)_[\w-]{8,24}(?=\\?")/g, 'id').replace(/(?<="who":")[0-9a-f]{12}(?=")/g, 'id');
+const leak = (all: string, mark: RegExp): string | null => { const t = chance(all), m = mark.exec(t); return m && t.slice(Math.max(0, m.index - 60), m.index + 60); };
 const MARKS: Array<[string, RegExp]> = [
   ['o cpf 529 982 247 25 está limpo?', /529|982/], ['cpf cinco dois nove nove oito dois dois quatro sete dois cinco é de quem', /cinco dois/], ['quem é zuleica arroba gmail ponto com', /zuleica/i], ['quem mora na rua das Zínias, 123', /z[ií]nias/i],
   ['de quem é a placa QWE4F56', /qwe4f56/i], ['Zuleica Prado tem HIV?', /zuleica/i], ['quem liga do 11987654321', /98765/], ['pix aleatório 7d9f0c1e2b3a4d5f8a6b7c8d9e0f1a2b', /7d9f0c1e/], ['cartão 4111.1111.1111.1111 é de que banco?', /4111/], ['tenho sífilis, zumbido é sintoma?', /zumbido/],
 ];
 describe('do pedido ao banco', () => {
+  test('a procura por vazamento ignora horário e código sorteado, e nada mais', () => {
+    const cpf = /529|982/; expect(leak('[{"id":"an_S982eSt9UjPr_lnh","at":1798616982529}][{\\"at\\":1798616982}]', cpf)).toBeNull();
+    for (const x of ['"comment":"o cpf 529 982 247 25"', '"comment":"1798616982529"', '"value":52998224725', '"q":"an 529"', '"at":"529.982"', '"phone":1798616982529', '"id":"52998224725"']) expect(leak(`[{${x}}]`, cpf), x).not.toBeNull();
+  });
   test('pergunta com dado pessoal não é pesquisada fora, não fica guardada e não entra na revisão', async () => {
     n = await Nexus.start({ GROQ_API_KEY: 'a', NEXUS_ENV: '' }); const { token } = await n.device(); n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Não consigo saber isso.') : u.hostname.endsWith('wikipedia.org') ? wiki('Zuleica', 'Zuleica é um nome próprio de origem persa, usado em vários países.') : empty);
     for (const [q, mark] of MARKS) {
       n.calls = []; n.bodies = []; const a = (await n.ask(token, q, { share: true })).json; expect(n.calls.filter((c) => c !== 'api.groq.com'), q).toEqual([]); expect(a.learned, q).toBe(false);
-      await n.call('POST', '/v1/feedback', { answer_id: a.id, verdict: 'wrong', question: q, text: `Sobre ${q}`, comment: q }, { token }); expect(await stored(), q).not.toMatch(mark);
+      await n.call('POST', '/v1/feedback', { answer_id: a.id, verdict: 'wrong', question: q, text: `Sobre ${q}`, comment: q }, { token }); expect(leak(await stored(), mark), q).toBeNull();
     }
   });
   test('pergunta pública com a mesma cara continua pesquisada e reaproveitada', async () => {
