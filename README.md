@@ -15,15 +15,15 @@ Navegador atual, Android 8.1 ou mais novo e Windows 10 ou 11.
 
 ## Links oficiais
 
-- [Site](https://elonext-nexus.junhodorval649.workers.dev/)
-- [Downloads](https://elonext-nexus.junhodorval649.workers.dev/baixar)
-- [Novidades](https://elonext-nexus.junhodorval649.workers.dev/novidades)
-- [Privacidade](https://elonext-nexus.junhodorval649.workers.dev/privacidade)
+- [Site](https://elonext-nexus.pages.dev/)
+- [Downloads](https://elonext-nexus.pages.dev/baixar)
+- [Novidades](https://elonext-nexus.pages.dev/novidades)
+- [Privacidade](https://elonext-nexus.pages.dev/privacidade)
 
 ## Licença
 
-© ELONEXT. Todos os direitos reservados. O uso do código depende de autorização. Componentes de terceiros mantêm as próprias licenças, listadas em [licencas.txt](https://elonext-nexus.junhodorval649.workers.dev/licencas.txt).
+© ELONEXT. Todos os direitos reservados. O uso do código depende de autorização. Componentes de terceiros mantêm as próprias licenças, listadas em [licencas.txt](https://elonext-nexus.pages.dev/licencas.txt).
 
 ## Suporte
 
-[Página de suporte](https://elonext-nexus.junhodorval649.workers.dev/suporte).
+[Página de suporte](https://elonext-nexus.pages.dev/suporte).

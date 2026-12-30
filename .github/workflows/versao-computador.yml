@@ -18,7 +18,7 @@ concurrency:
   group: versao-computador-${{ github.ref }}
   cancel-in-progress: true
 env:
-  NEXUS_SERVER: https://elonext-nexus.junhodorval649.workers.dev
+  NEXUS_SERVER: https://elonext-nexus.pages.dev
 jobs:
   testar:
     runs-on: ubuntu-latest
