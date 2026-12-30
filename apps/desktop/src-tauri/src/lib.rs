@@ -13,6 +13,7 @@ mod stay;
 mod temp;
 mod tile;
 mod update;
+mod voice;
 
 use commands::{plan, Action, Command, Folder};
 use serde::Serialize;
@@ -68,8 +69,8 @@ fn run_command(app: AppHandle, command: Command) -> Result<String, String> {
             }
             Err("Não encontrei um programa para isso neste computador.".into())
         }
-        Action::Key(k) => press(k),
         Action::Installed(name) => { let before = tile::seen(); programs::open(&name).map(|()| opened(&before)) }
+        Action::Key(k) => press(k),
         Action::Play(on) => media::play(on),
         Action::Volume(level, step) => audio::set_volume(level, step),
         Action::Mute(on) => { let r = audio::set_mute(on); capsule::listen_mute(&app); r }
@@ -145,6 +146,7 @@ pub fn run() {
         .manage(capsule::Ghost::default())
         .manage(capsule::Preview::default())
         .manage(stay::Stay::default())
+        .manage(voice::Voice::default())
         .plugin(tauri::plugin::Builder::<tauri::Wry>::new("microfone").js_init_script(include_str!("mic.js")).build())
         .on_window_event(|w, e| if w.label() == "ghost" {
             if let WindowEvent::Moved(p) = e { capsule::moved(w.app_handle(), *p); }
@@ -168,13 +170,14 @@ pub fn run() {
             let ours = app.global_shortcut().register("CmdOrCtrl+Shift+E").is_ok();
             if let Ok(mut s) = app.state::<stay::Stay>().shortcut.lock() { *s = ours; }
             stay::load(app.handle());
+            voice::load(app.handle());
             stay::answer(door, app.handle());
             #[cfg(windows)]
             if let Err(e) = stay::tray(app.handle()) { eprintln!("ícone da bandeja indisponível: {e}"); }
             if quiet { capsule::cover(app.handle(), |c| c.front = false); } else { front(app.handle()); }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file, capsule::ghost, capsule::ghost_ready, capsule::ghost_open, capsule::ghost_drag, capsule::ghost_center, capsule::ghost_panel, capsule::ghost_mute, capsule::mic_state, capsule::mic_blocked, capsule::system_status, capsule::temp_preview, capsule::temp_clean, stay::background, stay::background_keep, stay::background_start, stay::quit])
+        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file, capsule::ghost, capsule::ghost_ready, capsule::ghost_open, capsule::ghost_drag, capsule::ghost_center, capsule::ghost_panel, capsule::ghost_mute, capsule::mic_state, capsule::mic_blocked, capsule::system_status, capsule::temp_preview, capsule::temp_clean, stay::background, stay::background_keep, stay::background_start, stay::quit, voice::voice_ways, voice::voice_hear, voice::voice_stop, voice::voice_say, voice::voice_hush])
         .run(tauri::generate_context!())
         .expect("falha ao abrir o ELONEXT");
 }

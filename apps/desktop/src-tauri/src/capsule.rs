@@ -157,6 +157,10 @@ fn mic(app: &AppHandle) -> Mic {
     let _ = app.emit_to("ghost", "mic", m);
     m
 }
+/// A voz do Windows abre o microfone por fora da página: a cápsula conta do mesmo jeito, e desligar também vale para ela.
+pub fn capture(app: &AppHandle, on: bool) { change(app, |c| c.capturing = on); face(app, 0.0); mic(app); }
+/// Sem saber, vale desligado.
+pub fn muted(app: &AppHandle) -> bool { read(app, |c| c.kept.muted).unwrap_or(true) }
 fn mute(app: &AppHandle, on: bool) -> Mic {
     change(app, |c| c.kept.muted = on);
     save(app);
