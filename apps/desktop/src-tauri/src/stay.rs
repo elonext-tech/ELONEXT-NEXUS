@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager, State};
 
 /// Com ele, o programa abre sem mostrar a janela. Só o início automático usa.
 pub const QUIET: &str = "--segundo-plano";
-pub fn quiet() -> bool { std::env::args().any(|a| a == QUIET) }
+pub fn quiet() -> bool { std::env::args().any(|a| a == QUIET) || crate::edition::store() && auto::by_windows() }
 
 #[derive(Default, Clone, Copy, Serialize, Deserialize)]
 #[serde(default)]
@@ -27,7 +27,7 @@ pub fn keeps(app: &AppHandle) -> bool { app.state::<Stay>().kept.lock().is_ok_an
 #[tauri::command(async)]
 pub fn background(s: State<Stay>) -> Option<Background> {
     if cfg!(target_os = "macos") { return None; }
-    Some(Background { keep: s.kept.lock().is_ok_and(|k| k.keep), start: auto::on(auto::NAME), shortcut: s.shortcut.lock().is_ok_and(|v| *v) })
+    Some(Background { keep: s.kept.lock().is_ok_and(|k| k.keep), start: auto::now(), shortcut: s.shortcut.lock().is_ok_and(|v| *v) })
 }
 #[tauri::command(async)]
 pub fn background_keep(app: AppHandle, on: bool) -> Result<(), String> {
@@ -37,7 +37,7 @@ pub fn background_keep(app: AppHandle, on: bool) -> Result<(), String> {
     Ok(())
 }
 #[tauri::command(async)]
-pub fn background_start(on: bool) -> Result<(), String> { auto::set(auto::NAME, on).map_err(|_| "O sistema não aceitou mudar o início automático.".into()) }
+pub fn background_start(on: bool) -> Result<(), String> { auto::choose(on).map_err(|_| "O sistema não aceitou mudar o início automático.".into()) }
 #[tauri::command]
 pub fn quit(app: AppHandle) { app.exit(0); }
 
@@ -47,10 +47,33 @@ mod auto {
     use std::{io, ptr};
     use windows_sys::Win32::{Foundation::ERROR_FILE_NOT_FOUND, System::Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY, RRF_RT_REG_SZ}};
     /// O desinstalador apaga o valor com o nome do produto.
-    pub const NAME: &str = "ELONEXT";
+    pub const NAME: &str = crate::edition::NAME;
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     /// Onde o Gerenciador de Tarefas anota o que a pessoa desligou por lá.
     const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    /// Dentro da Loja o registro é só do pacote e o Windows não o lê ao entrar: lá a tarefa vem do manifesto, com este nome.
+    const TASK: &str = "ELONEXT";
+    /// Os serviços do pacote não podem ser chamados da linha das janelas: cada pedido corre à parte.
+    fn aside<T: Send + 'static>(f: impl FnOnce() -> windows::core::Result<T> + Send + 'static) -> io::Result<T> {
+        std::thread::spawn(f).join().map_err(|_| io::Error::from(io::ErrorKind::Other))?.map_err(|e| io::Error::from_raw_os_error(e.code().0))
+    }
+    fn task() -> windows::core::Result<windows::ApplicationModel::StartupTask> { windows::ApplicationModel::StartupTask::GetAsync(&TASK.into())?.join() }
+    /// Quem abriu foi o início automático da Loja, que não passa parâmetro?
+    pub fn by_windows() -> bool {
+        use windows::ApplicationModel::{Activation::ActivationKind, AppInstance};
+        aside(|| AppInstance::GetActivatedEventArgs()?.Kind()).is_ok_and(|k| k == ActivationKind::StartupTask)
+    }
+    pub fn now() -> bool {
+        use windows::ApplicationModel::StartupTaskState as S;
+        if !crate::edition::store() { return on(NAME); }
+        aside(|| task()?.State()).is_ok_and(|s| s == S::Enabled || s == S::EnabledByPolicy)
+    }
+    pub fn choose(to: bool) -> io::Result<()> {
+        if !crate::edition::store() { return set(NAME, to); }
+        aside(move || { let t = task()?; if to { t.RequestEnableAsync()?.join()?; } else { t.Disable()?; } Ok(()) })?;
+        // Quem desligou pelo Windows só religa por lá: o pedido volta sem efeito, e a tela precisa saber.
+        if now() == to { Ok(()) } else { Err(io::ErrorKind::PermissionDenied.into()) }
+    }
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
     pub fn on(name: &str) -> bool {
         let (run, approved, name) = (wide(RUN), wide(APPROVED), wide(name));
@@ -73,8 +96,11 @@ mod auto {
 }
 #[cfg(target_os = "linux")]
 mod auto {
+    pub fn now() -> bool { on(NAME) }
+    pub fn choose(to: bool) -> io::Result<()> { set(NAME, to) }
+    pub fn by_windows() -> bool { false }
     use std::{env, fs, io, path::PathBuf};
-    pub const NAME: &str = "tech.elonext.nexus";
+    pub const NAME: &str = crate::edition::ID;
     fn file(name: &str) -> Option<PathBuf> {
         let base = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".config")))?;
         Some(base.join("autostart").join(format!("{name}.desktop")))
@@ -86,20 +112,20 @@ mod auto {
         if let Some(d) = f.parent() { fs::create_dir_all(d)?; }
         // Aspas, crase, cifrão e barra têm sentido próprio neste arquivo; `%` começa um código.
         let exe: String = env::current_exe()?.to_string_lossy().chars().flat_map(|c| match c { '"' | '`' | '$' | '\\' => vec!['\\', '\\', c], '%' => vec!['%', '%'], c => vec![c] }).collect();
-        fs::write(f, format!("[Desktop Entry]\nType=Application\nName=ELONEXT\nExec=\"{exe}\" {}\n", super::QUIET))
+        fs::write(f, format!("[Desktop Entry]\nType=Application\nName={}\nExec=\"{exe}\" {}\n", crate::edition::NAME, super::QUIET))
     }
 }
 #[cfg(target_os = "macos")]
 mod auto {
-    pub const NAME: &str = "";
-    pub fn on(_: &str) -> bool { false }
-    pub fn set(_: &str, _: bool) -> std::io::Result<()> { Err(std::io::ErrorKind::Unsupported.into()) }
+    pub fn now() -> bool { false }
+    pub fn by_windows() -> bool { false }
+    pub fn choose(_: bool) -> std::io::Result<()> { Err(std::io::ErrorKind::Unsupported.into()) }
 }
 
 /// A primeira cópia fica com isto e atende às seguintes.
 pub struct Door(imp::Door);
 /// `None`: já há uma aberta, que foi chamada para a frente. Esta deve sair.
-pub fn first(quiet: bool) -> Option<Door> { imp::first("tech.elonext.nexus", !quiet).map(Door) }
+pub fn first(quiet: bool) -> Option<Door> { imp::first(crate::edition::ID, !quiet).map(Door) }
 /// Traz a janela para a frente cada vez que alguém tenta abrir outra cópia.
 pub fn answer(door: Door, app: &AppHandle) {
     let app = app.clone();
@@ -165,10 +191,10 @@ mod imp { // o próprio sistema não abre outra cópia
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::{menu::{MenuBuilder, SubmenuBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
     let sort = crate::tile::MENU.iter().fold(SubmenuBuilder::new(app, "Organizar janelas"), |s, (id, name, _)| s.text(*id, *name)).build()?;
-    let menu = MenuBuilder::new(app).text("open", "Abrir o ELONEXT").item(&sort).separator().text("quit", "Sair").build()?;
-    let mut t = TrayIconBuilder::new().tooltip("ELONEXT").menu(&menu).show_menu_on_left_click(false);
+    let menu = MenuBuilder::new(app).text("open", "Abrir o ELONEXT").item(&sort).text("update", "Procurar atualização").separator().text("quit", "Sair").build()?;
+    let mut t = TrayIconBuilder::new().tooltip(crate::edition::NAME).menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() { t = t.icon(i.clone()); }
-    t.on_menu_event(|a, e| match e.id().as_ref() { "open" => crate::front(a), "quit" => a.exit(0), id => if let Some(m) = crate::tile::named(id) { organize(a, m); } })
+    t.on_menu_event(|a, e| match e.id().as_ref() { "open" => crate::front(a), "quit" => a.exit(0), "update" => { let a = a.clone(); std::thread::spawn(move || crate::update::run(&a)); } id => if let Some(m) = crate::tile::named(id) { organize(a, m); } })
         .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { crate::front(t.app_handle()); })
         .build(app)?;
     Ok(())
@@ -179,7 +205,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
 fn organize(app: &AppHandle, m: crate::tile::Move) {
     use tauri_plugin_notification::NotificationExt;
     let (app, capsule) = (app.clone(), crate::handle(app, "ghost"));
-    std::thread::spawn(move || if let Err(why) = crate::tile::run(m, &[capsule]) { let _ = app.notification().builder().title("ELONEXT").body(why).show(); });
+    std::thread::spawn(move || if let Err(why) = crate::tile::run(m, &[capsule]) { let _ = app.notification().builder().title(crate::edition::NAME).body(why).show(); });
 }
 
 /// O WebView2 não percebe sozinho que a janela sumiu e continuaria desenhando: avisa, e a página para as animações.

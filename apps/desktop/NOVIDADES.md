@@ -13,3 +13,4 @@
 - Menu perto do relógio: divide a tela entre duas janelas, passa uma janela para o outro monitor e desfaz.
 - Diga "coloca a janela na esquerda", "abre a pasta Downloads" ou "modo silencioso". Ele só confirma depois de conferir no Windows.
 - Voz por escolha sua: o microfone só abre quando você toca em Falar.
+- Procurar atualização, no menu perto do relógio: confere o arquivo antes de abrir e mantém sua conta e seus dados.

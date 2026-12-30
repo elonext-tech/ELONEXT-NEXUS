@@ -2,13 +2,16 @@
 mod audio;
 mod capsule;
 mod commands;
+mod edition;
 mod files;
 mod media;
 mod place;
+mod signature;
 mod status;
 mod stay;
 mod temp;
 mod tile;
+mod update;
 
 use commands::{plan, Action, Command, Folder};
 use serde::Serialize;
@@ -31,7 +34,7 @@ struct Found { name: String, path: PathBuf }
 #[tauri::command]
 fn platform_info(app: AppHandle) -> Info { Info { version: app.package_info().version.to_string(), os: commands::os().id(), server: SERVER, commands: commands::os().commands() } }
 
-fn vault() -> Result<keyring::Entry, String> { keyring::Entry::new("tech.elonext.nexus", "dispositivo").map_err(|_| "O cofre do sistema não está disponível.".into()) }
+fn vault() -> Result<keyring::Entry, String> { keyring::Entry::new(edition::ID, "dispositivo").map_err(|_| "O cofre do sistema não está disponível.".into()) }
 #[tauri::command(async)]
 fn load_token() -> Result<Option<String>, String> {
     match vault()?.get_password() { Ok(t) => Ok(Some(t)), Err(keyring::Error::NoEntry) => Ok(None), Err(_) => Err("O cofre do sistema não está disponível.".into()) }
@@ -46,9 +49,11 @@ fn save_token(token: Option<String>) -> Result<(), String> {
 #[tauri::command(async)]
 fn run_command(app: AppHandle, command: Command) -> Result<String, String> {
     match plan(commands::os(), &command)? {
+        #[cfg(windows)]
+        Action::Url(u) if update::asked(&u, SERVER) => update::run(&app),
         Action::Url(u) => app.opener().open_url(u, None::<&str>).map(|_| "Abri no navegador.".into()).map_err(|_| "Não consegui abrir o navegador.".into()),
         Action::Timer(s) => {
-            thread::spawn(move || { thread::sleep(Duration::from_secs(s)); let _ = app.notification().builder().title("ELONEXT").body("O tempo acabou.").show(); });
+            thread::spawn(move || { thread::sleep(Duration::from_secs(s)); let _ = app.notification().builder().title(edition::NAME).body("O tempo acabou.").show(); });
             Ok("Temporizador iniciado. Mantenha o ELONEXT aberto.".into())
         }
         Action::Program(options) => {
