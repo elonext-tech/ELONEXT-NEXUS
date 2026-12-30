@@ -53,15 +53,17 @@ export const limitOf = (f: Record<string, string>, key: string): number => Numbe
 
 /** Latência em faixas fixas: um contador por faixa basta para p50, p95 e p99 sem guardar cada pedido. */
 export const BUCKETS = [25, 50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000];
+/** Meia hora do dia, para as medidas que só valem agora. */
+export const windowOf = (at = Date.now()): number => Math.floor(at % 86_400_000 / 1_800_000);
 export const latencyBucket = (ms: number): number => BUCKETS.find((b) => ms <= b) ?? 60_000;
 export function percentile(counts: Array<{ le: number; n: number }>, p: number): number {
   const s = [...counts].sort((a, b) => a.le - b.le), total = s.reduce((a, x) => a + x.n, 0); let seen = 0;
   for (const x of s) if ((seen += x.n) >= total * p && total > 0) return x.le; return 0;
 }
-/** Os contadores do dia ficam numa linha só, em JSON: dez contadores custam uma gravação, não dez. Leva junto o que o banco gravou e leu desde a última vez. */
+/** Os contadores do dia ficam numa linha só, em JSON: dez contadores custam uma gravação, não dez. Leva junto o que o banco gravou e leu desde a última vez. As janelas curtas (now.*) só valem agora e na anterior: as velhas saem, para a linha não crescer sem parar. */
 export function sumInto(e: Env, sums: Iterable<[string, number]>): Statement | null {
   const all = new Map<string, number>(); for (const [k, n] of [...sums, ...Object.entries(takeRows())]) if (n > 0) all.set(k, (all.get(k) ?? 0) + n); if (!all.size) return null;
-  return db.st(e, `INSERT INTO measures(day,body) VALUES(?1,?2) ON CONFLICT(day) DO UPDATE SET body=(SELECT json_group_object(key,n) FROM (SELECT key,SUM(value) n FROM (SELECT key,value FROM json_each(measures.body) UNION ALL SELECT key,value FROM json_each(excluded.body)) GROUP BY key))`, today(), JSON.stringify(Object.fromEntries(all)));
+  return db.st(e, `INSERT INTO measures(day,body) VALUES(?1,?2) ON CONFLICT(day) DO UPDATE SET body=(SELECT json_group_object(key,n) FROM (SELECT key,SUM(value) n FROM (SELECT key,value FROM json_each(measures.body) UNION ALL SELECT key,value FROM json_each(excluded.body)) WHERE key NOT LIKE 'now.%' OR key LIKE ?3 OR key LIKE ?4 GROUP BY key))`, today(), JSON.stringify(Object.fromEntries(all)), `%.${windowOf()}.%`, `%.${windowOf() - 1}.%`);
 }
 /** {@code sums}: quantidades que somam mais de um por vez, como tokens. */
 export async function count(e: Env, names: string[], sums: Record<string, number> = {}): Promise<void> { await sumInto(e, [...names.map((n): [string, number] => [n, 1]), ...Object.entries(sums)])?.run(); }

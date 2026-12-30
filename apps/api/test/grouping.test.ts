@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, test } from 'vitest';
-import { rank, signals, skillOf, type Candidate, type Signal } from '../src/router.ts';
+import { rank, signals, skillOf, windowOf, type Candidate, type Signal } from '../src/router.ts';
 import { edgeError } from '../src/providers.ts';
 import { Nexus, chat, empty, wiki } from './harness.ts';
 let n: Nexus; afterEach(() => n?.stop());
@@ -10,6 +10,12 @@ const ASKS = "SELECT substr(bucket,5) account_id,used/100000000 day_used,used%10
 const until = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 60; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 50)); } throw new Error('não chegou'); };
 
 describe('gravações juntas', () => {
+  test('a linha do dia guarda só a janela de agora e a anterior; o resto do dia continua', async () => {
+    n = await Nexus.start(); const a = await n.device(), slot = windowOf(), old = (slot + 40) % 48;
+    await n.sql('INSERT OR REPLACE INTO measures(day,body) VALUES(?,?)', Math.floor(Date.now() / 86_400_000), JSON.stringify({ [`now.groq.${old}.ok`]: 7, [`now.groq.${slot}.ok`]: 3, 'provider.groq.ok': 10 }));
+    await n.ask(a.token, 'liga a lanterna'); await until(async () => (await n.sql(`SELECT COUNT(*) n FROM metric_days WHERE name='now.groq.${old}.ok'`))[0].n === 0);
+    expect((await n.sql(`SELECT value FROM metric_days WHERE name IN ('now.groq.${slot}.ok','provider.groq.ok') ORDER BY value`)).map((r) => r.value)).toEqual([3, 10]);
+  });
   test('uma linha por conta guarda o minuto e o dia; o limite do minuto não deixa passar a mais, nem em paralelo', async () => {
     n = await Nexus.start(); const a = await n.device(), b = await n.device(); await flag('limits.ask_per_minute', '5');
     const all = await Promise.all(Array.from({ length: 12 }, () => n.ask(a.token, 'liga a lanterna'))); expect(all.filter((r) => r.status === 200)).toHaveLength(5); expect(all.filter((r) => r.json.code === 'rate_limited')).toHaveLength(7);

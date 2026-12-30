@@ -1,5 +1,5 @@
 import { today, type Env } from './env.ts';
-import { measured, percentile } from './limits.ts';
+import { measured, percentile, windowOf } from './limits.ts';
 import type { Model, Provider } from './registry.ts';
 /** O que o pedido pede do modelo. Sai da forma do pedido, nunca de quem pediu. */
 export type Skill = 'code' | 'reason' | 'write' | 'sources' | 'image';
@@ -7,7 +7,7 @@ export interface Signal { calls: number; fail: number; /** Tempo até o primeiro
 export interface Candidate { p: Provider; m: Model }
 
 /** Falha conta só na janela de agora, de meia em meia hora (esta e a anterior): um tropeço de manhã não castiga o provedor até a meia-noite. */
-export const windowOf = (at = Date.now()): number => Math.floor(at % 86_400_000 / 1_800_000);
+export { windowOf };
 /** Os sinais, lidos uma vez a cada 30 segundos dos contadores do dia. {@code bad}: resposta que não passou na conferência com as fontes. */
 let kept: { at: number; for: Env; v: Map<string, Signal> } | undefined;
 export async function signals(e: Env, ids: string[], given?: Array<{ name: string; value: number }>, slot = windowOf()): Promise<Map<string, Signal>> {
