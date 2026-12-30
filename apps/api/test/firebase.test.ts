@@ -99,18 +99,31 @@ describe('App Check no Android', () => {
 });
 describe('cadastro pelo Google sem convite', () => {
   const MAIL = 'dona@exemplo.com', g = (email: string, o: object = {}) => ({ email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...o }), V = { ...PUBLIC, ADMIN_EMAIL: MAIL };
-  test('na homologação, só a conta principal cria cadastro sem convite', async () => {
-    await start(V); const a = await enter({ id_token: login('dona', g(MAIL)) }); expect(a.status).toBe(200); expect((await enter({ id_token: login('dona', g(MAIL)) })).json.account_id).toBe(a.json.account_id);
+  test('com o cadastro público fechado, só a conta principal cria cadastro sem convite', async () => {
+    await start(V); await n.sql("INSERT INTO flags(key,value) VALUES('registration.google','owner')"); const a = await enter({ id_token: login('dona', g(MAIL)) }); expect(a.status).toBe(200); expect((await enter({ id_token: login('dona', g(MAIL)) })).json.account_id).toBe(a.json.account_id);
     for (const [sub, c] of [['u2', g('outra@exemplo.com')], ['u3', g(MAIL, { email_verified: false })], ['u4', g(MAIL, { firebase: { sign_in_provider: 'password' } })], ['u5', g(MAIL)]] as const) { const r = await enter({ id_token: login(sub, c) }); expect(r.status, sub).toBe(403); expect(r.json.detail).toContain('ainda não está aberto'); }
     expect(await n.sql('SELECT firebase_uid FROM accounts')).toEqual([{ firebase_uid: 'dona' }]);
   });
   test('o painel abre e fecha o cadastro público; quem já entrou continua, e os limites valem', async () => {
     await start({ ...V, ADMIN_RECOVERY: 'on' }); const headers = await n.admin(), set = async (key: string, value: string) => (await n.call('POST', '/admin/v1/flags', { key, value }, { headers })).status, go = (sub: string, o: object = {}) => enter({ id_token: login(sub, g(sub + '@exemplo.com', o)) });
-    expect((await n.call('GET', '/admin/v1/overview', undefined, { headers })).json.flags['registration.google']).toBe('owner'); expect(await set('registration.google', 'talvez')).toBe(400); expect((await go('u1')).status).toBe(403);
+    expect((await n.call('GET', '/admin/v1/overview', undefined, { headers })).json.flags['registration.google']).toBe('open'); expect(await set('registration.google', 'talvez')).toBe(400); expect(await set('registration.google', 'owner')).toBe(200); expect((await go('u1')).status).toBe(403);
     expect(await set('registration.google', 'open')).toBe(200); expect(await set('registration', 'closed')).toBe(200); const a = await go('u1'); expect(a.status).toBe(200); expect((await go('u2', { email_verified: false })).status).toBe(403); expect((await go('u2', { firebase: { sign_in_provider: 'password' } })).status).toBe(403);
     expect(await set('limits.accounts_per_day', '1')).toBe(200); expect((await go('u3')).status).toBe(429);
     expect(await set('registration.google', 'owner')).toBe(200); expect((await go('u4')).status).toBe(403); expect((await go('u1')).json.account_id).toBe(a.json.account_id);
     expect(await set('appcheck.web', 'on')).toBe(200); expect((await go('u1')).status).toBe(403);
+  });
+  test('vinte pessoas entram com Google: cada uma só vê o que é dela, nenhuma vira administradora, e quem sai volta para a mesma conta', async () => {
+    await start(V); const people = Array.from({ length: 20 }, (_, i) => 'p' + i), go = (sub: string) => n.call('POST', '/v1/devices/register', { platform: 'android', id_token: login(sub, g(sub + '@exemplo.com')) }, { headers: { 'cf-connecting-ip': '203.0.113.' + sub.slice(1) } });
+    const all = await Promise.all(people.map(go)), as = (r: any) => ({ token: r.json.token as string }); expect(all.map((r) => r.status)).toEqual(people.map(() => 200)); expect(new Set(all.map((r) => r.json.account_id)).size).toBe(20);
+    await Promise.all(all.map((r, i) => n.call('POST', '/v1/sync', { since: 0, changes: [{ collection: 'note', id: 'n', base_rev: 0, data: { text: 'segredo-' + i + '-fim' } }] }, as(r))));
+    for (const [i, r] of all.entries()) {
+      const seen = (await n.call('POST', '/v1/sync', { since: 0, changes: [] }, as(r))).text + (await n.call('GET', '/v1/account/export', undefined, as(r))).text; expect([...new Set(seen.match(/segredo-\d+-fim/g))]).toEqual([`segredo-${i}-fim`]);
+      for (const p of ['overview', 'accounts', 'knowledge', 'releases']) expect((await n.call('GET', '/admin/v1/' + p, undefined, as(r))).status).toBe(401);
+    }
+    expect((await n.call('POST', '/admin/v1/google', { id_token: login('p1', g('p1@exemplo.com')) }, { headers: { origin: ORIGIN } })).status).toBe(403);
+    // Um não desliga o aparelho do outro; desligar o próprio encerra o acesso na hora, e entrar de novo devolve tudo.
+    const [a, b] = all as [any, any]; expect((await n.call('DELETE', '/v1/devices/' + b.json.device_id, undefined, as(a))).status).toBe(404); expect((await n.call('DELETE', '/v1/devices/' + a.json.device_id, undefined, as(a))).status).toBe(200); expect((await n.call('GET', '/v1/account', undefined, as(a))).status).toBe(401);
+    const back = await go('p0'); expect(back.json.account_id).toBe(a.json.account_id); expect((await n.call('POST', '/v1/sync', { since: 0, changes: [] }, as(back))).text).toContain('segredo-0-fim');
   });
   test('a conta feita por convite se junta à do Google sem perder memória nem permissões', async () => {
     await start(V); const old = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: old.headers.get('set-cookie')!.split(';')[0]! };

@@ -50,6 +50,12 @@ describe('provedores e custo zero', () => {
     expect((await n.ask(token, poem + ' 3')).json).toMatchObject({ kind: 'unavailable', notice: 'quota_exhausted' }); expect(n.calls).toEqual([]);
     expect((await n.ask(token, 'quanto é 2+2')).json.text).toContain('4');
   });
+  test('uma pessoa que gasta a parte dela não tira a dos outros', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const [a, b] = [await n.device(), await n.device()]; n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Ondas.') : empty); await n.sql("INSERT INTO flags(key,value) VALUES('limits.models_per_account','2')");
+    for (let i = 0; i < 2; i++) expect((await n.ask(a.token, poem + ' ' + i)).json.text).toBe('Ondas.');
+    n.calls = []; expect((await n.ask(a.token, poem + ' três')).json).toMatchObject({ kind: 'unavailable', notice: 'quota_exhausted' }); expect(n.calls).toEqual([]);
+    expect((await n.ask(b.token, poem)).json.text).toBe('Ondas.'); expect((await n.ask(a.token, 'quanto é 2 mais 2?')).json.text).toBe('4');
+  });
   test('provedor que treina com os dados só é usado com autorização da pessoa', async () => {
     n = await Nexus.start({ GEMINI_API_KEY: 'g' }); const { token } = await n.device(); n.net = () => chat('Ondas.');
     expect((await n.ask(token, poem)).json.kind).toBe('unavailable');
