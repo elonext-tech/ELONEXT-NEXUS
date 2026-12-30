@@ -163,14 +163,23 @@ mod imp { // o próprio sistema não abre outra cópia
 /// Ícone perto do relógio: um clique abre, e o menu também encerra.
 #[cfg(windows)]
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
-    use tauri::{menu::MenuBuilder, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
-    let menu = MenuBuilder::new(app).text("open", "Abrir o ELONEXT").separator().text("quit", "Sair").build()?;
+    use tauri::{menu::{MenuBuilder, SubmenuBuilder}, tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}};
+    let sort = crate::tile::MENU.iter().fold(SubmenuBuilder::new(app, "Organizar janelas"), |s, (id, name, _)| s.text(*id, *name)).build()?;
+    let menu = MenuBuilder::new(app).text("open", "Abrir o ELONEXT").item(&sort).separator().text("quit", "Sair").build()?;
     let mut t = TrayIconBuilder::new().tooltip("ELONEXT").menu(&menu).show_menu_on_left_click(false);
     if let Some(i) = app.default_window_icon() { t = t.icon(i.clone()); }
-    t.on_menu_event(|a, e| match e.id().as_ref() { "open" => crate::front(a), "quit" => a.exit(0), _ => {} })
+    t.on_menu_event(|a, e| match e.id().as_ref() { "open" => crate::front(a), "quit" => a.exit(0), id => if let Some(m) = crate::tile::named(id) { organize(a, m); } })
         .on_tray_icon_event(|t, e| if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e { crate::front(t.app_handle()); })
         .build(app)?;
     Ok(())
+}
+
+/// O menu some ao ser tocado: quando não dá certo, quem conta é um aviso do sistema.
+#[cfg(windows)]
+fn organize(app: &AppHandle, m: crate::tile::Move) {
+    use tauri_plugin_notification::NotificationExt;
+    let (app, capsule) = (app.clone(), crate::handle(app, "ghost"));
+    std::thread::spawn(move || if let Err(why) = crate::tile::run(m, &[capsule]) { let _ = app.notification().builder().title("ELONEXT").body(why).show(); });
 }
 
 /// O WebView2 não percebe sozinho que a janela sumiu e continuaria desenhando: avisa, e a página para as animações.

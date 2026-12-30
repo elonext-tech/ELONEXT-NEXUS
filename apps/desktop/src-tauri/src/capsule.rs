@@ -11,7 +11,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 #[serde(default)]
 struct Kept { places: Places, muted: bool }
 #[derive(Default, Clone)]
-pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, kept: Kept }
+pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, quiet: bool, seen: Vec<Screen>, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, kept: Kept }
 pub struct Ghost(Mutex<Capsule>);
 impl Default for Ghost { fn default() -> Self { Self(Mutex::new(Capsule { front: true, ..Default::default() })) } }
 #[derive(Serialize, Clone)]
@@ -20,7 +20,11 @@ struct Face { state: String, level: f32 }
 pub struct Mic { muted: bool, capturing: bool }
 
 /// Sem captura de verdade, a cápsula não diz que está ouvindo.
-fn shown(state: &str, capturing: bool) -> &str { if state == "listening" && !capturing { "idle" } else { state } }
+/// Em repouso com o microfone ou o som do computador desligado, ela fica em silencioso, como no Android; trabalho em andamento nunca se esconde.
+fn shown(state: &str, capturing: bool, muted: bool) -> &str {
+    let live = if state == "listening" && !capturing { "idle" } else { state };
+    if live == "idle" && muted { "offline" } else { live }
+}
 fn file(app: &AppHandle) -> Option<PathBuf> { Some(app.path().app_config_dir().ok()?.join("capsule.json")) }
 fn save(app: &AppHandle) {
     let Some((k, f)) = read(app, |c| c.kept.clone()).zip(file(app)) else { return };
@@ -72,21 +76,28 @@ pub fn cover(app: &AppHandle, f: impl FnOnce(&mut Capsule)) {
     let Some((c, w)) = change(app, |c| { f(c); c.clone() }).zip(window(app)) else { return };
     let visible = w.is_visible();
     if c.ready && !c.front && !c.state.is_empty() && !fullscreen() {
-        if !visible.unwrap_or(true) { arrange(app); let _ = w.show(); crate::stay::rest(app); }
+        if !visible.unwrap_or(true) { arrange(app); let _ = w.show(); crate::stay::rest(app); listen_mute(app); }
     } else if visible.unwrap_or(true) {
         let _ = w.hide();
         crate::stay::rest(app);
         if change(app, |c| std::mem::take(&mut c.panel)) == Some(true) { let _ = app.emit_to("ghost", "closed", ()); }
     }
 }
-/// O monitor em que ela estava sumiu: volta para um lugar visível.
+/// Um monitor saiu, entrou, mudou de escala ou de resolução: confere o lugar e o tamanho de novo.
 #[cfg(windows)]
 fn rescue(app: &AppHandle) {
-    let Some((w, (inside, panel))) = window(app).zip(read(app, |c| (c.inside, c.panel))) else { return };
-    let (Ok(true), Ok(p)) = (w.is_visible(), w.outer_position()) else { return };
+    let Some(w) = window(app).filter(|w| w.is_visible().unwrap_or(false)) else { return };
     let all = screens(&w);
-    let seen = all.iter().any(|s| { let (x, y) = (p.x + ((inside.0 + CAP.0 / 2.0) * s.scale) as i32, p.y + ((inside.1 + CAP.1 / 2.0) * s.scale) as i32); x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h });
-    if !seen && !all.is_empty() { let at = arrange(app); if panel { let _ = app.emit_to("ghost", "inside", at); } }
+    // No meio da troca o Windows pode não listar nenhum: espera a próxima conferida.
+    let Some((true, panel)) = change(app, |c| (changed(&mut c.seen, all), c.panel)) else { return };
+    let at = arrange(app);
+    if panel { let _ = app.emit_to("ghost", "inside", at); }
+}
+/// Guarda os monitores de agora e diz se mudaram. A primeira leitura não é mudança.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn changed(seen: &mut Vec<Screen>, now: Vec<Screen>) -> bool {
+    if now.is_empty() || *seen == now { return false; }
+    !std::mem::replace(seen, now).is_empty()
 }
 /// Só conta o movimento feito pela pessoa; o do sistema, ao perder um monitor, não troca o lugar guardado.
 pub fn moved(app: &AppHandle, p: PhysicalPosition<i32>) {
@@ -129,7 +140,13 @@ fn fullscreen() -> bool {
 }
 
 fn face(app: &AppHandle, level: f32) {
-    if let Some(state) = read(app, |c| shown(&c.state, c.capturing).to_owned()) { let _ = app.emit_to("ghost", "ghost", Face { state, level }); }
+    if let Some(state) = read(app, |c| shown(&c.state, c.capturing, c.kept.muted || c.quiet).to_owned()) { let _ = app.emit_to("ghost", "ghost", Face { state, level }); }
+}
+/// Lê do sistema se o som está desligado e mostra. Só quando a cápsula aparece ou um pedido muda o som: não há consulta contínua.
+pub fn listen_mute(app: &AppHandle) {
+    if !cfg!(windows) { return; }
+    let app = app.clone();
+    thread::spawn(move || { let now = crate::audio::muted() == Some(true); if change(&app, |c| std::mem::replace(&mut c.quiet, now)) == Some(!now) { face(&app, 0.0); } });
 }
 fn mic(app: &AppHandle) -> Mic {
     let m = read(app, |c| Mic { muted: c.kept.muted, capturing: c.capturing }).unwrap_or(Mic { muted: true, capturing: false });
@@ -140,6 +157,7 @@ fn mute(app: &AppHandle, on: bool) -> Mic {
     change(app, |c| c.kept.muted = on);
     save(app);
     if let Some(w) = app.get_webview_window("main") { let _ = w.eval(if on { "window.__elonextMic?.(true)" } else { "window.__elonextMic?.(false)" }); }
+    face(app, 0.0);
     mic(app)
 }
 
@@ -225,9 +243,26 @@ mod tests {
     use super::*;
     #[test]
     fn nunca_diz_ouvindo_sem_captura() {
-        assert_eq!(shown("listening", false), "idle");
-        assert_eq!(shown("listening", true), "listening");
-        assert_eq!(shown("thinking", false), "thinking");
+        assert_eq!(shown("listening", false, false), "idle");
+        assert_eq!(shown("listening", true, false), "listening");
+        assert_eq!(shown("thinking", false, false), "thinking");
+    }
+    #[test]
+    fn microfone_desligado_so_troca_o_repouso() {
+        assert_eq!(shown("idle", false, true), "offline");
+        assert_eq!(shown("listening", false, true), "offline");
+        for s in ["thinking", "executing", "speaking", "confirm", "done", "error", ""] { assert_eq!(shown(s, false, true), s); }
+    }
+    #[test]
+    fn so_rearruma_quando_os_monitores_mudam() {
+        let s = |key: &str, scale: f64| Screen { key: key.into(), x: 0, y: 0, w: 1920, h: 1040, scale, primary: true };
+        let mut seen = vec![];
+        assert!(!changed(&mut seen, vec![s("A", 1.0), s("B", 1.0)]), "primeira leitura");
+        assert!(!changed(&mut seen, vec![s("A", 1.0), s("B", 1.0)]));
+        assert!(!changed(&mut seen, vec![]), "no meio da troca");
+        assert!(changed(&mut seen, vec![s("A", 1.0)]), "o monitor saiu");
+        assert!(changed(&mut seen, vec![s("A", 1.5)]), "a escala mudou");
+        assert!(!changed(&mut seen, vec![s("A", 1.5)]));
     }
     #[test]
     fn registro_antigo_ou_incompleto_abre() {

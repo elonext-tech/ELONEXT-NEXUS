@@ -1,4 +1,5 @@
 //! Lista fechada de ações. O texto da pessoa ou de um modelo nunca vira linha de comando: cada ação tem tipo, limite e programa fixo.
+use crate::tile::Move;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, PartialEq)]
@@ -9,7 +10,14 @@ pub enum Command {
     SetTimer { seconds: u64 },
     Media { action: Media },
     Volume { level: Option<u8>, step: Option<i8> },
+    Mute { on: bool },
+    OpenFolder { folder: Folder },
+    Window { to: Move },
 }
+/// As pastas que todo computador tem. A página diz qual; o caminho quem sabe é o sistema.
+#[derive(Debug, Deserialize, PartialEq, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Folder { Downloads, Documents, Pictures, Music, Videos, Desktop }
 #[derive(Debug, Deserialize, PartialEq, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 pub enum Media { Play, Pause, Next, Previous }
@@ -21,8 +29,12 @@ pub enum Action {
     /// Tenta cada programa na ordem, com argumentos fixos e sem shell.
     Program(Vec<(&'static str, Vec<String>)>),
     Timer(u64),
-    /// Teclas de mídia do Windows: código e repetições.
-    Keys(Vec<(u16, u8)>),
+    /// Tecla de mídia do Windows.
+    Key(u8),
+    Volume(Option<u8>, Option<i8>),
+    Mute(bool),
+    Folder(Folder),
+    Window(Move),
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Os { Linux, Windows, Macos }
@@ -32,7 +44,11 @@ pub const fn os() -> Os {
 impl Os {
     pub fn id(self) -> &'static str { match self { Os::Linux => "linux", Os::Windows => "windows", Os::Macos => "macos" } }
     pub fn commands(self) -> &'static [&'static str] {
-        match self { Os::Macos => &["open_site", "open_app", "set_timer", "volume"], _ => &["open_site", "open_app", "set_timer", "volume", "media"] }
+        match self {
+            Os::Macos => &["open_site", "open_app", "open_folder", "set_timer", "volume"],
+            Os::Linux => &["open_site", "open_app", "open_folder", "set_timer", "volume", "media"],
+            Os::Windows => &["open_site", "open_app", "open_folder", "set_timer", "volume", "media", "mute", "window"],
+        }
     }
 }
 
@@ -44,10 +60,17 @@ fn app(os: Os, name: &str) -> Option<Action> {
         "arquivos" | "pasta" | "pastas" | "explorador" | "finder" => 1,
         "bloco de notas" | "editor" | "editor de texto" | "notas" => 2,
         "configuracoes" | "configurações" | "ajustes" => 3,
+        "paint" | "desenho" => 4,
+        "captura de tela" | "ferramenta de captura" => 5,
+        "relogio" | "relógio" | "alarmes" => 6,
         "navegador" | "internet" => return Some(Action::Url("https://duckduckgo.com/".into())),
         _ => return None,
     };
     Some(match (os, kind) {
+        (Os::Windows, 4) => Action::Program(vec![p("mspaint.exe", &[])]),
+        (Os::Windows, 5) => Action::Program(vec![p("explorer.exe", &["ms-screenclip:"])]),
+        (Os::Windows, 6) => Action::Program(vec![p("explorer.exe", &["ms-clock:"])]),
+        (_, 4..) => return None,
         (Os::Windows, 3) => Action::Program(vec![p("explorer.exe", &["ms-settings:"])]),
         (Os::Windows, k) => Action::Program(vec![p(["calc.exe", "explorer.exe", "notepad.exe"][k], &[])]),
         (Os::Macos, k) => Action::Program(vec![p("/usr/bin/open", &["-a", ["Calculator", "Finder", "TextEdit", "System Settings"][k]])]),
@@ -74,10 +97,14 @@ pub fn plan(os: Os, c: &Command) -> Result<Action, String> {
         Command::Media { action } => match os {
             Os::Linux => Ok(Action::Program(vec![p("playerctl", &[match action { Media::Play => "play", Media::Pause => "pause", Media::Next => "next", Media::Previous => "previous" }])])),
             // O Windows tem uma tecla só para tocar e pausar.
-            Os::Windows => Ok(Action::Keys(vec![(match action { Media::Play | Media::Pause => 0xB3, Media::Next => 0xB0, Media::Previous => 0xB1 }, 1)])),
+            Os::Windows => Ok(Action::Key(match action { Media::Play | Media::Pause => 0xB3, Media::Next => 0xB0, Media::Previous => 0xB1 })),
             Os::Macos => Err("Controle de mídia ainda não existe no macOS.".into()),
         },
         Command::Volume { level, step } => volume(os, *level, *step),
+        Command::OpenFolder { folder } => Ok(Action::Folder(*folder)),
+        Command::Mute { on } if os == Os::Windows => Ok(Action::Mute(*on)),
+        Command::Window { to } if os == Os::Windows => Ok(Action::Window(*to)),
+        Command::Mute { .. } | Command::Window { .. } => Err("Este comando é do Windows.".into()),
     }
 }
 fn volume(os: Os, level: Option<u8>, step: Option<i8>) -> Result<Action, String> {
@@ -96,8 +123,7 @@ fn volume(os: Os, level: Option<u8>, step: Option<i8>) -> Result<Action, String>
             let script = match level { Some(l) => format!("set volume output volume {l}"), None => format!("set volume output volume ((output volume of (get volume settings)) + ({step}))") };
             Action::Program(vec![p("/usr/bin/osascript", &["-e", &script])])
         }
-        // Cada toque vale 2 pontos: para um nível exato, desce até zero e sobe.
-        Os::Windows => Action::Keys(match level { Some(l) => vec![(0xAE, 50), (0xAF, l / 2)], None => vec![(if step > 0 { 0xAF } else { 0xAE }, (size / 2).max(1))] }),
+        Os::Windows => Action::Volume(level, (step != 0).then_some(step)),
     })
 }
 
@@ -110,7 +136,10 @@ mod tests {
     #[test]
     fn so_comandos_da_lista_e_com_a_forma_certa() {
         assert_eq!(parse(r#"{"name":"volume","args":{"level":30}}"#).unwrap(), Command::Volume { level: Some(30), step: None });
-        for bad in [r#"{"name":"shell","args":{"cmd":"rm -rf /"}}"#, r#"{"name":"open_app","args":{"app":"calculadora","args":["x"]}}"#, r#"{"name":"volume","args":{"level":900}}"#, r#"{"name":"media","args":{"action":"; reboot"}}"#, r#"{"name":"open_app"}"#] {
+        assert_eq!(parse(r#"{"name":"window","args":{"to":"left"}}"#).unwrap(), Command::Window { to: Move::Left });
+        assert_eq!(parse(r#"{"name":"open_folder","args":{"folder":"downloads"}}"#).unwrap(), Command::OpenFolder { folder: Folder::Downloads });
+        for bad in [r#"{"name":"shell","args":{"cmd":"rm -rf /"}}"#, r#"{"name":"open_app","args":{"app":"calculadora","args":["x"]}}"#, r#"{"name":"volume","args":{"level":900}}"#, r#"{"name":"media","args":{"action":"; reboot"}}"#, r#"{"name":"open_app"}"#,
+            r#"{"name":"window","args":{"to":"close"}}"#, r#"{"name":"open_folder","args":{"folder":"C:\\Windows"}}"#, r#"{"name":"open_folder","args":{"folder":"downloads","path":"/etc"}}"#] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }
@@ -133,18 +162,24 @@ mod tests {
         }
     }
     #[test]
+    fn programas_do_windows_nao_aparecem_em_outro_sistema() {
+        for a in ["paint", "Captura de tela", "relógio"] { for os in ALL { assert_eq!(plan(os, &Command::OpenApp { app: a.into() }).is_ok(), os == Os::Windows, "{a} {os:?}"); } }
+    }
+    #[test]
     fn limites_de_tempo_e_volume() {
         for os in ALL {
             for s in [0, 86_401] { assert!(plan(os, &Command::SetTimer { seconds: s }).is_err()); }
             for (l, s) in [(None, None), (Some(101), None), (Some(5), Some(5)), (None, Some(0)), (None, Some(-128))] { assert!(plan(os, &Command::Volume { level: l, step: s }).is_err(), "{l:?} {s:?}"); }
         }
         assert_eq!(plan(Os::Linux, &Command::Volume { level: None, step: Some(-10) }), Ok(Action::Program(vec![p("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "10%-"]), p("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "-10%"])])));
-        assert_eq!(plan(Os::Windows, &Command::Volume { level: Some(30), step: None }), Ok(Action::Keys(vec![(0xAE, 50), (0xAF, 15)])));
+        assert_eq!(plan(Os::Windows, &Command::Volume { level: Some(30), step: None }), Ok(Action::Volume(Some(30), None)));
     }
     #[test]
     fn cada_sistema_so_anuncia_o_que_faz() {
         for os in ALL {
-            assert_eq!(os.commands().contains(&"media"), plan(os, &Command::Media { action: Media::Next }).is_ok());
+            for (name, c) in [("media", Command::Media { action: Media::Next }), ("mute", Command::Mute { on: true }), ("window", Command::Window { to: Move::Left }), ("open_folder", Command::OpenFolder { folder: Folder::Downloads })] {
+                assert_eq!(os.commands().contains(&name), plan(os, &c).is_ok(), "{name} {os:?}");
+            }
         }
     }
 }

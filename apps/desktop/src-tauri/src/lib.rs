@@ -1,4 +1,5 @@
 //! Lado nativo do ELONEXT para computador. A janela usa a mesma interface da web e só alcança os comandos daqui.
+mod audio;
 mod capsule;
 mod commands;
 mod files;
@@ -6,8 +7,9 @@ mod place;
 mod status;
 mod stay;
 mod temp;
+mod tile;
 
-use commands::{plan, Action, Command};
+use commands::{plan, Action, Command, Folder};
 use serde::Serialize;
 use std::{fs, path::PathBuf, process, sync::Mutex, thread, time::Duration};
 use tauri::{AppHandle, Manager, State, WindowEvent};
@@ -49,27 +51,45 @@ fn run_command(app: AppHandle, command: Command) -> Result<String, String> {
             Ok("Temporizador iniciado. Mantenha o ELONEXT aberto.".into())
         }
         Action::Program(options) => {
-            let wait = !matches!(command, Command::OpenApp { .. });
+            let (app, before) = (matches!(command, Command::OpenApp { .. }), tile::seen());
             for (program, args) in options {
                 match process::Command::new(program).args(&args).stdin(process::Stdio::null()).stdout(process::Stdio::null()).stderr(process::Stdio::null()).spawn() {
-                    Ok(mut c) if wait => { if c.wait().is_ok_and(|s| s.success()) { return Ok("Feito.".into()); } }
-                    Ok(mut c) => { thread::spawn(move || c.wait()); return Ok("Abri.".into()); }
+                    Ok(mut c) if !app => { if c.wait().is_ok_and(|s| s.success()) { return Ok("Feito.".into()); } }
+                    Ok(mut c) => { thread::spawn(move || c.wait()); return Ok(opened(&before)); }
                     Err(_) => continue,
                 }
             }
             Err("Não encontrei um programa para isso neste computador.".into())
         }
-        Action::Keys(keys) => press(&keys),
+        Action::Key(k) => press(k),
+        Action::Volume(level, step) => audio::set_volume(level, step),
+        Action::Mute(on) => { let r = audio::set_mute(on); capsule::listen_mute(&app); r }
+        Action::Folder(f) => {
+            let (d, before) = (app.path(), tile::seen());
+            let p = match f { Folder::Downloads => d.download_dir(), Folder::Documents => d.document_dir(), Folder::Pictures => d.picture_dir(), Folder::Music => d.audio_dir(), Folder::Videos => d.video_dir(), Folder::Desktop => d.desktop_dir() };
+            let p = p.ok().filter(|p| p.is_dir()).ok_or("Esta pasta não existe neste computador.")?;
+            app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|_| "Não consegui abrir a pasta.")?;
+            Ok(opened(&before))
+        }
+        // O pedido vem da própria janela do ELONEXT: vale para a última janela usada antes dela.
+        Action::Window(m) => tile::run(m, &[handle(&app, "ghost"), handle(&app, "main")]).map(Into::into).map_err(Into::into),
     }
 }
+/// Só diz que abriu depois de ver a janela.
+fn opened(before: &tile::Seen) -> String { if tile::appeared(before) { "Abri." } else { "Pedi ao sistema para abrir, mas ainda não vi a janela." }.into() }
 #[cfg(windows)]
-fn press(keys: &[(u16, u8)]) -> Result<String, String> {
+fn handle(app: &AppHandle, label: &str) -> isize { app.get_webview_window(label).and_then(|w| w.hwnd().ok()).map_or(0, |h| h.0 as isize) }
+#[cfg(not(windows))]
+fn handle(_: &AppHandle, _: &str) -> isize { 0 }
+/// O Windows não conta se algum programa atendeu à tecla de mídia; por isso a resposta não diz "feito".
+#[cfg(windows)]
+fn press(key: u8) -> Result<String, String> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP};
-    for &(k, n) in keys { for _ in 0..n { unsafe { keybd_event(k as u8, 0, 0, 0); keybd_event(k as u8, 0, KEYEVENTF_KEYUP, 0); } } }
-    Ok("Feito.".into())
+    unsafe { keybd_event(key, 0, 0, 0); keybd_event(key, 0, KEYEVENTF_KEYUP, 0); }
+    Ok("Enviei o pedido ao programa que está tocando.".into())
 }
 #[cfg(not(windows))]
-fn press(_: &[(u16, u8)]) -> Result<String, String> { Err("Este comando é do Windows.".into()) }
+fn press(_: u8) -> Result<String, String> { Err("Este comando é do Windows.".into()) }
 
 fn list(f: &State<Folders>) -> Vec<PathBuf> { f.0.lock().map(|v| v.clone()).unwrap_or_default() }
 fn keep(app: &AppHandle, f: &State<Folders>, change: impl FnOnce(&mut Vec<PathBuf>)) -> Result<Vec<PathBuf>, String> {
