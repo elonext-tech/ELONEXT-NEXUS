@@ -183,13 +183,16 @@ mod win {
         fn baixa_confere_e_marca_como_vindo_da_internet() {
             use signature::Signature::{None as Unsigned, Valid};
             let d = tempfile::tempdir().unwrap();
-            let (dir, body) = (d.path().join("atualizacao"), vec![7u8; 200_000]);
+            // Um programa de verdade, sem assinatura: o que não é programa o Windows recusa antes.
+            let (dir, body) = (d.path().join("atualizacao"), fs::read(std::env::current_exe().unwrap()).unwrap());
+            let mut other = body.clone(); other[0x400] ^= 1;
+            assert!(fetch(&dir, &offer(b"nada"), &once(page("200 OK", 4, b"nada")), None, &Unsigned).is_err(), "não é um programa");
             let f = fetch(&dir, &offer(&body), &once(page("200 OK", body.len(), &body)), None, &Unsigned).unwrap();
             assert_eq!(fs::read(&f).unwrap(), body);
             let zone = fs::read_to_string(format!("{}:Zone.Identifier", f.display())).expect("o Windows precisa saber que veio da internet");
             assert!(zone.contains("ZoneId="), "{zone}");
             assert!(fetch(&dir, &offer(&body), &once(page("200 OK", body.len(), &body)), None, &Valid("ELONEXT".into())).is_err(), "sem assinatura não substitui versão assinada");
-            assert!(fetch(&dir, &offer(&body), &once(page("200 OK", body.len(), &vec![8u8; 200_000])), None, &Unsigned).is_err(), "soma");
+            assert!(fetch(&dir, &offer(&body), &once(page("200 OK", body.len(), &other)), None, &Unsigned).is_err(), "soma");
             assert!(fetch(&dir, &offer(&body), &once(page("200 OK", body.len(), &body[..99])), None, &Unsigned).is_err(), "cortado");
             assert!(fetch(&dir, &offer(&body), &once(page("302 Found", 0, b"")), None, &Unsigned).is_err(), "redirecionamento");
         }

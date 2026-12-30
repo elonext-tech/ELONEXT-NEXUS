@@ -42,7 +42,7 @@ export async function latest(e: Env, q: URLSearchParams): Promise<{ update: Retu
 
 /** O que qualquer pessoa pode ver e baixar. Beta e pacote de teste só saem para o painel e para aparelho ligado a uma conta. */
 const open = (r: Row): boolean => r.status === 'published' && r.channel === 'stable' && !trial(r.package);
-/** Pedaços por dia. O KV gratuito lê 100 mil: 50 mil para o site, uns 2.200 downloads do APK, e o resto fica para os pacotes e o uso. Cada endereço, uns 40. */
+/** Pedaços por dia. O KV gratuito lê 100 mil: 50 mil para as versões, uns 2.200 downloads do APK, e o resto fica para os pacotes e o uso. Cada endereço, uns 40. */
 const PERSON = 900, EVERYONE = 50_000;
 /** Entrega inteira ou a partir de um ponto. If-Range com outra soma recomeça: juntar metades de versões diferentes daria um arquivo quebrado. */
 export async function download(e: Env, who: string | null, id: string, r: Request, anyone = false): Promise<Response> {
@@ -51,7 +51,7 @@ export async function download(e: Env, who: string | null, id: string, r: Reques
   const at = rangeOf(r, v); if (!at) return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${v.size}` } });
   // Conta por pedaço lido: retomar um download cortado gasta só o que falta. A ordem protege o teto do dia: versão que não existe, trecho inválido e endereço que já passou do limite não gastam os downloads de todos.
   const n = Math.floor(at.to / PART) - Math.floor(at.from / PART) + 1, all = Math.ceil(v.size / PART); if (who && !(await take(e, 'dl:' + who, Math.max(PERSON, 3 * all), n))) throw new ApiError('rate_limited', '', 3600);
-  if (anyone && !(await take(e, 'dl-all', EVERYONE, n))) throw new ApiError('quota_exhausted', 'O limite de downloads de hoje acabou. Tente de novo amanhã.', 86_400 - (now() % 86_400));
+  if (!(await take(e, 'dl-all', EVERYONE, n))) throw new ApiError('quota_exhausted', 'O limite de downloads de hoje acabou. Tente de novo amanhã.', 86_400 - (now() % 86_400));
   if (!at.from && who) await db.run(e, 'UPDATE releases SET downloads=downloads+1 WHERE id=?', id); return body(e, v, at, headers);
 }
 export interface Span { from: number; to: number; partial: boolean }

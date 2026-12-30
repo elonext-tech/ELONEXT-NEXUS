@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Publica os pacotes opcionais de voz, dentro do GitHub Actions. Uso: pacotes-de-voz.py SERVIDOR PASTA
 
-Só sai o arquivo com a soma de pacotes-de-voz.json, a mesma que o aplicativo confere depois de baixar. O que a central já tem não é enviado de
-novo. Não há segredo: o Actions emite uma credencial de curta duração, renovada durante o envio.
+Só sai o arquivo com a soma de pacotes-de-voz.json, a mesma que o aplicativo confere depois de baixar. Pacote que já está no ar não é enviado de
+novo; envio interrompido recomeça. Não há segredo: o Actions emite uma credencial de curta duração, renovada durante o envio.
 """
 import json, os, sys, time, urllib.error, urllib.request
 
@@ -25,7 +25,7 @@ class Central:
         for vez in range(8):
             if self.quando is None or time.monotonic() - self.quando > VALE: self.quem, self.quando = self.credencial(self.servidor), time.monotonic()
             self.dorme(PAUSA)
-            r = urllib.request.Request(self.servidor + caminho, corpo, {"content-type": tipo, "user-agent": "elonext-release", "authorization": "Bearer " + self.quem}, method=metodo)
+            r = urllib.request.Request(self.servidor + caminho, corpo, {"content-type": tipo, "user-agent": "elonext-release", "authorization": "Bearer " + self.quem, **({"x-sha256": sha(corpo)} if metodo == "PUT" else {})}, method=metodo)
             espera = min(60, 2 ** vez)
             try:
                 with urllib.request.urlopen(r, timeout=120) as x: return json.load(x)
@@ -58,7 +58,9 @@ def publicar(central, pacote, arquivo, canal):
         if c["done"]: break
         if c["checked"] <= antes: raise SystemExit(f"{pacote['name']}: a conferência parou em {antes} bytes")
         antes = c["checked"]
-    central.pede(aqui, "POST", b'{"action":"publish"}')
+    try: central.pede(aqui, "POST", b'{"action":"publish"}')
+    except Recusa as x:
+        if x.codigo != 409 or "Já existe uma versão igual ou mais nova" not in x.texto: raise   # a resposta se perdeu e a repetição achou o próprio pacote no ar
     print(f"{pacote['name']} {pacote['version']}: publicado no canal {canal}, {len(partes) - len(tem)} de {len(partes)} pedaços enviados, SHA-256 {pacote['sha256']}"); return True
 
 
