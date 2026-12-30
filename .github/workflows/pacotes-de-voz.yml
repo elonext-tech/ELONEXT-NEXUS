@@ -23,4 +23,4 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false, ref: pacotes-de-voz, path: pacotes, lfs: true }
-      - run: python3 scripts/pacotes-de-voz.py https://elonext-nexus.junhodorval649.workers.dev pacotes
+      - run: python3 scripts/pacotes-de-voz.py https://elonext-nexus.pages.dev pacotes

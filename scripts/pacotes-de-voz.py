@@ -32,7 +32,9 @@ class Central:
             except urllib.error.HTTPError as x:
                 texto = x.read().decode(errors="replace")[:500]
                 if x.code == 429: espera = min(120, int(x.headers.get("retry-after") or 60))
-                if x.code != 429 and x.code < 500 or vez == 7: raise Recusa(x.code, texto)
+                novo = x.code == 401 and vez < 4   # o Actions começa antes de a central nova entrar no ar, e a antiga pode não conhecer este fluxo
+                if novo: espera, self.quando = 60, None
+                if not novo and x.code != 429 and x.code < 500 or vez == 7: raise Recusa(x.code, texto)
             except OSError:
                 if vez == 7: raise
             self.dorme(espera)

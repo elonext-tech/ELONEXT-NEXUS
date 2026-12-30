@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import { build } from 'esbuild';
-import { Miniflare, convertV4MiniflareOptions, Response as MfResponse } from 'miniflare';
+import { Miniflare, convertV4MiniflareOptions, Request as MfRequest, Response as MfResponse } from 'miniflare';
 
 const root = new URL('../', import.meta.url);
 let bundle: Promise<string> | undefined;
@@ -11,7 +11,15 @@ const code = () => (bundle ??= build({ entryPoints: [new URL('src/worker.ts', ro
 let withAi: Promise<string> | undefined;
 const aiCode = () => (withAi ??= build({ stdin: { contents: `import w from './src/worker.ts'; const AI = { run: async (model, input) => { const r = await fetch('https://ai.test/run', { method: 'POST', body: JSON.stringify({ model, input }) }), j = await r.json(); if (!r.ok) throw new Error(j.error); return j; } }; const kept = new WeakMap(); const on = (e) => { let x = kept.get(e); if (!x) kept.set(e, x = { ...e, AI }); return x; }; export default { fetch: (r, e, c) => w.fetch(r, on(e), c) };`, resolveDir: new URL('.', root).pathname, loader: 'js' }, bundle: true, format: 'esm', target: 'es2022', write: false }).then((r) => r.outputFiles[0]!.text));
 
-export const ORIGIN = 'https://nexus.test';
+/** `FRENTE=1 npx vitest run apps/api` roda tudo pelo endereço público pages.dev: o mesmo repasse de functions/, na frente da mesma central. */
+export const ORIGIN = process.env.FRENTE ? 'https://elonext-nexus.pages.dev' : 'https://nexus.test';
+export function front(mf: Miniflare): Miniflare {
+  const gate = new Miniflare(convertV4MiniflareOptions({
+    modules: true, compatibilityDate: '2026-12-01', serviceBindings: { NEXUS: (r: any) => mf.dispatchFetch(r.url, new MfRequest(r, { redirect: 'manual' }) as any) },
+    script: readFileSync(new URL('../../functions/v1/[[path]].js', root), 'utf8') + '\nexport default { fetch: (request, env) => onRequest({ request, env }) };',
+  } as any));
+  return new Proxy(mf, { get: (t, k) => (k === 'dispatchFetch' ? gate.dispatchFetch.bind(gate) : k === 'dispose' ? async () => { await gate.dispose(); await t.dispose(); } : typeof (t as any)[k] === 'function' ? (t as any)[k].bind(t) : (t as any)[k]) });
+}
 export const SECRETS = { INVITE_CODE: 'convite-de-teste', ADMIN_TOKEN: 'segredo-do-painel-com-32-caracteres!', ADMIN_TOTP_SECRET: 'JBSWY3DPEHPK3PXP', ADMIN_RECOVERY: 'on' };
 type Net = (url: URL, body: any, headers: Headers) => { status?: number; json?: unknown; sse?: unknown[]; headers?: Record<string, string>; delay?: number } | undefined;
 
@@ -36,6 +44,7 @@ export class Nexus {
         return new MfResponse(JSON.stringify(r.json ?? {}), { status: r.status ?? 200, headers: { 'content-type': 'application/json', ...r.headers } });
       },
     }));
+    if (process.env.FRENTE) n.mf = front(n.mf);
     const db = await n.mf.getD1Database('DB');
     for (const f of readdirSync(new URL('migrations/', root)).sort()) for (const s of split(readFileSync(new URL('migrations/' + f, root), 'utf8'))) await db.prepare(s).run();
     return n;

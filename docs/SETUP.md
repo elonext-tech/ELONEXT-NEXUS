@@ -99,7 +99,7 @@ Login com conta Google, para recuperar os dados ao trocar de aparelho. O cadastr
 2. Em Authentication, ative o provedor Google.
 3. Em Configurações do projeto, copie o ID do projeto e grave como FIREBASE_PROJECT_ID.
 4. Para o login na Web, grave também FIREBASE_WEB_API_KEY, FIREBASE_APP_ID e RECAPTCHA_SITE_KEY. São valores públicos.
-5. Em Authentication, Settings, autorize o domínio da central.
+5. Em Authentication, Settings, autorize o domínio público, `elonext-nexus.pages.dev`, e mantenha os que já estão na lista.
 
 ### Turso
 

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { css } from '@nexus/design';
 const tokens = (): Plugin => ({ name: 'nexus-tokens', resolveId: (id) => (id === 'virtual:tokens.css' ? '\0tokens.css' : null), load: (id) => (id === '\0tokens.css' ? css() : null) });
 /** Cabeça, topo e rodapé do site público, iguais em toda página. As páginas são HTML pronto: buscador e leitor de tela não esperam script. */
-export const SITE = 'https://elonext-nexus.junhodorval649.workers.dev', PAGES = ['index', 'baixar', 'novidades', 'privacidade', 'suporte'];
+export const SITE = 'https://elonext-nexus.pages.dev', PAGES = ['index', 'baixar', 'novidades', 'privacidade', 'suporte'];
 const site = (): Plugin => ({ name: 'elonext-site', transformIndexHtml: { order: 'pre', handler: (html) => html.replace(/<!--topo titulo="([^"]+)" descricao="([^"]+)" caminho="([^"]+)" -->/, (_, title: string, about: string, path: string) => {
   const nav = [['/novidades', 'Novidades'], ['/suporte', 'Suporte'], ['/baixar', 'Baixar'], ['/app', 'Entrar']].map(([to, name]) => `<a href="${to}"${to === path ? ' aria-current="page"' : ''}>${name}</a>`).join('');
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${title}</title><meta name="description" content="${about}"><link rel="canonical" href="${SITE}${path}"><meta name="theme-color" content="#101514"><link rel="icon" href="/icon-192.png" type="image/png"><link rel="apple-touch-icon" href="/icon-192.png">
