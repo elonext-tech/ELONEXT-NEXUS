@@ -2,7 +2,7 @@
  * Área "Ao vivo" do painel: o contrato lido da central e as contas puras (junção, ritmo, traçado e percurso). Nada aqui toca na tela.
  * Regra que vale para o arquivo todo: só existe percurso se existe pedido registrado, e ele passa pelos pontos na ordem em que a central os gravou.
  */
-export type NodeState = 'available' | 'processing' | 'waiting' | 'limit' | 'unavailable' | 'disconnected';
+export type NodeState = 'available' | 'processing' | 'waiting' | 'limit' | 'degraded' | 'unavailable' | 'disconnected' | 'unknown';
 export type RunState = 'running' | 'done' | 'failed';
 export interface LiveNode { id: string; kind: 'core' | 'user' | 'provider' | 'service'; label: string; state: NodeState; detail: string | null; ok: number; fail: number; p95_ms: number | null; used: number | null; limit: number | null; running: number; last_at: number | null; tokens: number }
 export interface Hop { node: string; at: number; ms: number | null; state: RunState }
@@ -19,7 +19,14 @@ export interface System {
 export interface LiveView { system?: System; now: number; nodes: LiveNode[]; traces: Trace[]; seq: number; totals: Totals; alerts: Alert[] }
 export interface Day { day: string; ok: number; fail: number; tokens: number }
 export interface NodeDetail { node: LiveNode; days: Day[]; recent: Trace[]; models: Array<{ id: string; calls: number }> }
-export interface Account { id: string; devices: number; created_at: number; last_seen_day: string | null; blocked: boolean; google: boolean }
+export interface Account { id: string; devices: number; created_at: number; last_seen_day: string | null; blocked: boolean; google: boolean; /** Um por aparelho, do mais recente ao mais antigo. */ apps?: Array<{ platform: string; version: string | null; last_seen_day: string | null }> }
+export type Api = <T = any>(method: string, path: string, body?: unknown) => Promise<T>;
+export type Span = '15m' | '1h' | '24h' | '7d';
+export const SPANS: ReadonlyArray<readonly [Span, string]> = [['15m', '15 min'], ['1h', '1 h'], ['24h', '24 h'], ['7d', '7 dias']];
+interface Stats { n: number; p50_ms: number | null; p95_ms: number | null }
+export interface WindowView { window: Span; from: number; to: number; source: 'requests' | 'days'; covered_from: number | null; days_recorded: number | null; truncated: boolean; asks: number; answered: number; failed: number | null; running: number | null; errors: number | null; reused: number; accounts: number | null; voice: { n: number; failed: number }; latency: Stats; exact: boolean; first: Stats | null; platforms: Array<{ platform: string; asks: number }> | null; providers: Array<{ id: string; label: string; ok: number; fail: number } & Stats> }
+interface VoiceSum { ok: number; silent: number; fail: number; quota: number; seconds: number; neurons: number; latency: Stats }
+export interface VoiceView { central: { state: string; resting_until: number | null }; today: VoiceSum; days14: VoiceSum; days_recorded: number; quotas: Record<'neurons' | 'tries', { used: number; limit: number }>; platforms_24h: Array<{ platform: string; n: number; failed: number }>; packs: { items: Array<{ id: string; name: string; version: number; channel: string; size: number; status: string; downloads: number }> }; agents: Array<{ n: number; id: string; status: 'implemented' | 'partial' | 'pending'; note?: string }> }
 
 export const KEEP = 60, FRESH = 60_000, CROWD = 40;
 /** Junta a leitura nova à anterior. O mesmo pedido chega de novo quando muda; vale o de maior `seq`. */
@@ -45,6 +52,20 @@ export const figures = (t: Totals): Array<[string, string, string?]> => [
   ['Latência p50', time(t.p50_ms)], ['Latência p95', time(t.p95_ms)], ['Latência p99', time(t.p99_ms)], ['Primeiro texto p50', time(t.first_p50_ms)], ['Primeiro texto p95', time(t.first_p95_ms)], ['Tokens hoje', t.asks_today ? measured(t.tokens_today) : NUM(t.tokens_today)],
   ['Chamadas evitadas', NUM(t.saved_calls)], ['Tokens poupados', t.tokens_saved_estimate === null ? NONE : NUM(t.tokens_saved_estimate), t.tokens_saved_estimate === null ? undefined : 'estimativa'], ['Contas', NUM(t.accounts)], ['Aparelhos', NUM(t.devices)],
 ].map(([a, b, c]) => c ? [a!, b!, c] : [a!, b!]);
+const NO = 'Sem dados', share = (n: number, all: number): string => all ? `${NUM(n)} (${(100 * n / all).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)` : NO, hour = (ms: number): string => new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' às ');
+/** Uma janela em texto. Sem amostra não há número, e cada limite do registro é dito. */
+export function inWindow(v: WindowView): { figures: Array<[string, string, string?]>; notes: string[] } {
+  const some = v.asks > 0, days = v.source === 'days', band = v.exact ? undefined : 'topo da faixa', ms = (n: number, x: number | null): string => n ? time(x) : NO, notes: string[] = [];
+  const figures: Array<[string, string, string?]> = [['Pedidos respondidos', some ? NUM(v.answered) : NO], v.failed === null ? ['Erros da central', days && v.days_recorded ? NUM(v.errors ?? 0) : NO] : ['Com falha', some ? share(v.failed, v.asks) : NO],
+    ['Tempo p50', ms(v.latency.n, v.latency.p50_ms), ...(v.latency.n && band ? [band] : [])] as [string, string, string?], ['Tempo p95', ms(v.latency.n, v.latency.p95_ms), ...(v.latency.n && band ? [band] : [])] as [string, string, string?], ['Medições de tempo', v.latency.n ? NUM(v.latency.n) : NO],
+    ['Primeiro texto p95', v.first?.n ? time(v.first.p95_ms) : NO, ...(v.first?.n ? [`${NUM(v.first.n)} medições`] : [])] as [string, string, string?], ['Reaproveitados', v.answered ? share(v.reused, v.answered) : NO], ['Contas ativas', v.accounts === null || !v.accounts ? NO : NUM(v.accounts)], ['Transcrições de voz', v.voice.n ? `${NUM(v.voice.n)}${v.voice.failed ? `, ${NUM(v.voice.failed)} com falha` : ''}` : NO]];
+  for (const p of v.platforms ?? []) figures.push([`Pedidos: ${{ android: 'Android', windows: 'Windows', web: 'Navegador', linux: 'Linux', macos: 'macOS' }[p.platform] ?? p.platform}`, NUM(p.asks)]);
+  if (days) notes.push(`Totais por dia, de ${new Date(v.from).toISOString().slice(5, 10).split('-').reverse().join('/')} até agora: há registro em ${NUM(v.days_recorded ?? 0)} de 7 dias. O dia vira às 21h de Brasília. O caminho de cada pedido fica guardado só dois dias, por isso o tempo aqui é o topo da faixa.`);
+  else { notes.push('Contado pedido a pedido. Quem foi recusado por limite antes de começar não entra.'); if (!some && !v.voice.n) notes.unshift('Nenhum pedido registrado neste período.'); if (v.covered_from !== null) notes.push(`O pedido mais antigo guardado é de ${hour(v.covered_from)}; antes disso não há registro.`); if (v.truncated) notes.push('Pedidos demais para ler de uma vez: os números valem só para os mais recentes.'); if (v.accounts === null) notes.push('Contas: o código que as distingue muda às 21h de Brasília, então este período não pode ser somado sem contar alguém duas vezes.'); notes.push('Primeiro texto só é somado por dia: veja em 7 dias.'); }
+  return { figures, notes };
+}
+/** Quanto a pessoa esperou: até a resposta sair, sem o que a central grava depois. */
+export const took = (t: Trace): number | null => { const out = t.hops.at(-1); return t.state === 'done' && t.hops.length > 1 && out?.node === 'user' ? out.at : t.ended === null ? null : t.ended - t.at; };
 export interface Box { x: number; y: number; w: number; h: number }
 /** Lugares possíveis para o código ao lado do ponto: direita, esquerda, embaixo, em cima. */
 const SPOTS = [['start', 12, 4], ['end', -12, 4], ['middle', 0, 22], ['middle', 0, -14]] as const;
