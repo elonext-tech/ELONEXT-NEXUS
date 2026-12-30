@@ -30,26 +30,28 @@ async function ask(text: string): Promise<void> {
 if (form && field) {
   form.addEventListener('submit', (e) => { e.preventDefault(); const t = field.value.trim(); if (t) { field.value = ''; void ask(t); } else field.focus(); });
   field.addEventListener('focus', () => { if (!busy) face('LISTENING'); }); field.addEventListener('blur', () => { if (!busy) rest(); }); field.addEventListener('input', () => bot?.level(0.8));
+  document.querySelectorAll<HTMLElement>('[data-pedido]').forEach((b) => b.addEventListener('click', () => { out!.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }); void ask(b.dataset.pedido!); }));
   $('#frases')!.addEventListener('click', (e) => { const b = (e.target as Element).closest('button'); if (!b) return; document.querySelectorAll('#frases button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); out!.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' }); void ask(b.textContent!); });
 }
 
 // ---- downloads: só o que a central publicou de verdade
-interface Release { id: string; platform: string; version_name: string; size: number; sha256: string; cert_sha256?: string; notes: string; published_at?: number }
+interface Release { id: string; platform: string; version_name: string; size: number; sha256: string; notes: string; published_at?: number }
 const el = (tag: string, text = '', cls = ''): HTMLElement => { const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; return x; }, OS: Record<string, string> = { android: 'Android', windows: 'Windows', linux: 'Linux', macos: 'macOS' };
 const mb = (n: number): string => (n / 1048576).toLocaleString('pt-BR', { maximumFractionDigits: n < 10485760 ? 1 : 0 }) + ' MB', day = (r: Release): string => new Date((r.published_at ?? 0) * 1000).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }), os = (r: Release): string => OS[r.platform] ?? r.platform;
-/** Número de versão e somas interessam a poucos: ficam recolhidos. */
-const facts = (r: Release): HTMLElement => { const d = el('dl'); for (const [k, v] of [['Versão', r.version_name], ['SHA-256', r.sha256], ['Certificado', r.cert_sha256]]) if (v) d.append(el('dt', k), el('dd', v)); return d; }, check = (r: Release): HTMLElement => { const d = el('details'), b = el('div'); b.append(facts(r)); d.append(el('summary', 'Conferir o arquivo'), b); return d; };
 const items = (text: string): HTMLElement => { const u = el('ul'); for (const l of text.split('\n')) if (l.trim()) u.append(el('li', l.replace(/^[-•]\s*/, ''))); return u; };
 const link = (r: Release, text: string, cls: string): HTMLAnchorElement => { const a = el('a', text, cls) as HTMLAnchorElement; a.href = '/v1/downloads/' + encodeURIComponent(r.id); return a; };
-const spots = [...document.querySelectorAll<HTMLElement>('[data-baixar]')], past = $('#historico'), news = $('#novidades');
-if (spots.length || past || news) void (async () => {
+const NEED: Record<string, string> = { android: 'Android 8.1 ou mais novo, 64 bits', windows: 'Windows 10 ou 11, 64 bits' }, ICON: Record<string, string> = {
+  android: 'M7 10.5h10v6.7a1.3 1.3 0 0 1-1.3 1.3H8.3A1.3 1.3 0 0 1 7 17.2ZM7 9a5 5 0 0 1 10 0ZM8.6 2.9l1.5 2.3M15.4 2.9l-1.5 2.3M4.4 10.5v5M19.6 10.5v5M9.8 18.5v2.8M14.2 18.5v2.8', windows: 'M4 6.2l6.8-.9v6.2H4ZM12.7 5.1 20 4.1v7.4h-7.3ZM4 13.1h6.8v6.2L4 18.4ZM12.7 13.1H20v7.4l-7.3-1Z' };
+const icon = (kind: string): SVGElement => { const at = 'http://www.w3.org/2000/svg', s = document.createElementNS(at, 'svg'), p = document.createElementNS(at, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', ICON[kind]!); s.append(p); return s; };
+const spots = [...document.querySelectorAll<HTMLElement>('[data-baixar]')], news = $('#novidades');
+if (spots.length || news) void (async () => {
   let all: Release[] | null = null; try { const r = await fetch('/v1/downloads'); if (r.ok) all = (await r.json() as { items: Release[] }).items; } catch { /* sem rede */ }
-  document.querySelector('[data-espera]')?.removeAttribute('data-espera');
+  document.querySelector('[data-espera]')?.removeAttribute('data-espera'); const sums = $('#somas');
   for (const s of spots) {
-    const kind = s.dataset.baixar!, best = all?.find((r) => r.platform === kind);
-    s.replaceChildren(el(s.closest('.pagina') ? 'h2' : 'h3', OS[kind]!)); if (!best) { s.append(el('p', all ? `Ainda não há versão oficial para ${OS[kind]}. Quando for publicada, o botão de baixar aparece aqui.` : 'Não foi possível consultar os arquivos. Confira a internet e recarregue a página.', 'quieto')); continue; }
-    s.append(link(best, `Baixar para ${OS[kind]}`, 'botao forte'), el('p', `${mb(best.size)}. Publicado em ${day(best)}.`, 'quieto')); if ('completo' in s.dataset) s.append(check(best));
+    // A central lista da mais nova para a mais antiga: a primeira de cada sistema é a versão estável em vigor.
+    const kind = s.dataset.baixar!, best = all?.find((r) => r.platform === kind), top = el('div', '', 'sistema'); top.append(icon(kind), el(s.closest('.pagina') ? 'h2' : 'h3', `ELONEXT para ${OS[kind]}`)); s.replaceChildren(top);
+    s.append(best ? link(best, `Baixar para ${OS[kind]}`, 'botao forte') : el('p', all ? 'Em breve' : 'Não foi possível consultar o arquivo. Confira a internet e recarregue a página.', 'quieto'), el('p', best ? `${mb(best.size)}. ${NEED[kind]}.` : `${NEED[kind]}.`, 'quieto'));
+    if (best) { document.querySelectorAll<HTMLElement>(`[data-so="${kind}"]`).forEach((x) => { x.hidden = false; }); if (sums) { const d = el('dl'); d.append(el('dt', OS[kind]!), el('dd', best.sha256)); sums.append(d); sums.closest('details')!.hidden = false; } }
   }
-  if (past) { const old = (all ?? []).filter((r, i, l) => l.findIndex((x) => x.platform === r.platform) !== i); past.closest('section')!.hidden = !old.length; for (const r of old) { const d = el('details'), b = el('div'); b.append(facts(r), link(r, 'Baixar este arquivo', 'botao')); d.append(el('summary', `${os(r)}, ${day(r)}`), b); past.append(d); } }
-  if (news) { news.replaceChildren(); if (!all?.length) news.append(el('p', all ? 'Ainda não há versão publicada. As novidades aparecem aqui junto com a primeira.' : 'Não foi possível carregar as novidades. Confira a internet e recarregue a página.', 'quieto')); for (const r of all ?? []) { const s = el('section'), b = el('div'); b.append(el('p', os(r), 'quieto'), r.notes ? items(r.notes) : el('p', 'Correções e melhorias.')); s.append(el('h2', day(r)), b); news.append(s); } }
+  if (news) { news.replaceChildren(); if (!all?.length) news.append(el('p', all ? 'As novidades aparecem aqui a cada versão.' : 'Não foi possível carregar as novidades. Confira a internet e recarregue a página.', 'quieto')); for (const r of all ?? []) { const s = el('section'), b = el('div'); b.append(el('p', os(r), 'quieto'), r.notes ? items(r.notes) : el('p', 'Correções e melhorias.')); s.append(el('h2', day(r)), b); news.append(s); } }
 })();

@@ -21,9 +21,10 @@ export const hashes = (r: { parts: string }): string[] => { const p = parts(r); 
 const arrived = (r: { parts: string }): number => { const p = parts(r); return Array.isArray(p) ? p.length : Object.keys(p.got).length; };
 /** Certificado aceito para cada pacote. É público: está dentro de todo APK. Outro certificado não atualiza o aplicativo instalado. */
 const CERTS = 'tech.elonext.ai=83d622d4d5dfe863a9df56ed645c404360606044a9af91d621c85b1aa7cf79a5,tech.elonext.ai.homologacao=fbadd5b3231cad41519cdf119d9ddf2aef961229a377e3783e8ed265537b6aff';
-const MAIN = 'tech.elonext.ai', TEST = MAIN + '.homologacao', DESKTOP = 'tech.elonext.nexus';
-/** No Android, cada canal tem o seu pacote: o oficial só sai no Stable e o de teste, só no Beta. No computador é o mesmo nos dois. */
-export const packageOf = (platform: string, channel: string): string => (platform !== 'android' ? DESKTOP : channel === 'beta' ? TEST : MAIN);
+const MAIN = 'tech.elonext.ai', TEST = MAIN + '.homologacao', DESKTOP = 'tech.elonext.nexus', DESKTOP_TEST = DESKTOP + '.teste';
+/** No Android e no Windows, cada canal tem o seu pacote: o oficial só sai no Stable e o de teste, só no Beta. Nos outros é o mesmo nos dois. */
+export const packageOf = (platform: string, channel: string): string => (platform === 'android' ? channel === 'beta' ? TEST : MAIN : platform === 'windows' && channel === 'beta' ? DESKTOP_TEST : DESKTOP);
+const trial = (pack: string): boolean => pack === TEST || pack === DESKTOP_TEST;
 const KEEP = 2, TYPES: Record<string, [string, string]> = { android: ['apk', 'application/vnd.android.package-archive'], windows: ['exe', 'application/octet-stream'], linux: ['deb', 'application/octet-stream'], macos: ['dmg', 'application/octet-stream'] };
 interface Row { id: string; platform: string; package: string; channel: string; version_code: number; version_name: string; size: number; sha256: string; cert_sha256: string; min_sdk: number; abis: string; notes: string; parts: string; status: string; downloads: number; created_at: number; published_at: number | null }
 const store = (e: Env): KV => { if (!e.HOT) throw new ApiError('unavailable', 'O armazenamento das versões não está ligado.'); return e.HOT; }, key = (v: Stored, i: number): string => { const h = hashes(v)[i]; return h ? 'chunk:' + h : `release:${v.id}:${i}`; }, count = (r: { size: number }): number => Math.ceil(r.size / PART);
@@ -40,14 +41,17 @@ export async function latest(e: Env, q: URLSearchParams): Promise<{ update: Retu
 }
 
 /** O que qualquer pessoa pode ver e baixar. Beta e pacote de teste só saem para o painel e para aparelho ligado a uma conta. */
-const open = (r: Row): boolean => r.status === 'published' && r.channel === 'stable' && r.package !== TEST;
+const open = (r: Row): boolean => r.status === 'published' && r.channel === 'stable' && !trial(r.package);
+/** Pedaços por dia. O KV gratuito lê 100 mil: 50 mil para as versões, uns 2.200 downloads do APK, e o resto fica para os pacotes e o uso. Cada endereço, uns 40. */
+const PERSON = 900, EVERYONE = 50_000;
 /** Entrega inteira ou a partir de um ponto. If-Range com outra soma recomeça: juntar metades de versões diferentes daria um arquivo quebrado. */
 export async function download(e: Env, who: string | null, id: string, r: Request, anyone = false): Promise<Response> {
-  // A ordem protege o teto do dia: versão que não existe e endereço que já passou do limite não gastam os downloads de todos.
-  const v = await load(e, id); if (anyone ? !open(v) : v.status !== 'published') throw new ApiError('not_found'); if (who && !(await take(e, 'dl:' + who, 300))) throw new ApiError('rate_limited', '', 3600);
-  if (anyone && !(await take(e, 'dl-all', 3000))) throw new ApiError('quota_exhausted', 'O limite de downloads de hoje acabou. Tente de novo amanhã.', 86_400 - (now() % 86_400));
-  const [ext, type] = TYPES[v.platform]!, headers: Record<string, string> = { ...BASE_HEADERS, 'content-type': type, etag: `"${v.sha256}"`, 'accept-ranges': 'bytes', 'content-disposition': `attachment; filename="ELONEXT${v.package === TEST ? '-TESTE' : ''}.${ext}"` };
+  const v = await load(e, id); if (anyone ? !open(v) : v.status !== 'published') throw new ApiError('not_found');
+  const [ext, type] = TYPES[v.platform]!, headers: Record<string, string> = { ...BASE_HEADERS, 'content-type': type, etag: `"${v.sha256}"`, 'accept-ranges': 'bytes', 'content-disposition': `attachment; filename="ELONEXT${trial(v.package) ? '-TESTE' : ''}.${ext}"` };
   const at = rangeOf(r, v); if (!at) return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${v.size}` } });
+  // Conta por pedaço lido: retomar um download cortado gasta só o que falta. A ordem protege o teto do dia: versão que não existe, trecho inválido e endereço que já passou do limite não gastam os downloads de todos.
+  const n = Math.floor(at.to / PART) - Math.floor(at.from / PART) + 1, all = Math.ceil(v.size / PART); if (who && !(await take(e, 'dl:' + who, Math.max(PERSON, 3 * all), n))) throw new ApiError('rate_limited', '', 3600);
+  if (!(await take(e, 'dl-all', EVERYONE, n))) throw new ApiError('quota_exhausted', 'O limite de downloads de hoje acabou. Tente de novo amanhã.', 86_400 - (now() % 86_400));
   if (!at.from && who) await db.run(e, 'UPDATE releases SET downloads=downloads+1 WHERE id=?', id); return body(e, v, at, headers);
 }
 export interface Span { from: number; to: number; partial: boolean }
@@ -79,7 +83,7 @@ export async function begin(e: Env, b: { platform: string; channel: string; size
   if (b.hashes && b.hashes.length !== count(b)) throw new ApiError('invalid_request', 'A lista de somas não tem um valor por pedaço.');
   const known = await makeRoom(e, b), have = (b.hashes ?? []).flatMap((h, i) => known.has(h) ? [i] : []);
   const id = randomId('rl_', 12), desk = b.platform !== 'android';
-  await db.run(e, "INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,parts,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'uploading',?)", id, b.platform, desk ? DESKTOP : '', b.channel, desk ? desktopCode(b.version_name!) : 0, desk ? b.version_name! : '', b.size, b.sha256, b.notes ?? '', b.hashes ? JSON.stringify({ h: b.hashes, got: Object.fromEntries(have.map((i) => [i, 1])) }) : '[]', now());
+  await db.run(e, "INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,parts,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,'uploading',?)", id, b.platform, desk ? packageOf(b.platform, b.channel) : '', b.channel, desk ? desktopCode(b.version_name!) : 0, desk ? b.version_name! : '', b.size, b.sha256, b.notes ?? '', b.hashes ? JSON.stringify({ h: b.hashes, got: Object.fromEntries(have.map((i) => [i, 1])) }) : '[]', now());
   return { id, part_size: PART, have };
 }
 interface Kept extends Stored { kind: Table; platform: string; grp: string; ver: number; status: string; created_at: number }
@@ -112,7 +116,8 @@ export async function changeRelease(e: Env, id: string, action: 'publish' | 'wit
   const v = await load(e, id);
   if (action === 'withdraw') { if (v.status !== 'published') throw new ApiError('conflict', 'Só uma versão publicada pode ser retirada.'); await db.run(e, "UPDATE releases SET status='withdrawn' WHERE id=?", id); await audit(e, 'administrador', 'retirar versão', v.version_name, v.sha256); return { ok: true }; }
   if (action === 'promote') {   // o mesmo arquivo, já provado no Beta: nada é enviado de novo
-    if (v.package === TEST) throw new ApiError('invalid_request', 'O ELONEXT TESTE não vira a versão oficial: é outro aplicativo. Publique o ELONEXT no canal Stable.');
+    // Beta do Windows de antes da separação também fica de fora: não passou pela conferência de assinatura do Stable.
+    if (trial(v.package) || packageOf(v.platform, 'beta') !== packageOf(v.platform, 'stable')) throw new ApiError('invalid_request', 'O ELONEXT TESTE não vira a versão oficial: é outro aplicativo. Publique o ELONEXT no canal Stable.');
     const ok = await db.all(e, "UPDATE releases SET channel='stable',published_at=?2 WHERE id=?1 AND status='published' AND channel='beta' AND NOT EXISTS (SELECT 1 FROM releases x WHERE x.platform=?3 AND x.package=?4 AND x.channel='stable' AND x.status='published' AND x.version_code>=?5) RETURNING id", id, now(), v.platform, v.package, v.version_code);
     if (!ok.length) throw new ApiError('conflict', 'Só uma versão Beta publicada, mais nova que a Stable, pode ser promovida.'); await audit(e, actor, 'promover versão', v.version_name, v.sha256); return { ok: true };
   }

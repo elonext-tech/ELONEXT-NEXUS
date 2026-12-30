@@ -16,7 +16,7 @@ export function problem(e: ApiError, requestId: string): Response {
     { status, headers: { ...BASE_HEADERS, 'content-type': 'application/problem+json; charset=utf-8', ...(e.retryAfter ? { 'retry-after': String(e.retryAfter) } : {}) } });
 }
 /** Lê no máximo {@code max} bytes, mesmo quando o cliente mente no Content-Length. */
-export async function readBytes(r: Request, max: number): Promise<Uint8Array> {
+export async function readBytes(r: Request | Response, max: number): Promise<Uint8Array> {
   if (Number(r.headers.get('content-length') ?? 0) > max) throw new ApiError('payload_too_large');
   if (!r.body) return new Uint8Array(0);
   const reader = r.body.getReader(), parts: Uint8Array[] = []; let n = 0;
@@ -24,7 +24,7 @@ export async function readBytes(r: Request, max: number): Promise<Uint8Array> {
   const all = new Uint8Array(n); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
   return all;
 }
-export const readText = async (r: Request, max: number): Promise<string> => new TextDecoder().decode(await readBytes(r, max));
+export const readText = async (r: Request | Response, max: number): Promise<string> => new TextDecoder().decode(await readBytes(r, max));
 export async function readBody<T>(r: Request, schema: string, max: number): Promise<{ body: T; raw: string }> {
   if (!/^application\/json\b/i.test(r.headers.get('content-type') ?? '')) throw new ApiError('unsupported_media', 'Use application/json.');
   const raw = await readText(r, max); let body: unknown;
@@ -34,9 +34,9 @@ export async function readBody<T>(r: Request, schema: string, max: number): Prom
 }
 /** Só estes endereços podem ser chamados pela central. Nada vindo do usuário ou de um modelo escolhe o destino. */
 const EGRESS = /^(?:(?:pt|en|es)\.wikipedia\.org|www\.wikidata\.org|commons\.wikimedia\.org|api\.crossref\.org|api\.groq\.com|openrouter\.ai|generativelanguage\.googleapis\.com|www\.googleapis\.com|token\.actions\.githubusercontent\.com|identitytoolkit\.googleapis\.com|firebaseappcheck\.googleapis\.com|[a-z0-9-]{1,40}\.firebaseapp\.com|[a-z0-9]{10,40}\.supabase\.co|[a-z0-9-]+(?:\.[a-z0-9-]+)?\.turso\.io)$/;
-export async function egress(url: string, init: RequestInit & { timeoutMs?: number; maxBytes?: number } = {}): Promise<Response> {
+export async function egress(url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
   const u = new URL(url);
   if (u.protocol !== 'https:' || u.port || u.username || !EGRESS.test(u.hostname)) throw new ApiError('internal', 'destino não permitido');
-  const { timeoutMs = 6000, maxBytes: _, ...rest } = init, limit = AbortSignal.timeout(timeoutMs);
+  const { timeoutMs = 6000, ...rest } = init, limit = AbortSignal.timeout(timeoutMs);
   return fetch(u, { ...rest, redirect: 'manual', signal: rest.signal ? AbortSignal.any([rest.signal, limit]) : limit });
 }

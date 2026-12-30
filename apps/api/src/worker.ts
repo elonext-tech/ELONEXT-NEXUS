@@ -136,7 +136,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/publisher/packs': { POST: async (c) => { const by = await packer(c.e, c.r); return json(await beginPack(c.e, by, (await readBody<any>(c.r, 'PublisherPack', 24 * KB)).body)); } },
   '/v1/publisher/packs/:id': { PUT: async (c) => json(await putPackPart(c.e, await packer(c.e, c.r), c.id, c.url.searchParams.get('part'), c.r)), POST: async (c) => { const by = await packer(c.e, c.r); return json(await changePack(c.e, by, c.id, (await readBody<any>(c.r, 'PublisherPackAction', KB)).body.action)); } },
   '/v1/builds': { POST: async (c) => { const from = await origin(c.e, c.r), { body } = await readBody<Build>(c.r, 'Build', 16 * KB); return json(await announce(c.e, from, body)); } },
-  '/v1/builds/:id': { PUT: async (c) => { await origin(c.e, c.r); return json(await putBuildPart(c.e, c.id, c.r)); } },
+  '/v1/builds/:id': { PUT: async (c) => { if ((await origin(c.e, c.r)).platforms.includes('pack')) throw new ApiError('forbidden'); return json(await putBuildPart(c.e, c.id, c.r)); } },
   '/v1/operations': { GET: device(async (c, who) => json(await listOperations(c.e, who, Number(c.url.searchParams.get('since') ?? 0)))), POST: device(async (c, who) => json(await createOperation(c.e, who, (await readBody<any>(c.r, 'OperationRequest', 16 * KB)).body))) },
   '/v1/operations/:id': { POST: device(async (c, who) => json(await changeOperation(c.e, who, c.id, (await readBody<any>(c.r, 'OperationChange', 8 * KB)).body))) },
   '/v1/diagnostics': { POST: device(async (c, who) => json(await saveReport(c.e, who, (await readBody<any>(c.r, 'DiagnosticReport', 60 * KB)).body))) },
@@ -185,7 +185,7 @@ function route(path: string): { methods: Record<string, Handler>; id: string } |
 /** Registro sem conteúdo: só o caminho e o nome do erro. Perguntas, notas e credenciais nunca vão para o log. */
 const log = (c: { url: URL }, x: unknown): void => console.error(JSON.stringify({ path: c.url.pathname.replace(/\/[\w-]{16,}$/, '/:id'), error: x instanceof Error ? `${x.name}: ${clip(x.message, 160)}` : 'erro' }));
 
-/** D1 é o banco. DATABASE=turso troca para a reserva, por decisão de quem opera (docs/RECOVERY.md); nunca sozinho, para não dividir os dados. */
+/** D1 é o banco. DATABASE=turso troca para a reserva, por decisão de quem opera; nunca sozinho, para não dividir os dados. */
 const reserve = new WeakMap<Env, Env>(), named = new WeakMap<Env, Promise<Env>>();
 const withNames = (e: Env): Promise<Env> => { let r = named.get(e); if (!r) named.set(e, (r = stored(e).then((x) => ({ ...x, ...firebaseNames(x), DB: metered(x.DB) })))); return r; };
 const withDatabase = async (raw: Env): Promise<Env> => { const e = await withNames(raw); if (e.DATABASE !== 'turso' || !e.TURSO_URL || !e.TURSO_TOKEN) return e; let r = reserve.get(e); if (!r) reserve.set(e, (r = { ...e, DB: turso(e.TURSO_URL, e.TURSO_TOKEN) })); return r; };

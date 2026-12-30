@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { Nexus, ORIGIN, empty } from './harness.ts';
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex'), PART = 2 << 20, MAIN = 'refs/heads/main', WORK = 'refs/heads/claude/intelligent-wright-0x9t47', FLOW = 'elonext-tech/POCO/.github/workflows/versao.yml@';
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -19,6 +23,20 @@ const verify = async (token: string, id: string) => { for (;;) { const v = await
 const used = async (b: string) => (await n.sql('SELECT used FROM quota WHERE bucket=?', b))[0]?.used ?? 0;
 
 describe('pacotes', () => {
+  test('o roteiro do Actions publica de verdade, e a segunda vez não envia nada', async () => {
+    await start(); const f = file(PART + 99), dir = mkdtempSync(tmpdir() + '/pacotes-'), puts: string[] = [];
+    const web = createServer(async (q, a) => {
+      const parts: Buffer[] = []; for await (const c of q) parts.push(c as Buffer); if (q.url!.startsWith('/token')) return a.end(JSON.stringify({ value: oidc(MAIN, { repository_id: '1515089211', job_workflow_ref: 'elonext-tech/ELONEXT-NEXUS/.github/workflows/pacotes-de-voz.yml@' + MAIN }) }));
+      if (q.method === 'PUT') puts.push(q.url!); const { host: _, connection: __, ...headers } = q.headers as Record<string, string>, r = await n.mf.dispatchFetch(ORIGIN + q.url, { method: q.method, headers, ...(parts.length ? { body: Buffer.concat(parts) } : {}) } as any); a.writeHead(r.status); a.end(Buffer.from(await r.arrayBuffer()));
+    });
+    try {
+      await new Promise<void>((ok) => web.listen(0, '127.0.0.1', ok)); const at = `http://127.0.0.1:${(web.address() as { port: number }).port}`;
+      for (const x of ['pacotes-de-voz.py', 'entregar.py']) copyFileSync(new URL('../../../scripts/' + x, import.meta.url), dir + '/' + x);
+      writeFileSync(dir + '/pacotes-de-voz.json', JSON.stringify([{ name: 'voz-pt', version: 1, size: f.length, sha256: sha(f), license: 'MIT' }])); writeFileSync(dir + '/voz-pt.zip', f);
+      const go = () => new Promise<string>((ok, no) => execFile('python3', [dir + '/pacotes-de-voz.py', at, dir], { env: { PATH: process.env.PATH, no_proxy: '*', ACTIONS_ID_TOKEN_REQUEST_URL: at + '/token?a=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'x' }, timeout: 25_000 }, (e, out, err) => (e ? no(new Error(err)) : ok(out))));
+      expect(await go()).toContain('publicado no canal stable, 2 de 2'); expect(puts).toHaveLength(2); const { token } = await n.device(); expect(sha((await raw('GET', '/v1/packs/voz-pt', token)).body)).toBe(sha(f)); expect(await go()).toContain('a versão já está lá'); expect(puts).toHaveLength(2);
+    } finally { web.close(); rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
   test('publicado pelo Actions, aparece com o tamanho e baixa inteiro, em partes e sem repetir', async () => {
     await start(); const f = file(PART * 2 + 777), p = await publish(oidc(), f); expect(p.status, p.text).toBe(200); const { token } = await n.device();
     const list = (await n.call('GET', '/v1/packs', undefined, { token })).json; expect(list.items).toHaveLength(1); expect(list.items[0]).toMatchObject({ name: 'voz-pt', version: 1, size: f.length, sha256: sha(f), license: 'CC-BY-4.0', path: '/v1/packs/voz-pt' });
@@ -33,6 +51,9 @@ describe('pacotes', () => {
     const { token } = await n.device(), h = await n.admin(); expect((await n.call('POST', '/v1/publisher/packs', about(f), { token })).status).toBe(401); expect((await n.call('POST', '/v1/publisher/packs', about(f), { headers: h })).status).toBe(401);
     for (const o of [{ repository_id: '1' }, { event_name: 'pull_request' }, { runner_environment: 'self-hosted' }, { job_workflow_ref: 'outro/POCO/.github/workflows/versao.yml@' + MAIN }, { aud: 'https://outro.test' }]) expect((await n.call('POST', '/v1/publisher/packs', about(f, { version: 2 }), { token: oidc(MAIN, o) })).status).toBe(401);
     expect((await n.call('POST', '/v1/publisher/packs', about(f, { version: 2 }), { token: oidc(MAIN, { repository_id: '1515089211', job_workflow_ref: 'elonext-tech/ELONEXT-NEXUS/.github/workflows/versao-computador.yml@' + MAIN }) })).status).toBe(403);
+    // O fluxo de pacotes da central publica pacote e nada mais.
+    const only = oidc(MAIN, { repository_id: '1515089211', job_workflow_ref: 'elonext-tech/ELONEXT-NEXUS/.github/workflows/pacotes-de-voz.yml@' + MAIN }); expect((await publish(only, f, { version: 2 })).status).toBe(200);
+    expect((await raw('PUT', '/v1/builds/' + sha(f), only, {}, f)).status).toBe(403); expect((await n.call('POST', '/v1/builds', { platform: 'windows', version_code: 1, version_name: '0.0.1', size: f.length, sha256: sha(f), hashes: [sha(f)], notes: '', proof: only }, { token: only })).status).toBe(403);
   });
   test('o ramo de trabalho só alcança o canal de teste', async () => {
     await start(); const f = file(200), t = oidc(WORK); expect((await publish(t, f)).status).toBe(403); expect((await publish(t, f, { channel: 'beta' })).status).toBe(200); const { token } = await n.device();
@@ -50,7 +71,7 @@ describe('pacotes', () => {
   test('sem terminar a conferência não publica, e a conferência anda em etapas pequenas', async () => {
     await start(); const f = file(PART + 10), t = oidc(), r = await n.call('POST', '/v1/publisher/packs', about(f), { token: t }), go = (action: string) => n.call('POST', '/v1/publisher/packs/' + r.json.id, { action }, { token: t }); expect((await go('verify')).status).toBe(409);
     for (const [i, p] of cut(f).entries()) await raw('PUT', `/v1/publisher/packs/${r.json.id}?part=${i}`, t, { 'x-sha256': sha(p) }, p); const v = await go('verify'); expect(v.json).toMatchObject({ done: false, size: f.length }); expect(v.json.checked).toBeLessThan(PART); expect((await go('publish')).json.detail).toContain('conferência');
-    expect((await verify(t, r.json.id)).json).toMatchObject({ done: true, checked: f.length }); expect((await go('publish')).status).toBe(200);
+    expect((await verify(t, r.json.id)).json).toMatchObject({ done: true, checked: f.length }); expect((await go('publish')).status).toBe(200); expect((await go('publish')).status).toBe(200);   // repetir não é erro
   });
   test('o aparelho pede pela soma que já conhece, mesmo com um pacote mais novo no ar', async () => {
     await start(); const a = file(300, 1), b = file(300, 2), t = oidc(); await publish(t, a); await publish(t, b, { version: 2 }); const { token } = await n.device();
