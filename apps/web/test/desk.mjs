@@ -31,5 +31,8 @@ try {
   await page.waitForFunction(() => window.log.commands.length === 1, null, { timeout: 25_000 }); await page.getByText('Janela na metade esquerda.').waitFor(); const l = await log();
   assert.deepEqual(l.commands, [{ name: 'window', args: { to: 'left' } }]); assert.equal(l.opens, 1); assert.equal(l.live, 0, 'o microfone fechou'); assert.equal(sent.length, 1); assert.equal(sent[0].consent, '1'); assert.ok(sent[0].bytes > RATE && sent[0].bytes < 15 * RATE * 2 + 4096); console.log(`ok  uma frase, um envio (${sent[0].bytes} bytes), microfone fechado`);
   const at = ['waking', 'listening', 'thinking', 'executing'].map((s) => l.faces.indexOf(s)); assert.ok(at.every((v, i) => v >= 0 && (!i || v > at[i - 1])), l.faces.join(' ')); console.log('ok  estados na ordem do que aconteceu: ' + l.faces.join(' '));
+  // Sair da Conversa no meio da frase: o microfone fecha e nada é enviado nem executado.
+  await page.getByRole('button', { name: 'Falar' }).click(); await page.waitForFunction(() => window.log.live === 1); await page.waitForTimeout(700); await page.evaluate(() => { location.hash = 'ajustes'; }); await page.getByText('Falar com o ELONEXT').waitFor(); await page.waitForTimeout(300);
+  assert.equal((await log()).live, 0, 'o microfone ficou aberto fora da conversa'); await page.waitForTimeout(5000); assert.equal(sent.length, 1, 'a frase foi enviada'); assert.equal((await log()).commands.length, 1); console.log('ok  sair da conversa fecha o microfone e descarta a frase');
   assert.deepEqual(problems, []);
 } finally { await browser.close(); server.close(); rmSync(dir, { recursive: true, force: true }); }

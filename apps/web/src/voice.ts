@@ -26,12 +26,16 @@ export function listen(on: { /** O microfone abriu de verdade. */ start?(): void
  * `write` manda o som e devolve o texto.
  */
 export function record(on: { start?(): void; wait?(): void; text(t: string, final: boolean): void; end(problem?: string): void }, write: (wav: Uint8Array, signal: AbortSignal) => Promise<string>): () => void {
-  const off = new AbortController(); let stream: MediaStream | undefined, ctx: AudioContext | undefined, over = false;
-  const free = () => { stream?.getTracks().forEach((t) => t.stop()); stream = undefined; void ctx?.close().catch(() => {}); ctx = undefined; }, finish = (problem?: string) => { if (over) return; over = true; free(); on.end(problem); };
-  off.signal.addEventListener('abort', () => finish());
+  const off = new AbortController(); let stream: MediaStream | undefined, ctx: AudioContext | undefined, over = false, clock: ReturnType<typeof setTimeout> | undefined;
+  const free = () => { clearTimeout(clock); stream?.getTracks().forEach((t) => t.stop()); stream = undefined; void ctx?.close().catch(() => {}); ctx = undefined; }, hidden = () => { if (document.hidden) off.abort(); };
+  const finish = (problem?: string) => { if (over) return; over = true; document.removeEventListener('visibilitychange', hidden); free(); on.end(problem); };
+  // Parou, saiu da conversa ou escondeu a janela: o microfone fecha e o que foi gravado é descartado.
+  off.signal.addEventListener('abort', () => finish()); document.addEventListener('visibilitychange', hidden);
   void (async () => {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); if (over) return free();
+      // Um segundo além da frase mais longa: se o som não chegar a ser processado, o microfone não fica aberto.
+      clock = setTimeout(() => finish('Não consegui ouvir. Toque em Falar de novo.'), 16_000);
       ctx = new AudioContext({ sampleRate: RATE }); await ctx.resume(); if (over) return free();
       const from = ctx.createMediaStreamSource(stream), tap = ctx.createScriptProcessor(2048, 1, 1), take = new Take();
       // Microfone arrancado, ou desligado pela cápsula, no meio da frase.

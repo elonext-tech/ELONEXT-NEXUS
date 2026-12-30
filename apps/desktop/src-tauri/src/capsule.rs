@@ -11,7 +11,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 #[serde(default)]
 struct Kept { places: Places, muted: bool }
 #[derive(Default, Clone)]
-pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, quiet: bool, seen: Vec<Screen>, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, kept: Kept }
+pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, quiet: bool, #[cfg_attr(not(windows), allow(dead_code))] seen: Vec<Screen>, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, kept: Kept }
 pub struct Ghost(Mutex<Capsule>);
 impl Default for Ghost { fn default() -> Self { Self(Mutex::new(Capsule { front: true, ..Default::default() })) } }
 #[derive(Serialize, Clone)]
@@ -41,11 +41,13 @@ pub fn setup(app: &AppHandle) {
     {
         // O Windows não avisa quando outro programa entra em tela cheia nem quando um monitor some: confere uma vez por segundo.
         let app = app.clone();
-        thread::spawn(move || loop {
+        thread::spawn(move || { let _com = crate::audio::hold(); for turn in 1u64.. {
             thread::sleep(Duration::from_secs(1));
+            // O som também muda por fora, no teclado ou no Windows. Com a cápsula escondida, ninguém lê.
+            if turn % SOUND_EVERY == 0 && window(&app).is_some_and(|w| w.is_visible().unwrap_or(false)) { hear_mute(&app); }
             let a = app.clone();
             if app.run_on_main_thread(move || { cover(&a, |_| {}); rescue(&a); crate::stay::rest(&a); }).is_err() { break; }
-        });
+        } });
     }
 }
 
@@ -142,12 +144,14 @@ fn fullscreen() -> bool {
 fn face(app: &AppHandle, level: f32) {
     if let Some(state) = read(app, |c| shown(&c.state, c.capturing, c.kept.muted || c.quiet).to_owned()) { let _ = app.emit_to("ghost", "ghost", Face { state, level }); }
 }
-/// Lê do sistema se o som está desligado e mostra. Só quando a cápsula aparece ou um pedido muda o som: não há consulta contínua.
-pub fn listen_mute(app: &AppHandle) {
-    if !cfg!(windows) { return; }
-    let app = app.clone();
-    thread::spawn(move || { let now = crate::audio::muted() == Some(true); if change(&app, |c| std::mem::replace(&mut c.quiet, now)) == Some(!now) { face(&app, 0.0); } });
-}
+/// De quantos em quantos segundos a cápsula à vista confere o som.
+#[cfg(windows)]
+const SOUND_EVERY: u64 = 3;
+/// Guarda o que o sistema disse e avisa se mudou. Sem saída de som não há silêncio a mostrar.
+fn heard(c: &mut Capsule, now: Option<bool>) -> bool { let now = now == Some(true); std::mem::replace(&mut c.quiet, now) != now }
+fn hear_mute(app: &AppHandle) { let now = crate::audio::muted(); if change(app, |c| heard(c, now)) == Some(true) { face(app, 0.0); } }
+/// Lê fora da linha das janelas, na hora em que a cápsula aparece ou um pedido muda o som.
+pub fn listen_mute(app: &AppHandle) { if cfg!(windows) { let app = app.clone(); thread::spawn(move || hear_mute(&app)); } }
 fn mic(app: &AppHandle) -> Mic {
     let m = read(app, |c| Mic { muted: c.kept.muted, capturing: c.capturing }).unwrap_or(Mic { muted: true, capturing: false });
     let _ = app.emit_to("ghost", "mic", m);
@@ -263,6 +267,18 @@ mod tests {
         assert!(changed(&mut seen, vec![s("A", 1.0)]), "o monitor saiu");
         assert!(changed(&mut seen, vec![s("A", 1.5)]), "a escala mudou");
         assert!(!changed(&mut seen, vec![s("A", 1.5)]));
+    }
+    #[test]
+    fn som_religado_por_fora_tira_do_silencioso() {
+        let mut c = Capsule { state: "idle".into(), ..Default::default() };
+        let face = |c: &Capsule| shown(&c.state, c.capturing, c.kept.muted || c.quiet).to_owned();
+        assert!(heard(&mut c, Some(true)));
+        assert_eq!(face(&c), "offline");
+        assert!(!heard(&mut c, Some(true)), "sem mudança, sem aviso");
+        assert!(heard(&mut c, Some(false)));
+        assert_eq!(face(&c), "idle");
+        assert!(heard(&mut c, Some(true)) && heard(&mut c, None), "a saída de som foi retirada");
+        assert_eq!(face(&c), "idle");
     }
     #[test]
     fn registro_antigo_ou_incompleto_abre() {

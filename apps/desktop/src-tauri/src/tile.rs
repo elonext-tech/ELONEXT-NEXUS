@@ -33,6 +33,24 @@ pub const MENU: [(&str, &str, Move); 7] = [
     ("w-left", "Metade esquerda", Move::Left), ("w-right", "Metade direita", Move::Right), ("w-pair", "As duas últimas lado a lado", Move::Pair),
     ("w-full", "Maximizar", Move::Full), ("w-min", "Minimizar", Move::Min), ("w-next", "Passar para o outro monitor", Move::Next), ("w-undo", "Voltar como estava", Move::Undo),
 ];
+/// Onde a janela ficou, comparado com o que foi pedido. Programas de texto ajustam o tamanho às letras: até 32 pixels ainda é o mesmo lugar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Landed { Yes, Size, No }
+pub fn landed(at: Area, to: Area) -> Landed {
+    let near = |a: i32, b: i32, room: i32| (a - b).abs() <= room;
+    if !near(at.x, to.x, 16) || !near(at.y, to.y, 16) { Landed::No } else if near(at.w, to.w, 32) && near(at.h, to.h, 32) { Landed::Yes } else { Landed::Size }
+}
+/// O que dizer depois de desfazer: quantas voltaram, quantas já tinham fechado e quantas o programa não deixou.
+pub fn undone(back: usize, gone: usize, stuck: usize) -> Result<&'static str, &'static str> {
+    match (back, gone, stuck) {
+        (0, 0, 0) => Err("Não há o que desfazer."),
+        (_, 0, 0) => Ok("Voltou como estava."),
+        (0, _, 0) => Err("Não voltou: a janela já foi fechada."),
+        (_, _, 0) => Err("Uma janela voltou. A outra já foi fechada."),
+        (0, _, _) => Err("A janela não voltou: o programa não deixou."),
+        _ => Err("Uma janela voltou. A outra não: o programa não deixou."),
+    }
+}
 pub fn named(id: &str) -> Option<Move> { MENU.iter().find(|m| m.0 == id).map(|m| m.2) }
 
 #[cfg(windows)]
@@ -49,7 +67,7 @@ mod other {
 }
 #[cfg(windows)]
 mod win {
-    use super::{home, next, Area, Move};
+    use super::{home, landed, next, undone, Area, Landed, Move};
     use std::{mem::{size_of, zeroed}, ptr::null_mut, sync::Mutex, thread::sleep, time::Duration};
     use windows_sys::{core::BOOL, Win32::{
         Foundation::{HWND, LPARAM, RECT},
@@ -114,20 +132,24 @@ mod win {
             SetWindowPos(h, null_mut(), to.x - l, to.y - t, to.w + l + r, to.h + t + b, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) != 0
         }
     }
+    fn placement(h: HWND) -> Option<WINDOWPLACEMENT> { unsafe { let mut p: WINDOWPLACEMENT = zeroed(); p.length = size_of::<WINDOWPLACEMENT>() as u32; (GetWindowPlacement(h, &mut p) != 0).then_some(p) } }
+    /// Está no mesmo estado (solta, maximizada ou minimizada) e no mesmo lugar de antes?
+    fn same(h: HWND, was: &WINDOWPLACEMENT) -> bool { placement(h).is_some_and(|p| p.showCmd == was.showCmd && landed(area(p.rcNormalPosition), area(was.rcNormalPosition)) == Landed::Yes) }
     fn act(m: Move, windows: &[HWND], all: &[Area]) -> Result<&'static str, &'static str> {
         const NO: &str = "O Windows não deixou mover esta janela.";
         let mut before = BEFORE.lock().map_err(|_| NO)?;
         if m == Move::Undo {
-            let old = std::mem::take(&mut *before);
-            if old.is_empty() { return Err("Não há o que desfazer."); }
-            let mut ok = true;
-            for (h, who, mut p) in old {
-                let h = h as HWND;
-                if owner(h) != who { continue; } // a janela já fechou
+            let (mut back, mut gone) = (0, 0);
+            let mut stuck = vec![];
+            for (h, who, mut p) in std::mem::take(&mut *before) {
+                let w = h as HWND;
+                if owner(w) != who { gone += 1; continue; }
                 p.0.flags |= WPF_ASYNCWINDOWPLACEMENT;
-                ok &= unsafe { SetWindowPlacement(h, &p.0) } != 0;
+                if unsafe { SetWindowPlacement(w, &p.0) } != 0 && until(1500, || same(w, &p.0)) { back += 1; } else { stuck.push((h, who, p)); }
             }
-            return if ok { Ok("Voltou como estava.") } else { Err(NO) };
+            let said = undone(back, gone, stuck.len());
+            *before = stuck; // o que não voltou pode ser tentado de novo
+            return said;
         }
         let need = if m == Move::Pair { 2 } else { 1 };
         let Some(chosen) = windows.get(..need) else { return Err(if need == 2 { "Abra duas janelas para dividir a tela." } else { "Não há janela aberta para organizar." }) };
@@ -135,30 +157,29 @@ mod win {
         let here = *home(all, at).and_then(|i| all.get(i)).ok_or(NO)?;
         let there = next(all, at);
         if m == Move::Next && there.is_none() { return Err("Só há um monitor ligado."); }
-        *before = chosen.iter().filter_map(|&h| unsafe {
-            let mut p: WINDOWPLACEMENT = zeroed();
-            p.length = size_of::<WINDOWPLACEMENT>() as u32;
-            (GetWindowPlacement(h, &mut p) != 0).then(|| (h as isize, owner(h), Place(p)))
-        }).collect();
+        *before = chosen.iter().filter_map(|&h| Some((h as isize, owner(h), Place(placement(h)?)))).collect();
         let h = chosen[0];
         let (left, right) = (here.half(false), here.half(true));
-        // O programa pode ter tamanho mínimo; o canto, não: é ele que mostra se a janela foi mesmo para lá.
-        let there_now = |h: HWND, to: Area| until(1500, || rects(h).is_some_and(|(a, _)| (a.x - to.x).abs() <= 16 && (a.y - to.y).abs() <= 16));
+        let end = |h: HWND, to: Area| { let now = || rects(h).map_or(Landed::No, |r| landed(r.0, to)); until(1500, || now() == Landed::Yes); now() };
+        let go = |h: HWND, to: Area| if put(h, to) { end(h, to) } else { Landed::No };
+        let full = |h: HWND| unsafe { ShowWindowAsync(h, SW_MAXIMIZE); if until(1500, || IsZoomed(h) != 0) { Landed::Yes } else { Landed::No } };
         let (ok, done) = match (m, there) {
-            (Move::Right, _) => (put(h, right) && there_now(h, right), "Janela na metade direita."),
-            (Move::Pair, _) => { let a = put(h, left) && there_now(h, left); (put(chosen[1], right) && there_now(chosen[1], right) && a, "As duas janelas estão lado a lado.") }
-            (Move::Full, _) => (unsafe { ShowWindowAsync(h, SW_MAXIMIZE); until(1500, || IsZoomed(h) != 0) }, "Janela maximizada."),
-            (Move::Min, _) => (unsafe { ShowWindowAsync(h, SW_MINIMIZE); until(1500, || IsIconic(h) != 0) }, "Janela minimizada."),
+            (Move::Right, _) => (go(h, right), "Janela na metade direita."),
+            (Move::Pair, _) => { let (a, b) = (go(h, left), go(chosen[1], right)); (if a == Landed::Yes { b } else { a }, "As duas janelas estão lado a lado.") }
+            (Move::Full, _) => (full(h), "Janela maximizada."),
+            (Move::Min, _) => (unsafe { ShowWindowAsync(h, SW_MINIMIZE); if until(1500, || IsIconic(h) != 0) { Landed::Yes } else { Landed::No } }, "Janela minimizada."),
             (Move::Next, Some(to)) => {
                 let big = unsafe { IsZoomed(h) } != 0;
                 // Duas vezes: ao mudar de escala, o próprio programa troca de tamanho no caminho.
-                let ok = put(h, to) && { sleep(Duration::from_millis(120)); put(h, to) } && there_now(h, to);
-                if big { unsafe { ShowWindowAsync(h, SW_MAXIMIZE); } }
-                (ok, "Janela no outro monitor.")
+                let first = put(h, to);
+                sleep(Duration::from_millis(120));
+                let ok = if first { go(h, to) } else { Landed::No };
+                // Ela volta a ficar maximizada, e aí o tamanho solto não aparece.
+                (if big && ok != Landed::No { full(h) } else { ok }, "Janela no outro monitor.")
             }
-            _ => (put(h, left) && there_now(h, left), "Janela na metade esquerda."),
+            _ => (go(h, left), "Janela na metade esquerda."),
         };
-        if ok { Ok(done) } else { Err(NO) }
+        match ok { Landed::Yes => Ok(done), Landed::Size => Err("A janela mudou de lugar, mas o programa não aceitou o tamanho."), Landed::No => Err(NO) }
     }
     /// `skip`: janelas que ficam de fora, como a cápsula. Espera outros programas: chame fora da linha que cuida das janelas.
     pub fn run(m: Move, skip: &[isize]) -> Result<&'static str, &'static str> { act(m, &recent(skip), &screens()) }
@@ -219,7 +240,12 @@ mod win {
             near(a, here.half(true));
             assert!(ask(Move::Pair, &[a], &all).is_err() && ask(Move::Left, &[], &all).is_err());
             if all.len() == 1 { assert!(ask(Move::Next, &[a], &all).is_err()); }
-            unsafe { DestroyWindow(a); DestroyWindow(b); }
+            ask(Move::Pair, &[a, b], &all).unwrap();
+            unsafe { DestroyWindow(b); }
+            assert_eq!(ask(Move::Undo, &[], &all), undone(1, 1, 0), "uma já fechou");
+            ask(Move::Left, &[a], &all).unwrap();
+            unsafe { DestroyWindow(a); }
+            assert_eq!(ask(Move::Undo, &[], &all), undone(0, 1, 0), "nenhuma voltou");
         }
     }
 }
@@ -247,6 +273,18 @@ mod tests {
     }
     #[test]
     fn fora_de_todos_os_monitores_usa_o_primeiro() { assert_eq!(home(&[B, A], Area { x: 9000, y: 9000, w: 10, h: 10 }), Some(0)); }
+    #[test]
+    fn so_chegou_se_o_tamanho_tambem_bate() {
+        let to = A.half(true);
+        assert_eq!(landed(Area { x: to.x + 7, h: to.h - 20, ..to }, to), Landed::Yes);
+        assert_eq!(landed(Area { w: 1300, ..to }, to), Landed::Size, "o programa tem tamanho mínimo");
+        assert_eq!(landed(Area { x: 60, ..to }, to), Landed::No);
+    }
+    #[test]
+    fn desfazer_so_diz_que_voltou_quando_todas_voltaram() {
+        for back in 0..3 { for gone in 0..3 { for stuck in 0..3 { assert_eq!(undone(back, gone, stuck).is_ok(), back > 0 && gone == 0 && stuck == 0, "{back} {gone} {stuck}"); } } }
+        assert!(undone(0, 2, 0).unwrap_err().contains("fechada") && undone(1, 0, 1).unwrap_err().contains("não deixou"));
+    }
     #[test]
     fn menu_so_tem_o_que_esta_na_lista() {
         for (id, _, m) in MENU { assert_eq!(named(id), Some(m)); }

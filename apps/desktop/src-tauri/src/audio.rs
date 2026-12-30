@@ -3,21 +3,23 @@
 pub fn target(now: u8, level: Option<u8>, step: Option<i8>) -> u8 { level.map_or_else(|| (i16::from(now) + i16::from(step.unwrap_or(0))).clamp(0, 100) as u8, |l| l.min(100)) }
 
 #[cfg(windows)]
-pub use win::{muted, set_mute, set_volume};
+pub use win::{hold, muted, set_mute, set_volume};
 #[cfg(windows)]
 mod win {
     use windows::Win32::{Media::Audio::{eMultimedia, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator}, System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED}};
     /// Só desfaz o que esta linha de execução abriu.
-    struct Com(bool);
+    pub struct Com(bool);
     impl Drop for Com { fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } } }
     fn with<T>(f: impl FnOnce(&IAudioEndpointVolume) -> windows::core::Result<T>) -> windows::core::Result<T> {
         unsafe {
-            let _com = Com(CoInitializeEx(None, COINIT_MULTITHREADED).is_ok());
+            let _com = hold();
             let all: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let out: IAudioEndpointVolume = all.GetDefaultAudioEndpoint(eRender, eMultimedia)?.Activate(CLSCTX_ALL, None)?;
             f(&out)
         }
     }
+    /// Quem lê várias vezes segura isto, para o Windows não carregar e descarregar tudo a cada leitura.
+    pub fn hold() -> Com { Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok()) }
     const NONE: &str = "Não encontrei uma saída de som neste computador.";
     /// `None`: não há saída de som para ler.
     pub fn muted() -> Option<bool> { with(|v| unsafe { v.GetMute() }).ok().map(|b| b.as_bool()) }
