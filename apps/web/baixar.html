@@ -1,16 +1,14 @@
-<!--topo titulo="Baixar o ELONEXT para Android e Windows" descricao="Arquivos oficiais do ELONEXT para Android e Windows, com instruções de instalação e de conferência." caminho="/baixar" -->
+<!--topo titulo="Baixar o ELONEXT" descricao="Baixe o ELONEXT oficial para o seu celular ou computador." caminho="/baixar" -->
 <main id="conteudo" class="pagina">
-  <header><h1>Baixar o ELONEXT</h1><p>Um arquivo para cada sistema. No Android, ouvir, falar e ler funcionam depois de instalar, sem baixar mais nada.</p></header>
-  <div class="duas" data-espera><div class="versao" data-baixar="android" data-completo><h2>Android</h2><p class="quieto">Procurando o arquivo…</p></div><div class="versao" data-baixar="windows" data-completo><h2>Windows</h2><p class="quieto">Procurando o arquivo…</p></div></div>
-  <div class="prosa">
-    <section><h2>Instalar no Android</h2><div>
-      <ol class="passos"><li>Toque em Baixar para Android e espere o fim do download.</li><li>Abra o arquivo. O Android vai pedir para permitir a instalação por esta fonte, uma única vez.</li><li>Confirme em Instalar. Deixe o Play Protect ligado: ele confere o arquivo.</li></ol>
-      <p>Para atualizar, não desinstale. As próximas versões chegam pelo próprio aplicativo, em Ajustes, Atualizações, e mantêm sua conta, sua memória e suas preferências.</p></div></section>
-    <section><h2>Instalar no Windows</h2><div>
-      <ol class="passos"><li>Baixe e abra o instalador.</li><li>O Windows pode mostrar um aviso de editor desconhecido. A versão para Windows ainda não tem certificado comercial.</li><li>Antes de continuar, confira o arquivo como explicado abaixo.</li></ol>
-      <p>Para atualizar, baixe e abra a versão nova, sem desinstalar. O ELONEXT avisa quando houver uma, e sua conta, suas notas e suas preferências continuam.</p></div></section>
-    <section><h2>Conferir o arquivo</h2><div><p>Cada arquivo tem um código próprio, chamado SHA-256. Se o código do arquivo que você baixou for igual ao desta página, ele é o oficial e chegou inteiro.</p><p>O código da página está em Conferir o arquivo, abaixo do botão de baixar. Para ver o do seu arquivo no Windows, abra o PowerShell na pasta em que ele está e digite <code translate="no">Get-FileHash ELONEXT.exe</code>.</p></div></section>
-    <section hidden><h2>Arquivos anteriores</h2><div id="historico"></div></section>
-  </div>
+  <header><h1>Baixar o ELONEXT</h1></header>
+  <div class="duas" data-espera><div class="versao" data-baixar="android"></div><div class="versao" data-baixar="windows"></div></div>
+  <section class="ajuda" id="ajuda"><h2>Ajuda para instalar</h2><div>
+    <details><summary>Instalar no Android</summary><div>
+      <ol class="passos"><li>Toque em Baixar para Android e espere o fim do download.</li><li>Abra o arquivo. O Android pede para permitir a instalação por esta fonte, uma única vez.</li><li>Confirme em Instalar. Deixe o Play Protect ligado.</li></ol></div></details>
+    <details data-so="windows" hidden><summary>Instalar no Windows</summary><div>
+      <ol class="passos"><li>Baixe e abra o instalador.</li><li>Confira se o editor é ELONEXT e confirme.</li></ol></div></details>
+    <details><summary>Atualizar sem perder nada</summary><div><p>Não desinstale. As próximas versões chegam pelo próprio aplicativo, em Ajustes, Dispositivos e atualizações, e mantêm sua conta, sua memória e suas preferências.</p></div></details>
+    <details id="conferir" hidden><summary>Conferir o arquivo</summary><div><p>Cada arquivo tem um código próprio, o SHA-256. Se o do arquivo que você baixou for igual a este, ele é o oficial e chegou inteiro.</p><div id="somas"></div></div></details>
+  </div></section>
 </main>
 <!--rodape-->

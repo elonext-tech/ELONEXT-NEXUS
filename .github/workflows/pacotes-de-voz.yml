@@ -1,0 +1,26 @@
+# Pacotes opcionais de voz: os arquivos ficam no ramo pacotes-de-voz; o que pode sair está em scripts/pacotes-de-voz.json, na main.
+name: Pacotes de voz
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/pacotes-de-voz.*', '.github/workflows/pacotes-de-voz.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pacotes-de-voz
+  cancel-in-progress: false
+jobs:
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: pacotes-de-voz, path: pacotes, lfs: true }
+      - run: python3 scripts/pacotes-de-voz.py https://elonext-nexus.junhodorval649.workers.dev pacotes

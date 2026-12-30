@@ -1,6 +1,6 @@
 # Para quem trabalha aqui
 
-Leia `PROGRESS.md` antes de começar e atualize antes de parar.
+O andamento, as decisões, as auditorias e os relatórios ficam no repositório privado ELONEXT-AI-ULTRA, em `docs/nexus`. Leia `PROGRESS.md` de lá antes de começar e atualize antes de parar. Nada disso entra aqui: este repositório é público.
 
 ## Regras
 

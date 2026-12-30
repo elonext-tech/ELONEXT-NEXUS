@@ -1,7 +1,7 @@
 import { fold, normalize, tokens, ttlSeconds, volatility, type Volatility } from '@nexus/core';
 import type { Env, Statement } from './env.ts';
 import { db, now } from './env.ts';
-import { egress } from './http.ts';
+import { egress, readText } from './http.ts';
 import { ingest, type Item, type NewItem } from './knowledge.ts';
 
 /** Propriedades do Wikidata que respondem sozinhas a "X de Y". */
@@ -29,8 +29,8 @@ export const graphOf = (e: Env, r: Relation): Statement => db.st(e, "SELECT k.* 
 const headers = (e: Env): Record<string, string> => ({ 'user-agent': e.HTTP_USER_AGENT ?? 'NexusKnowledge/1.0 (assistant; cached lookups)', accept: 'application/json' });
 async function get(e: Env, url: string, signal?: AbortSignal): Promise<any> {
   const r = await egress(url, { headers: headers(e), timeoutMs: 5000, ...(signal ? { signal } : {}) });
-  if (!r.ok || Number(r.headers.get('content-length') ?? 0) > 2_000_000) { await r.body?.cancel(); throw new Error('fonte respondeu ' + r.status); }
-  return r.json();
+  if (!r.ok) { await r.body?.cancel(); throw new Error('fonte respondeu ' + r.status); }
+  return JSON.parse(await readText(r, 2_000_000));   // o limite vale mesmo sem tamanho declarado
 }
 const query = (o: Record<string, string>): string => new URLSearchParams({ format: 'json', formatversion: '2', ...o }).toString();
 

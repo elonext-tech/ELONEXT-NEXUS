@@ -174,7 +174,12 @@ describe('auditoria de 29/12/2026: limites por endereço', () => {
   test('pedir uma versão que não existe não gasta os downloads de todos', async () => {
     await start(); for (let i = 0; i < 5; i++) expect((await n.call('GET', '/v1/downloads/rl_inexistente00', undefined, at('203.0.113.7'))).status).toBe(404); expect(await n.sql("SELECT * FROM quota WHERE bucket='dl-all'")).toEqual([]);
     await n.sql("INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,parts,status,created_at) VALUES('rl_teste','windows','tech.elonext.nexus','stable',1,'0.0.1',1,'a','','[]','published',1)"); const get = (ip: string) => n.call('GET', '/v1/downloads/rl_teste', undefined, at(ip));
-    await get('2001:db8:1:1::1'); expect((await n.sql("SELECT used FROM quota WHERE bucket='dl-all'"))[0].used).toBe(1); await n.sql("UPDATE quota SET used=300 WHERE bucket LIKE 'dl:%'"); expect((await get('2001:db8:1:1::2')).status).toBe(429); expect((await n.sql("SELECT used FROM quota WHERE bucket='dl-all'"))[0].used).toBe(1);   // quem já passou do limite dele também não gasta o dos outros
+    await get('2001:db8:1:1::1'); expect((await n.sql("SELECT used FROM quota WHERE bucket='dl-all'"))[0].used).toBe(1); await n.sql("UPDATE quota SET used=900 WHERE bucket LIKE 'dl:%'"); expect((await get('2001:db8:1:1::2')).status).toBe(429); expect((await n.sql("SELECT used FROM quota WHERE bucket='dl-all'"))[0].used).toBe(1);   // quem já passou do limite dele também não gasta o dos outros
+  });
+  test('o limite conta pedaços: retomar gasta só o que falta e trecho que não existe não gasta', async () => {
+    await start(); const size = 5 * (2 << 20) + 9; await n.sql(`INSERT INTO releases(id,platform,package,channel,version_code,version_name,size,sha256,notes,parts,status,created_at) VALUES('rl_teste','windows','tech.elonext.nexus','stable',1,'0.0.1',${size},'a','','[]','published',1)`);
+    const get = async (range?: string) => { await n.call('GET', '/v1/downloads/rl_teste', undefined, { headers: { 'cf-connecting-ip': '203.0.113.9', ...(range ? { range } : {}) } }); return Number((await n.sql("SELECT used FROM quota WHERE bucket='dl-all'"))[0]?.used ?? 0); };
+    expect(await get(`bytes=${size}-`)).toBe(0); expect(await get()).toBe(6); expect(await get(`bytes=${size - 5}-`)).toBe(7);
   });
   test('trocar de endereço dentro da mesma rede IPv6 não renova o limite; outra rede tem o dela', async () => {
     await start(); const join = async (ip: string) => (await n.call('POST', '/v1/devices/register', { platform: 'web', invite: 'errado' }, at(ip))).status, all: number[] = []; for (let i = 1; i <= 12; i++) all.push(await join(`2001:db8:0:7::${i.toString(16)}`)); expect(all).toEqual([...Array(10).fill(403), 429, 429]);
