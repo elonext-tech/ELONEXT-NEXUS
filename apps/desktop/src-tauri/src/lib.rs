@@ -6,6 +6,7 @@ mod edition;
 mod files;
 mod media;
 mod place;
+mod programs;
 mod signature;
 mod status;
 mod stay;
@@ -68,6 +69,7 @@ fn run_command(app: AppHandle, command: Command) -> Result<String, String> {
             Err("Não encontrei um programa para isso neste computador.".into())
         }
         Action::Key(k) => press(k),
+        Action::Installed(name) => { let before = tile::seen(); programs::open(&name).map(|()| opened(&before)) }
         Action::Play(on) => media::play(on),
         Action::Volume(level, step) => audio::set_volume(level, step),
         Action::Mute(on) => { let r = audio::set_mute(on); capsule::listen_mute(&app); r }
