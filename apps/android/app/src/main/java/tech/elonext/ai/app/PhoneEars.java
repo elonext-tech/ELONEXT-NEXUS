@@ -39,7 +39,9 @@ import java.util.concurrent.TimeUnit;
  * others, never "the default of the phone": that could be this same app calling itself without end.
  */
 final class PhoneEars {
-    enum Support { UNKNOWN, READY, DOWNLOADABLE, DOWNLOADING, NONE }
+    /** ABSENT and PENDING: Android could have the language and does not. The app never asks Android to bring it. */
+    static final String NO_PORTUGUESE = "o reconhecimento sem internet do Android não tem português neste celular";
+    enum Support { UNKNOWN, READY, ABSENT, PENDING, NONE }
 
     /**
      * The owner said yes to the phone's usual recognizer for taps, conversations and the bubble. The yes of older versions
@@ -93,7 +95,7 @@ final class PhoneEars {
     /** This app and its other edition. */
     static boolean ours(String pkg) { return pkg != null && (pkg.equals(AppEdition.OFFICIAL) || pkg.startsWith(AppEdition.OFFICIAL + ".")); }
 
-    Support support() { return Build.VERSION.SDK_INT >= 33 && failed() != null && failed().startsWith("falta") ? Support.DOWNLOADABLE : onDevice; }
+    Support support() { return Build.VERSION.SDK_INT >= 33 && NO_PORTUGUESE.equals(failed()) ? Support.ABSENT : onDevice; }
 
     private String failed() {
         long left = prefs.getLong(FAILED, 0) - System.currentTimeMillis();
@@ -132,13 +134,13 @@ final class PhoneEars {
             r.checkRecognitionSupport(intent(false), context.getMainExecutor(), new RecognitionSupportCallback() {
                 @Override public void onSupportResult(RecognitionSupport s) {
                     Support was = onDevice;
-                    onDevice = portuguese(s.getInstalledOnDeviceLanguages()) ? Support.READY : portuguese(s.getPendingOnDeviceLanguages()) ? Support.DOWNLOADING
-                        : portuguese(s.getSupportedOnDeviceLanguages()) ? Support.DOWNLOADABLE : Support.NONE;
-                    if (onDevice == Support.READY && (was == Support.DOWNLOADING || was == Support.DOWNLOADABLE)) deviceReady();
+                    onDevice = portuguese(s.getInstalledOnDeviceLanguages()) ? Support.READY : portuguese(s.getPendingOnDeviceLanguages()) ? Support.PENDING
+                        : portuguese(s.getSupportedOnDeviceLanguages()) ? Support.ABSENT : Support.NONE;
+                    if (onDevice == Support.READY && (was == Support.PENDING || was == Support.ABSENT)) deviceReady();
                     close.run();
                 }
                 @Override public void onError(int code) {       // some do not answer this question and hear all the same
-                    onDevice = code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ? Support.NONE : code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ? Support.DOWNLOADABLE : Support.READY;
+                    onDevice = code == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ? Support.NONE : code == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ? Support.ABSENT : Support.READY;
                     close.run();
                 }
             });
@@ -148,32 +150,6 @@ final class PhoneEars {
     static boolean portuguese(List<String> languages) {
         for (String l : languages) if (l != null && l.toLowerCase(Locale.ROOT).startsWith("pt")) return true;
         return false;
-    }
-
-    /** Android brings the Portuguese of its own recognizer, with its own screen; {@code then} on the main thread, true when it is here. */
-    void bring(java.util.function.Consumer<Boolean> then) {
-        if (Build.VERSION.SDK_INT < 33 || !hasOnDevice()) { then.accept(false); return; }
-        main.post(() -> download(then));
-    }
-
-    @TargetApi(33) private void download(java.util.function.Consumer<Boolean> then) {
-        SpeechRecognizer r;
-        try { r = SpeechRecognizer.createOnDeviceSpeechRecognizer(context); } catch (RuntimeException e) { then.accept(false); return; }
-        onDevice = Support.DOWNLOADING; askedAt = android.os.SystemClock.elapsedRealtime();
-        prefs.edit().remove(FAILED).remove(FAILED_WHY).apply();
-        try {
-            if (Build.VERSION.SDK_INT >= 34) watch(r, then);
-            else { r.triggerModelDownload(intent(false)); then.accept(false); r.destroy(); }
-        } catch (RuntimeException e) { onDevice = Support.DOWNLOADABLE; r.destroy(); then.accept(false); }
-    }
-
-    @TargetApi(34) private void watch(SpeechRecognizer r, java.util.function.Consumer<Boolean> then) {
-        r.triggerModelDownload(intent(false), context.getMainExecutor(), new ModelDownloadListener() {
-            @Override public void onProgress(int percent) { }
-            @Override public void onSuccess() { deviceReady(); r.destroy(); then.accept(true); }
-            @Override public void onScheduled() { r.destroy(); then.accept(false); }
-            @Override public void onError(int error) { onDevice = Support.DOWNLOADABLE; r.destroy(); then.accept(false); }
-        });
     }
 
     // ---------------------------------------------------------------- one recognizer, chosen
@@ -206,12 +182,12 @@ final class PhoneEars {
     private String lacks(boolean device) {
         if (device) {
             if (!hasOnDevice()) return "este celular não tem reconhecimento de voz próprio sem internet";
-            if (onDevice == Support.DOWNLOADING || onDevice == Support.DOWNLOADABLE) askAgain();
+            if (onDevice == Support.PENDING || onDevice == Support.ABSENT) askAgain();
             if (failed() != null) return failed();
             switch (onDevice) {
                 case NONE: return "o reconhecimento sem internet deste celular não tem português";
-                case DOWNLOADABLE: return "falta baixar o português no reconhecimento do Android";
-                case DOWNLOADING: return "o Android ainda está baixando o português";
+                case ABSENT: return NO_PORTUGUESE;
+                case PENDING: return NO_PORTUGUESE;
                 default: return null;
             }
         }
@@ -228,7 +204,7 @@ final class PhoneEars {
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return new EarLadder.Unheard("o reconhecimento do celular está sem acesso ao microfone", true);
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: case SpeechRecognizer.ERROR_TOO_MANY_REQUESTS: return new EarLadder.Unheard("o reconhecimento do celular está ocupado", false);
             case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED: return new EarLadder.Unheard("o reconhecimento do celular não tem português", true);
-            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: return new EarLadder.Unheard("falta baixar o português no reconhecimento do Android", true);
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: return new EarLadder.Unheard(NO_PORTUGUESE, true);
             case SpeechRecognizer.ERROR_AUDIO: return new EarLadder.Unheard("o reconhecimento do celular não conseguiu usar o som", false);
             default: return new EarLadder.Unheard("o reconhecimento do celular falhou", false);
         }

@@ -133,7 +133,7 @@ class GhostOverlayTest {
         GhostOverlay.demonstrate(app, null)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1)); assertEquals(1, windows().size)
         over.show(GhostState.LISTENING); assertEquals("a cápsula real espera a demonstração", 1, windows().size)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(60))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(120))
         assertFalse(GhostOverlay.demonstrating()); assertEquals(0, windows().size)
     }
 }

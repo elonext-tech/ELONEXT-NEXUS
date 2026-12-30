@@ -114,8 +114,8 @@ class PhoneEarsTest {
             repeat(100) { if (!f.isDone) { idle(); ShadowSpeechRecognizer.getLatestSpeechRecognizer()?.let { r -> val x = Shadow.extract<ShadowSpeechRecognizer>(r); if (!x.isDestroyed) try { x.triggerSupportResult(s) } catch (e: NullPointerException) { } }; Thread.sleep(5) } }
             return wait(f)
         }
-        assertEquals(PhoneEars.Support.DOWNLOADABLE, answer(RecognitionSupport.Builder().addSupportedOnDeviceLanguage("pt-BR").addInstalledOnDeviceLanguage("en-US").build()))
-        assertEquals("falta baixar o português no reconhecimento do Android", ears.ear(true).missing())
+        assertEquals(PhoneEars.Support.ABSENT, answer(RecognitionSupport.Builder().addSupportedOnDeviceLanguage("pt-BR").addInstalledOnDeviceLanguage("en-US").build()))
+        assertEquals(PhoneEars.NO_PORTUGUESE, ears.ear(true).missing())
         assertEquals(PhoneEars.Support.NONE, answer(RecognitionSupport.Builder().addSupportedOnDeviceLanguage("en-US").build()))
         assertEquals(PhoneEars.Support.READY, answer(RecognitionSupport.Builder().addInstalledOnDeviceLanguage("pt-BR").build()))
         assertNull(ears.ear(true).missing()); assertTrue(ears.ear(true).local())
@@ -182,9 +182,9 @@ class PhoneEarsTest {
 
     @Test fun aDownloadThatEndedLaterIsNoticed() {
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
-        PhoneEars::class.java.getDeclaredField("onDevice").apply { isAccessible = true }.set(ears, PhoneEars.Support.DOWNLOADING)
+        PhoneEars::class.java.getDeclaredField("onDevice").apply { isAccessible = true }.set(ears, PhoneEars.Support.PENDING)
         android.os.SystemClock.sleep(60_000)
-        assertEquals("o Android ainda está baixando o português", ears.ear(true).missing())
+        assertEquals(PhoneEars.NO_PORTUGUESE, ears.ear(true).missing())
         idle()
         Shadow.extract<ShadowSpeechRecognizer>(ShadowSpeechRecognizer.getLatestSpeechRecognizer()!!).triggerSupportResult(RecognitionSupport.Builder().addInstalledOnDeviceLanguage("pt-BR").build())
         idle()

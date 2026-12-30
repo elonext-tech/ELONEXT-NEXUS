@@ -21,6 +21,7 @@ import android.os.HandlerThread;
 import android.os.SystemClock;
 import android.util.Size;
 import android.view.Surface;
+import tech.elonext.ai.vision.CaptureQuality;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.function.Consumer;
@@ -152,8 +153,8 @@ final class CameraSession {
             frames++;
             Integer ae = t.get(CaptureResult.CONTROL_AE_STATE), af = t.get(CaptureResult.CONTROL_AF_STATE);
             boolean light = ae == null || ae == CaptureResult.CONTROL_AE_STATE_CONVERGED || ae == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED || ae == CaptureResult.CONTROL_AE_STATE_LOCKED;
-            boolean sharp = !focus || af == null || af == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED || af == CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED || af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED;
-            settled = frames > 5 && light && sharp || SystemClock.elapsedRealtime() - startedAt > SETTLE_MS;
+            boolean focused = af != null && (af == CaptureResult.CONTROL_AF_STATE_PASSIVE_FOCUSED || af == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED);
+            settled = CaptureQuality.settled(frames, light, focus, af != null, focused, SystemClock.elapsedRealtime() - startedAt, SETTLE_MS);
             if (settled && want != null && !taking) take();
         }
     };

@@ -1,3 +1,4 @@
+import { refineAppIntent, type Origin } from '@nexus/core/essentials/commands/index';
 import { calculate, detectIntent, detectLanguage, formatNumber, normalize, smallTalk } from '@nexus/core';
 import type { Answer } from '@nexus/sdk-js';
 import type { Kv } from './kv.ts';
@@ -17,8 +18,8 @@ export class Offline {
     for (const [x, y] of this.m) { if (this.size <= this.max) break; this.m.delete(x); this.size -= JSON.stringify(y).length; gone.push(x); }
     await this.kv.set([[k, v]], gone);
   }
-  answer(question: string, talking = false): Answer | null {
-    const i = detectIntent(question, talking), lang = detectLanguage(question), make = (o: Partial<Answer>): Answer => ({ id: 'local', kind: 'answer', text: '', language: lang, route: 'local', confidence: 1, verified: false, direct: true, citations: [], learned: false, latency_ms: 0, ...o });
+  answer(question: string, talking = false, origin?: Origin): Answer | null {
+    const i = refineAppIntent(detectIntent(question, talking), origin), lang = detectLanguage(question), make = (o: Partial<Answer>): Answer => ({ id: 'local', kind: 'answer', text: '', language: lang, route: 'local', confidence: 1, verified: false, direct: true, citations: [], learned: false, latency_ms: 0, ...o });
     if (i.command) return make({ kind: 'command', command: i.command });
     if (i.type === 'math') { const v = i.value ?? calculate(question); if (v !== null) return make({ text: formatNumber(v, lang) }); }
     if (i.type === 'logic') return make({ text: i.text! });

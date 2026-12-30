@@ -13,6 +13,7 @@ import android.view.Display;
 import android.view.View;
 import java.util.function.BooleanSupplier;
 import tech.elonext.ai.design.GhostClip;
+import tech.elonext.ai.design.GhostGesture;
 import tech.elonext.ai.design.GhostState;
 import tech.elonext.ai.design.Motion;
 import tech.elonext.ai.design.Palette;
@@ -40,6 +41,9 @@ final class GhostPill extends View {
     private volatile float heard;
     private volatile long heardAt;
     private boolean on = true;
+    /** The gesture playing, since when, and the one that waits for the end of the work. */
+    private GhostGesture act, after;
+    private long acting, rested = SystemClock.uptimeMillis(), blinks = rested + 5000;
     private final Runnable frame = this::invalidate;
 
     GhostPill(Context c, BooleanSupplier still) {
@@ -58,6 +62,14 @@ final class GhostPill extends View {
         if (next.open() && !was || one) pulse = now;   // waking up, or the end of something: one soft wave
         openFrom = open; turned = now;
         before = clip; clip = GhostClip.of(next.face());
+        boolean slept = act != null && act.asleep();
+        if (act != null && (act.rests() || act == GhostGesture.BLINK || GhostGesture.gives(next))) act = null;
+        if (after != null && (next == GhostState.DONE || next == GhostState.IDLE)) { act(after); after = null; }
+        else if (next == GhostState.CONFIRM || next == GhostState.ERROR) after = null;
+        else if (next == GhostState.SILENT && state != GhostState.OFFLINE) act(GhostGesture.PRIVACY);
+        else if (state == GhostState.SILENT && next == GhostState.IDLE) act(GhostGesture.WAKE);
+        else if (slept && !GhostGesture.gives(next)) act(GhostGesture.STRETCH);
+        rested = now; blinks = now + 5000;
         state = next; since = now; level = 0; heard = 0;
         say();
         GhostFrames.ready(getContext(), clip, this::invalidate);
@@ -65,6 +77,24 @@ final class GhostPill extends View {
     }
 
     GhostState state() { return state; }
+
+    /** Main thread. Plays once; what is under way is worth more than it. */
+    void gesture(GhostGesture g) { if (g != null && !GhostGesture.gives(state)) { act(g); invalidate(); } }
+    /** For when the work and the speech end. */
+    void afterwards(GhostGesture g) { after = g; }
+    private void act(GhostGesture g) { act = g; acting = SystemClock.uptimeMillis(); GhostFrames.ready(getContext(), g, this::invalidate); }
+
+    /** The gesture of this moment, or null. One whose pictures are still being read starts when they can be drawn. */
+    private GhostGesture doing(long now, boolean moves) {
+        if (!moves) return act = null;
+        GhostGesture own = GhostGesture.alone(state, now - rested);
+        if (own != null && act != own && (act == null || act.rests())) act(own);
+        if (act == null && state == GhostState.IDLE && now >= blinks) act(GhostGesture.BLINK);
+        if (act == null) return null;
+        if (!GhostFrames.ready(getContext(), act, this::invalidate)) { if (now - acting < 1000) return null; blinks = now + 60_000; if (!act.rests()) act = null; return null; }
+        if (now - acting >= act.ms && !act.rests()) { act = null; blinks = now + (now - since < GhostClip.AWAKE ? 6000 : 30_000); }
+        return act;
+    }
 
     /** From the audio threads: only kept, and read by the next picture. */
     void level(float v) { if (v >= 0) { heard = Math.min(1, v); heardAt = SystemClock.uptimeMillis(); } }
@@ -104,7 +134,8 @@ final class GhostPill extends View {
         float target = now - heardAt < 400 && state.face().audible() ? heard : 0;
         level += (target - level) * (target > level ? .55f : .22f);
 
-        float breath = moves && state == GhostState.IDLE ? GhostClip.breath(t) : 0, cx = getWidth() / 2f, cy = getHeight() / 2f, half = (TALL + SIGN * open) / 2 * dp, r = TALL / 2f * dp;
+        GhostGesture live = doing(now, moves);
+        float breath = moves && live == null && state == GhostState.IDLE ? GhostClip.breath(t) : 0, cx = getWidth() / 2f, cy = getHeight() / 2f, half = (TALL + SIGN * open) / 2 * dp, r = TALL / 2f * dp;
         float ring = pulse > 0 && moves ? (now - pulse) / (float) PULSE : 1;
         shape.set(cx - half, cy - r, cx + half, cy + r);
         int light = GhostCapsule.light(state.face());
@@ -127,7 +158,8 @@ final class GhostPill extends View {
         else before = null;
         paint.setAlpha(Math.round(255 * change));
         int f = !moves ? clip.still() + clip.frames * Math.round(level * (clip.levels - 1)) : state == GhostState.IDLE && breath == 0 ? 0 : clip.frame(t, level);
-        if (!GhostFrames.draw(c, clip, f, at, paint)) {   // still being read
+        if (live != null && GhostFrames.draw(c, live, live.frame(now - acting), at, paint)) { if (live.asleep()) dream(c, x, y, now - acting); }
+        else if (!GhostFrames.draw(c, clip, f, at, paint)) {   // still being read
             Bitmap b = RobotView.small(getContext(), state.face());
             if (b != null) c.drawBitmap(b, null, at, paint);
         }
@@ -138,8 +170,19 @@ final class GhostPill extends View {
         if (settling) postInvalidateOnAnimation();
         else if (state.face().audible()) postDelayed(frame, LIVELY);   // the voice is information: it is drawn even with less movement
         else if (!moves) return;
-        else if (state == GhostState.IDLE) postDelayed(frame, GhostClip.nextBreath(t));
+        else if (live != null && (now - acting < live.ms || live == GhostGesture.DEEP)) postDelayed(frame, LIVELY);
+        else if (live != null) postDelayed(frame, (now - acting) % DREAM < DREAM / 5 ? 100 : DREAM - (now - acting) % DREAM);
+        else if (state == GhostState.IDLE) postDelayed(frame, Math.max(16, Math.min(GhostClip.nextBreath(t), blinks - now)));
         else if (state == GhostState.THINKING || state == GhostState.EXECUTING || clip.once() && t < clip.ms) postDelayed(frame, LIVELY);
+    }
+
+    private static final long DREAM = 12_000;
+    /** Asleep: a z now and then, and nothing drawn between one and the next. */
+    private void dream(Canvas c, float x, float y, long t) {
+        float p = t % DREAM / (DREAM / 5f);
+        if (p >= 1) return;
+        ink.setStyle(Paint.Style.FILL); ink.setColor(Palette.IVORY); ink.setAlpha(Math.round(255 * (float) Math.sin(Math.PI * p))); ink.setTextSize(9 * dp);
+        c.drawText("z", x + 6 * dp, y - (6 + 4 * p) * dp, ink);
     }
 
     private void line(int color, float width) { ink.setStyle(Paint.Style.STROKE); ink.setStrokeWidth(width); ink.setColor(color); }

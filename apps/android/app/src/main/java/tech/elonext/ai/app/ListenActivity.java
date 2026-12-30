@@ -35,7 +35,7 @@ public final class ListenActivity extends Activity {
         VoiceStack v = Core.get(this).voice();
         if (session ? v.canHear() : v.canBeCalled()) VoiceService.start(this, session);
         else {
-            Toast.makeText(this, session ? "Ainda não consigo ouvir. Veja como resolver." : "Para me chamar pelo nome, instale o pacote Voz sem internet.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, session ? "Ainda não consigo ouvir. Veja como resolver." : "Para me chamar por esse nome, grave o nome em Nomes que me chamam.", Toast.LENGTH_LONG).show();
             startActivity(new Intent(this, MainActivity.class).putExtra("screen", "voz").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         }
         finish();

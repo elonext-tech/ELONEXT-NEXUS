@@ -230,7 +230,7 @@ final class SystemVoice implements UtteranceOutput.Engine {
             if (!sayAll(new LinkedHashMap<>(waiting))) next();
             return;
         }
-        if (problem == null && !foreign.contains(engine)) problem = ok ? "Falta a voz em português neste celular. Baixe em Configurações, Texto para voz." : "A voz do celular não abriu. Confira em Configurações, Texto para voz.";
+        if (problem == null && !foreign.contains(engine)) problem = ok ? "A voz deste celular não fala português." : "A voz do celular não abriu. Confira em Configurações, Texto para voz.";
         failed.add(engine);
         voice = "";
         next();
@@ -254,7 +254,7 @@ final class SystemVoice implements UtteranceOutput.Engine {
             for (Voice v : all) if (v.getName().equals(best.name) && t.setVoice(v) == TextToSpeech.SUCCESS) { voice = best.name; return true; }
             failed.add(engine + "/" + best.name);
         }
-        if (VoiceChoice.onlyNetwork(options) && !network.getAsBoolean()) { problem = "A voz em português deste celular usa a internet. Libere em Ajustes › Voz e personalidade › Voz e fala ou baixe uma voz."; return false; }
+        if (VoiceChoice.onlyNetwork(options) && !network.getAsBoolean()) { problem = "A voz em português deste celular usa a internet. Libere em Ajustes › Voz e personalidade › Voz e fala."; return false; }
         if (failed.contains(engine + "/") || !options.isEmpty()) return false;     // no list of voices: only the language can be asked
         voice = "";
         int has = t.setLanguage(new Locale("pt", "BR"));

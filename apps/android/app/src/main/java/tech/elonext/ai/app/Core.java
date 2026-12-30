@@ -48,7 +48,6 @@ final class Core {
     final ClientRegistry clients;
     final ExecutorService aiThread = Executors.newSingleThreadExecutor(r -> new Thread(r, "elx-ai"));
     /** Downloads take minutes, one at a time: they never hold the threads of the reminders and of the readings. */
-    final ExecutorService downloads = Executors.newSingleThreadExecutor(r -> new Thread(r, "elx-download"));
     final ExecutorService ioThread = Executors.newFixedThreadPool(2, r -> new Thread(r, "elx-io"));
     final SharedPreferences prefs;
     /** Crash history; in safe mode nothing heavy starts by itself (no packs, indexing or copies) until the owner leaves it. */
@@ -103,7 +102,6 @@ final class Core {
     private Core(Context c) {
         context = c;
         prefs = c.getSharedPreferences("elonext", Context.MODE_PRIVATE);
-        packsMoved();
         crashes = ElxApp.crashLoop(c);
         safeMode = crashes.safeMode();
         File dbFile = c.getDatabasePath("elonext.db");
@@ -145,7 +143,10 @@ final class Core {
         fullCatalog.removeIf(s -> s.inApp && !carried.contains(s.fileName()));   // an edition without them does not offer what cannot be downloaded
         tech.elonext.ai.voice.sherpa.SherpaVoice.assets(c.getAssets());
         catalog = java.util.Collections.unmodifiableList(fullCatalog);
-        installer = new ModelInstaller(db, modelsDir(c, prefs.getString("models_dir", null)), System::currentTimeMillis).packs(this::pack);
+        installer = new ModelInstaller(db, modelsDir(c, prefs.getString("models_dir", null)), System::currentTimeMillis) {
+            // What the app needs comes inside it or is done by the central: nothing here fetches a model, asked or not.
+            @Override public File download(tech.elonext.ai.models.ModelSpec s, Progress progress) throws java.io.IOException { throw new java.io.IOException("o ELONEXT não baixa recursos: tudo vem no aplicativo"); }
+        };
         engines = new Engines(c, catalog, installer, ai.guardian);
         device = new DeviceMonitor(c, new GameWatcher(c, prefs));
         device.conversation = this::conversing;
@@ -208,7 +209,6 @@ final class Core {
             try { tech.elonext.ai.knowledge.packs.EssentialPack.install(new File(c.getFilesDir(), "essencial"), AndroidDb::new, ai.packs); }
             catch (java.io.IOException | RuntimeException e) { ai.guardian.failure("knowledge", "conhecimento essencial: " + e.getMessage()); }
         });
-        packs.setFetcher(tech.elonext.ai.knowledge.packs.Official.https()); // only used when the owner taps Instalar or Verificar atualização
         if (safeMode) ai.audit.record("guardian", "app", "modo seguro: " + crashes.recent().size() + " falhas em 10 min; pacotes, indexação e cópias não iniciam sozinhos");
         else ioThread.execute(() -> packs.loadInstalled(packCatalog));
         // Daily encrypted recovery copy of the memories (Keystore key, this device only; three kept).
@@ -238,22 +238,6 @@ final class Core {
         // A profile chosen by voice or by a routine (T40) is kept like one chosen on the screen.
         ai.setProfileListener(p -> prefs.edit().putString("profile", p.name()).apply());
         ai.learning.setPaused(prefs.getBoolean("learning_paused", false));
-        // Interrupted downloads are left PAUSED (resumable), never INSTALLED.
-        for (ModelSpec s : fullCatalog) if (installer.state(s.id) == ModelInstaller.State.DOWNLOADING || installer.state(s.id) == ModelInstaller.State.VERIFYING) installer.markPaused(s);
-    }
-
-    /** An optional pack, only by a tap of the owner: data of the central, checked against the size and digest inside this app. */
-    private boolean pack(ModelSpec.Pack p, File target, ModelInstaller.PackSource.Progress progress) throws IOException {
-        if (!nexus.client.registered()) throw new IOException("conecte à NEXUS em Ajustes para baixar este pacote");
-        try { return nexus.client.pack(p.name, p.sha256, p.sizeBytes, target, progress::at); }
-        catch (tech.elonext.nexus.NexusException e) { throw new IOException(e.status == 404 ? "este pacote ainda não está na NEXUS" : Nexus.words(e), e); }
-    }
-
-    /** The voice used to come inside the app and now is optional: said once to whoever already used it, and nothing of theirs changed. */
-    static final String PACKS_MOVED = "voz_virou_pacote", PACKS_SEEN = "pacotes_conhecidos";
-    private void packsMoved() {
-        if (prefs.getBoolean(PACKS_SEEN, false)) return;
-        prefs.edit().putBoolean(PACKS_SEEN, true).putBoolean(PACKS_MOVED, prefs.getBoolean("setup_done", false) || prefs.contains("voice_last")).apply();
     }
 
     /** What came inside this app; empty in an edition without models. */
@@ -289,8 +273,9 @@ final class Core {
     }
 
     private static List<String> carried(Context c) {
-        try { String[] all = c.getAssets().list(FACTORY); if (all != null) return java.util.Arrays.asList(all); } catch (java.io.IOException e) { /* edition without models */ }
-        return java.util.Collections.emptyList();
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        try { String[] all = c.getAssets().list(FACTORY); if (all != null) for (String n : all) names.add(n.split("/", 2)[0]); } catch (java.io.IOException e) { /* edition without models */ }   // the simulator lists whole paths
+        return new java.util.ArrayList<>(names);
     }
 
     private tech.elonext.ai.models.FactoryModels factory(Context c, List<String> names) {

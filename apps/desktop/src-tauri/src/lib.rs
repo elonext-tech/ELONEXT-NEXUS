@@ -183,7 +183,7 @@ pub fn run() {
             if quiet { capsule::cover(app.handle(), |c| c.front = false); } else { front(app.handle()); }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file, capsule::ghost, capsule::ghost_ready, capsule::ghost_open, capsule::ghost_drag, capsule::ghost_center, capsule::ghost_panel, capsule::ghost_mute, capsule::mic_state, capsule::mic_blocked, capsule::system_status, capsule::temp_preview, capsule::temp_clean, stay::background, stay::background_keep, stay::background_start, stay::quit, voice::voice_ways, voice::voice_hear, voice::voice_stop, voice::voice_say, voice::voice_hush, remind])
+        .invoke_handler(tauri::generate_handler![platform_info, load_token, save_token, run_command, folders, pick_folder, forget_folder, search_files, open_file, capsule::ghost, capsule::ghost_ready, capsule::ghost_open, capsule::ghost_drag, capsule::ghost_center, capsule::ghost_stroll, capsule::ghost_panel, capsule::ghost_mute, capsule::mic_state, capsule::mic_blocked, capsule::system_status, capsule::temp_preview, capsule::temp_clean, stay::background, stay::background_keep, stay::background_start, stay::quit, voice::voice_ways, voice::voice_hear, voice::voice_stop, voice::voice_say, voice::voice_hush, remind])
         .run(tauri::generate_context!())
         .expect("falha ao abrir o ELONEXT");
 }

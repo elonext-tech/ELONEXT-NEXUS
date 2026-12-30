@@ -38,11 +38,14 @@ export const DEFAULT_FLAGS: Record<string, string> = {
   'limits.voice_tries_per_day': '1500', 'limits.voice_tries_per_account': '150',
 };
 const FLAG_KEYS = /^(?:ask|research|models|vectors|voice)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
+/** A personalidade guarda uma linha por revisão; a em vigor é a de número maior. */
+const newest = (v: Record<string, string>, key: string, value: string): void => { const n = Number(key.slice(12)); if (n > Number(v['personality.at'] ?? 0)) { v['personality.at'] = String(n); v.personality = value; } };
+export const dropFlags = (): void => { cache = undefined; };
 let cache: { at: number; for: Env; v: Record<string, string> } | undefined;
 /** {@code fresh}: o painel lê direto do banco; com a cópia de 30 segundos, um ajuste recém-salvo parecia desfeito. */
 export async function flags(e: Env, fresh = false): Promise<Record<string, string>> {
   if (!fresh && cache && cache.for === e && Date.now() - cache.at < Number(e.FLAGS_TTL_MS ?? 30_000)) return cache.v;
-  const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, "SELECT key,value FROM flags WHERE key NOT LIKE 'publisher.%'")) v[r.key] = r.value;
+  const v = { ...DEFAULT_FLAGS }; for (const r of await db.all<{ key: string; value: string }>(e, "SELECT key,value FROM flags WHERE key NOT LIKE 'publisher.%'")) r.key.startsWith('personality.') ? newest(v, r.key, r.value) : v[r.key] = r.value; delete v['personality.at'];
   cache = { at: Date.now(), for: e, v }; return v;
 }
 export async function setFlag(e: Env, key: string, value: string): Promise<void> {

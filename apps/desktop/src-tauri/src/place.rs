@@ -29,6 +29,8 @@ impl Places {
             // O mesmo monitor com outra resolução continua sendo o dela.
             .or_else(|| { let n = name(self.last.as_ref()?)?; all.iter().find(|s| name(&s.key).as_ref() == Some(&n)) }).or_else(|| all.iter().find(|s| s.primary)).or(all.first())
     }
+    /// Canto da cápsula e o monitor em que ela está.
+    pub fn here<'a>(&self, all: &'a [Screen]) -> Option<((i32, i32), &'a Screen)> { Some((self.spot(all)?, self.screen(all)?)) }
     /// Canto da cápsula, em pixels da tela.
     pub fn spot(&self, all: &[Screen]) -> Option<(i32, i32)> {
         let s = self.screen(all)?;
@@ -59,6 +61,17 @@ impl Places {
         let y = if up { cy + s.px(CAP.1) - h } else { hold(cy, s.y, s.h, h) };
         Some(((x, y), (f64::from(cx - x) / s.scale, if up { PANEL.1 - CAP.1 } else { 0.0 })))
     }
+}
+
+/// Onde a cápsula está no passeio, de 0 a 1: vai até o lado mais longe do mesmo monitor e volta ao ponto de partida.
+pub fn stroll(from: (i32, i32), s: &Screen, t: f64) -> (i32, i32) {
+    let (w, h, t) = (s.px(CAP.0), s.px(CAP.1), t.clamp(0.0, 1.0));
+    let (left, right) = (s.x, s.x + (s.w - w).max(0));
+    let far = if right - from.0 >= from.0 - left { right } else { left };
+    let go = 0.5 - 0.5 * (2.0 * std::f64::consts::PI * t).cos();
+    let x = from.0 + (f64::from(far - from.0) * go).round() as i32;
+    let y = from.1 + (s.scale * 6.0 * (4.0 * std::f64::consts::PI * t).sin()).round() as i32;
+    (hold(x, s.x, s.w, w), hold(y, s.y, s.h, h))
 }
 
 /// Uma janela cobre o monitor inteiro? Janela maximizada tem barra de título e não conta.
@@ -113,6 +126,15 @@ mod tests {
         (all[1].key, all[1].w, all[1].h, all[1].scale) = (r"\\.\DISPLAY2 1920x1080".into(), 1920, 1040, 1.0);
         let (x, _) = p.spot(&all).unwrap();
         assert!((-2560..-640).contains(&x), "continua no segundo monitor: {x}");
+    }
+    #[test]
+    fn passeio_volta_ao_lugar_e_nao_sai_do_monitor() {
+        for (s, from) in [(&screens()[0], (916, 6)), (&screens()[0], (1832, 990)), (&screens()[1], (-2000, 300))] {
+            assert_eq!((stroll(from, s, 0.0), stroll(from, s, 1.0)), (from, from));
+            let far = stroll(from, s, 0.5).0;
+            assert!(far == s.x || far == s.x + s.w - s.px(CAP.0), "chega a uma ponta: {far}");
+            for i in 0..=100 { let (x, y) = stroll(from, s, f64::from(i) / 100.0); assert!(x >= s.x && y >= s.y && x + s.px(CAP.0) <= s.x + s.w && y + s.px(CAP.1) <= s.y + s.h); }
+        }
     }
     #[test]
     fn centro_so_apaga_o_monitor_atual() {

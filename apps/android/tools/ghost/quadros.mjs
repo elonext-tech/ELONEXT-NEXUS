@@ -7,9 +7,23 @@ const A = new URL('../../app/src/main/assets/elonext/', import.meta.url), out = 
 if (!out.length) throw new Error('diga a pasta de saída');
 // Quadros por animação. As duas que têm som repetem o movimento em cinco alturas de voz: quem escolhe a altura é o nível medido.
 export const SETS = { IDLE: [32, 1], LISTENING: [16, 5], THINKING: [48, 1], SPEAKING: [16, 5], EXECUTING: [32, 1], SUCCESS: [24, 1], WARNING: [27, 1], ERROR: [27, 1], SILENT: [32, 1] };
+/**
+ * Gestos (GHOST ONE Motion V3, aprovado em 30/12/2026): o corpo se inclina, pula ou gira sobre um rosto que já existe. Tocam uma vez; os de descanso param na última pose.
+ * [rosto, segundos, quadros, x graus, y graus, z graus, altura, escala dos olhos, brilho], cada movimento em função de t (0 a 1), s (sobe e volta) e o(n) (n balanços).
+ */
+export const GESTURES = {
+  welcome: ['IDLE', 1.2, 20, '-9*s', '15*s', '-6*s', '0', '1', '1'], nap: ['SILENT', 2.4, 16, '9*e', '0', '5*e', '-.06*e', '1', '1-.2*e'], sleep: ['SILENT', 2.4, 16, '9+3*e', '0', '5+2*e', '-.06-.04*e', '1', '.8-.16*e'],
+  wake: ['IDLE', 1.3, 24, '-12*Math.sin(2*Math.PI*t)', '360*e', '0', '.34*s', '1', '1'], message: ['WARNING', .85, 16, '0', '12*s', '-10*s', '0', '1', '1'], curious: ['THINKING', 1.25, 20, '-6*s', '0', '12*s', '0', '1', '1'],
+  music: ['IDLE', 2.55, 32, '0', '0', '10*o(3)', '.08*Math.abs(o(3))', '1', '1'], blink: ['IDLE', .24, 8, '0', '0', '0', '0', 'Math.max(.06,1-.94*s)', '1'], stretch: ['IDLE', 1.1, 20, '-15*s', '0', '12*o(1)', '0', '1', '1'],
+  yes: ['IDLE', .7, 16, '12*o(2)', '0', '0', '0', '1', '1'], no: ['THINKING', .7, 16, '0', '12*o(2)', '0', '0', '1', '1'], surprise: ['IDLE', .65, 14, '-10*s', '0', '0', '-.12*s', '1+.2*s', '1'],
+  laugh: ['IDLE', 1.1, 24, '0', '0', '8*o(3)', '.13*Math.abs(o(3))', '1', '1'], shy: ['THINKING', .8, 16, '13*s', '0', '-7*s', '-.08*s', '1', '1'], proud: ['SUCCESS', 1, 18, '-12*s', '0', '0', '.18*s', '1', '1'],
+  deep: ['THINKING', .6, 8, '9*e', '0', '0', '0', '1', '1-.2*e'], search: ['THINKING', 1.2, 24, '0', '18*o(1)', '5*o(1)', '0', '1', '1'], found: ['SUCCESS', .75, 16, '0', '0', '0', '.2*s', '1', '1+.4*s'],
+  remember: ['SUCCESS', .65, 14, '5*s', '0', '0', '0', '1', '1+.6*s'], sync: ['EXECUTING', 1.6, 32, '0', '360*e', '0', '0', '1', '1'], back: ['IDLE', .9, 18, '0', '0', '0', '.23*s', '1', '.45+.55*e'],
+  reminder: ['WARNING', .85, 18, '0', '0', '11*o(2)', '0', '1', '1'], privacy: ['SILENT', .3, 8, '0', '0', '0', '0', '1-.8*e', '1-.65*e'], bye: ['SILENT', .8, 16, '15*s', '0', '0', '-.08*s', '1', '1'],
+};
 const b = await chromium.launch(), p = await b.newPage();
 p.on('console', (m) => m.type() === 'log' && console.log(m.text())); p.on('pageerror', (e) => { throw e; });
-const files = await p.evaluate(async ({ glb, vert, frag, SETS }) => {
+const files = await p.evaluate(async ({ glb, vert, frag, SETS, GESTURES }) => {
   const SIDE = 96, BIG = 384, COLS = 8, HALF = 1.16, bin = Uint8Array.from(atob(glb), (c) => c.charCodeAt(0)).buffer, dv = new DataView(bin), n = dv.getUint32(12, true);
   const j = JSON.parse(new TextDecoder().decode(new Uint8Array(bin, 20, n))), base = 28 + n;
   const nums = (i) => { const a = j.accessors[i], o = base + (j.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0), c = a.count * { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type]; return a.componentType === 5126 ? new Float32Array(bin.slice(o, o + c * 4)) : new Uint16Array(bin.slice(o, o + c * 2)); };
@@ -32,7 +46,7 @@ const files = await p.evaluate(async ({ glb, vert, frag, SETS }) => {
   } });
   const clip = (name) => { const a = j.animations.find((q) => q.name === name), tr = a.channels.map((c) => ({ node: c.target.node, path: c.target.path, t: nums(a.samplers[c.sampler].input), v: nums(a.samplers[c.sampler].output) })); return { tr, seconds: Math.max(...tr.map((q) => q.t.at(-1))) }; };
   const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let q = 0; q < 4; q++) o[c * 4 + r] += a[q * 4 + r] * b[c * 4 + q]; return o; };
-  const draw = (c, t, name, level) => {
+  const draw = (c, t, name, level, act) => {
     const P = j.nodes.map((o) => ({ translation: [...o.translation ?? [0, 0, 0]], rotation: [...o.rotation ?? [0, 0, 0, 1]], scale: [...o.scale ?? [1, 1, 1]] }));
     for (const q of c.tr) { const s = q.path === 'rotation' ? 4 : 3, last = q.t.length - 1; let i = 0; while (i < last - 1 && q.t[i + 1] <= t) i++; const e = Math.min(i + 1, last), d = q.t[e] - q.t[i], f = d <= 0 ? 0 : Math.min(1, Math.max(0, (t - q.t[i]) / d)); let g = 1;
       if (s === 4) { let w = 0; for (let h = 0; h < 4; h++) w += q.v[i * 4 + h] * q.v[e * 4 + h]; if (w < 0) g = -1; }
@@ -40,12 +54,13 @@ const files = await p.evaluate(async ({ glb, vert, frag, SETS }) => {
     // Barras da voz: a mesma conta do Robot3D, com as do meio um pouco mais altas.
     const bars = j.nodes.map((o, i) => [o.name, i]).filter(([s]) => new RegExp(name === 'LISTENING' ? '^Listen_' : name === 'SPEAKING' ? '^Speak_' : '^$').test(s ?? ''));
     bars.forEach(([, i], h) => { P[i].scale[1] *= 0.22 + 0.98 * level * (1 - 0.12 * Math.abs(h - (bars.length - 1) / 2)); });
+    if (act) j.nodes.forEach((o, i) => { if (/^(?:Smile|Silent)_/.test(o.name ?? '')) P[i].scale[1] *= act.eyes; });
     const W = [], seen = []; const world = (i) => { if (W[i]) return; const { translation: T, rotation: [a, b, c2, w], scale: S } = P[i];
       const m = new Float32Array([(1 - 2 * (b * b + c2 * c2)) * S[0], 2 * (a * b + c2 * w) * S[0], 2 * (a * c2 - b * w) * S[0], 0, 2 * (a * b - c2 * w) * S[1], (1 - 2 * (a * a + c2 * c2)) * S[1], 2 * (b * c2 + a * w) * S[1], 0, 2 * (a * c2 + b * w) * S[2], 2 * (b * c2 - a * w) * S[2], (1 - 2 * (a * a + b * b)) * S[2], 0, ...T, 1]), up = parent[i];
-      seen[i] = Math.max(...S.map(Math.abs)) > 0.01; if (up >= 0) { world(up); W[i] = mul(W[up], m); seen[i] &&= seen[up]; } else W[i] = m; };
+      seen[i] = Math.max(...S.map(Math.abs)) > 0.01; if (up >= 0) { world(up); W[i] = mul(W[up], m); seen[i] &&= seen[up]; } else W[i] = act ? mul(act.body, m) : m; };
     gl.viewport(0, 0, BIG, BIG); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     for (const q of parts) { world(q.i); if (!seen[q.i]) continue; const m = W[q.i], nm = []; for (let c3 = 0; c3 < 3; c3++) { const v = m.slice(c3 * 4, c3 * 4 + 3), s = Math.max(1e-8, dot([...v], [...v])); nm.push(v[0] / s, v[1] / s, v[2] / s); }
-      gl.uniformMatrix4fv(U.uModel, false, m); gl.uniformMatrix3fv(U.uNormal, false, nm); gl.uniform4fv(U.uBase, q.base); gl.uniform4fv(U.uGlow, q.glow); gl.uniform4fv(U.uSurface, q.surf); gl.bindVertexArray(q.vao); gl.drawElements(gl.TRIANGLES, q.count, gl.UNSIGNED_SHORT, 0); }
+      gl.uniformMatrix4fv(U.uModel, false, m); gl.uniformMatrix3fv(U.uNormal, false, nm); gl.uniform4fv(U.uBase, q.base); gl.uniform4fv(U.uGlow, act ? [q.glow[0], q.glow[1], q.glow[2], q.glow[3] * act.light] : q.glow); gl.uniform4fv(U.uSurface, q.surf); gl.bindVertexArray(q.vao); gl.drawElements(gl.TRIANGLES, q.count, gl.UNSIGNED_SHORT, 0); }
   };
   const res = {};
   for (const [name, [frames, levels]] of Object.entries(SETS)) {
@@ -55,7 +70,19 @@ const files = await p.evaluate(async ({ glb, vert, frag, SETS }) => {
     const blob = await new Promise((r) => sheet.toBlob(r, 'image/webp', 0.86)), buf = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (const v of buf) s += String.fromCharCode(v);
     res['ghost_' + name.toLowerCase() + '.webp'] = btoa(s); console.log(name, all, 'quadros', c.seconds.toFixed(2), 's', buf.length, 'bytes');
   }
+  const turn = (x, y, z, up, k = 1) => { const [a, b2, c] = [x, y, z].map((v) => v * Math.PI / 180), R = (m) => new Float32Array(m), [i, j2, k2] = [Math.cos(a), Math.cos(b2), Math.cos(c)], [p, q, r] = [Math.sin(a), Math.sin(b2), Math.sin(c)];
+    return mul(R([k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, up, 0, 1]), mul(R([j2, 0, -q, 0, 0, 1, 0, 0, q, 0, j2, 0, 0, 0, 0, 1]), mul(R([1, 0, 0, 0, 0, i, p, 0, 0, -p, i, 0, 0, 0, 0, 1]), R([k2, r, 0, 0, -r, k2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])))); };
+  // O quadro da cápsula tem pouca folga em volta do robô: o pulo sobe menos do que na prévia, e o giro inteiro encolhe um pouco, para nada ser cortado.
+  const JUMP = 0.25, clips = Object.fromEntries(Object.keys(SETS).map((k) => [k, clip(k)]));
+  for (const [name, [face, , frames, ...f]] of Object.entries(GESTURES)) {
+    const [x, y, z, up, eyes, light] = f.map((q) => new Function('t', 's', 'e', 'o', 'return ' + q)), sheet = document.createElement('canvas'), c = clips[face], ends = ['SUCCESS', 'WARNING'].includes(face); sheet.width = COLS * SIDE; sheet.height = Math.ceil(frames / COLS) * SIDE; const g = sheet.getContext('2d'); g.imageSmoothingQuality = 'high';
+    for (let i = 0; i < frames; i++) { const t = i / (frames - 1), s = Math.sin(Math.PI * t) ** 2, e = t * t * (3 - 2 * t), v = [t, s, e, (n) => Math.sin(n * 2 * Math.PI * t) * s];
+      // Rosto: o resultado toca junto com o gesto; os outros ficam na pose aberta do modelo.
+      draw(c, ends ? c.seconds * t : face === 'EXECUTING' ? c.seconds * t : face === 'THINKING' ? c.seconds * 0.37 : 0, face, 0, { body: turn(x(...v), y(...v), z(...v), JUMP * up(...v), /360/.test(f[1]) ? 1 - 0.1 * s : 1), eyes: eyes(...v), light: light(...v) });
+      g.drawImage(cv, (i % COLS) * SIDE, Math.floor(i / COLS) * SIDE, SIDE, SIDE); }
+    const blob = await new Promise((r) => sheet.toBlob(r, 'image/webp', 0.8)), buf = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (const v of buf) s += String.fromCharCode(v); res['gesto_' + name + '.webp'] = btoa(s); console.log('gesto', name, frames, buf.length);
+  }
   return res;
-}, { glb: readFileSync(new URL('robot.glb', A)).toString('base64'), vert: readFileSync(new URL('robot.vert', A), 'utf8'), frag: readFileSync(new URL('robot.frag', A), 'utf8'), SETS });
+}, { glb: readFileSync(new URL('robot.glb', A)).toString('base64'), vert: readFileSync(new URL('robot.vert', A), 'utf8'), frag: readFileSync(new URL('robot.frag', A), 'utf8'), SETS, GESTURES });
 await b.close();
 for (const d of out) { mkdirSync(d, { recursive: true }); for (const [f, v] of Object.entries(files)) writeFileSync(`${d}/${f}`, Buffer.from(v, 'base64')); }

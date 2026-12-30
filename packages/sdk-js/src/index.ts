@@ -8,7 +8,7 @@ export interface Operation { id: string; title: string; command: { name: string;
 export interface Release { id: string; platform: string; package: string; channel: string; version_code: number; version_name: string; size: number; sha256: string; cert_sha256: string; notes: string; published_at: number; path: string }
 export interface Transcript { text: string; language: string; seconds: number; /** no_speech: não havia fala. */ notice?: 'no_speech'; latency_ms: number }
 export interface Pack { id: string; name: string; version: number; channel: string; size: number; sha256: string; license: string; notes: string; published_at: number; path: string }
-export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
+export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean; /** Como o TITAN conversa com esta conta. Objeto vazio volta ao padrão. */ personality?: { style?: string; humor?: number; vocative?: string; name?: string; vocative_consent?: boolean } }
 export interface Change { collection: string; id: string; base_rev: number; deleted?: boolean; data?: Record<string, unknown> }
 export interface SyncItem { collection: string; id: string; rev: number; deleted: boolean; data?: Record<string, any>; updated_at: number }
 export interface SyncResult { rev: number; more: boolean; items: SyncItem[]; conflicts: SyncItem[]; rejected: Array<{ id: string; reason: string }> }

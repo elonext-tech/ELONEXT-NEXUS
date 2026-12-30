@@ -136,6 +136,11 @@ describe('cadastro pelo Google sem convite', () => {
     expect((await n.call('DELETE', '/v1/devices/' + a.json.device_id, undefined, { token: b.json.token })).status).toBe(200); expect((await n.call('GET', '/v1/account', undefined, { token: a.json.token })).status).toBe(401); expect((await n.call('GET', '/v1/account', undefined, { token: b.json.token })).status).toBe(200);
     const seen = Object.fromEntries((await n.sql("SELECT name,value FROM metric_days WHERE name LIKE 'device.%' OR name LIKE 'credential.%'")).map((r: any) => [r.name, r.value])); expect(seen).toEqual({ 'device.android.new': 3, 'device.android.again': 1, 'credential.unknown': 1 });
   });
+  test('a conferência feita sem credencial é recusada sem 401, e nenhuma outra porta muda', async () => {
+    await start(V); const probe = '/v1/operations?since=9007199254740991', r = await n.call('GET', probe); expect([r.status, r.json.items]).toEqual([403, undefined]);
+    for (const [m, p] of [['GET', '/v1/operations?since=0'], ['GET', '/v1/account'], ['POST', '/v1/sync']] as const) expect((await n.call(m, p, m === 'POST' ? { since: 0 } : undefined)).status).toBe(401);
+    expect((await n.call('GET', probe, undefined, { token: 'nxd_' + 'a'.repeat(43) })).status).toBe(401); expect((await n.call('GET', probe, undefined, { token: 'errada' })).status).toBe(401);
+  });
   test('a conta feita por convite se junta à do Google sem perder memória nem permissões', async () => {
     await start(V); const old = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: old.headers.get('set-cookie')!.split(';')[0]! };
     await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { headers }); await n.call('POST', '/v1/sync', { since: 0, changes: [{ collection: 'note', id: 'n1', base_rev: 0, data: { text: 'chave na gaveta' } }] }, { headers });

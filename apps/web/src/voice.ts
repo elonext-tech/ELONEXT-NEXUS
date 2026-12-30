@@ -1,3 +1,4 @@
+import { inspectPcm16, voiceHint } from '@nexus/core/essentials/voice/index';
 import { plain } from '@nexus/core';
 import { RATE, Take } from './take.ts';
 /** Voz do navegador, quando existe. Alguns navegadores enviam o áudio ao fabricante: a tela avisa antes do primeiro uso. */
@@ -45,7 +46,7 @@ function capture(on: On, write: Write): () => void {
       tap.onaudioprocess = (e) => {
         if (over || !stream) return; if (stream.getAudioTracks().every((t) => t.readyState === 'ended')) return finish('O microfone foi desligado.');
         const { said, level } = take.push(e.inputBuffer.getChannelData(0)); sound(level); if (said === 'more') return; free(); if (said === 'nothing') return finish('Não ouvi nada.');
-        on.wait?.(); write(take.wav(), off.signal).then((t) => { if (over) return; if (!t) return finish('Não entendi. Fale de novo, mais perto do microfone.'); finish(); on.text(t, true); }, (x) => finish(x instanceof Error ? x.message : 'A voz não funcionou agora.'));
+        on.wait?.(); const wav = take.wav(); write(wav, off.signal).then((t) => { if (over) return; if (!t) return finish(voiceHint(inspectPcm16(wav.subarray(44))) ?? 'Não entendi. Fale de novo, mais perto do microfone.'); finish(); on.text(t, true); }, (x) => finish(x instanceof Error ? x.message : 'A voz não funcionou agora.'));
       };
       from.connect(tap); tap.connect(ctx.destination); on.start?.();
     } catch (x) { const n = (x as { name?: string } | null)?.name; finish(n === 'NotAllowedError' ? WHY['not-allowed'] : n === 'NotFoundError' ? WHY['audio-capture'] : 'Não consegui abrir o microfone.'); }

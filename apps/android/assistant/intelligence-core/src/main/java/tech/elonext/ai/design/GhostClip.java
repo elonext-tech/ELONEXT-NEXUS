@@ -5,7 +5,7 @@ package tech.elonext.ai.design;
  * (tools/ghost/quadros.mjs), so the capsule over other apps opens neither the model nor OpenGL. Which picture to draw is a
  * matter of time and, for the two states with sound, of the measured level. The numbers are the ones of the script.
  */
-public enum GhostClip {
+public enum GhostClip implements GhostSheet {
     IDLE(32, 1, 3200), LISTENING(16, 5, 1600), THINKING(48, 1, 2400), SPEAKING(16, 5, 1600), EXECUTING(32, 1, 1600),
     SUCCESS(24, 1, 1200), WARNING(27, 1, 1350), ERROR(27, 1, 1350), SILENT(32, 1, 3200);
 
@@ -16,7 +16,7 @@ public enum GhostClip {
     GhostClip(int frames, int levels, int ms) { this.frames = frames; this.levels = levels; this.ms = ms; }
 
     public static GhostClip of(RobotState s) { return valueOf(s.clip()); }
-    public String file() { return "elonext/ghost/ghost_" + name().toLowerCase(java.util.Locale.ROOT) + ".webp"; }
+    @Override public String file() { return "elonext/ghost/ghost_" + name().toLowerCase(java.util.Locale.ROOT) + ".webp"; }
     public int rows() { return (frames * levels + COLUMNS - 1) / COLUMNS; }
     public boolean once() { return this == SUCCESS || this == WARNING || this == ERROR; }
     /** Milliseconds until the next picture. */

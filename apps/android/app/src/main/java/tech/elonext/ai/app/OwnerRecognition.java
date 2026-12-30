@@ -85,7 +85,7 @@ final class OwnerRecognition {
     String verifyLine(byte[] jpeg) {
         if (!store.exists()) return null;
         ModelSpec s = model();
-        if (s == null) return "Para eu reconhecer você, baixe o reconhecimento do dono em Ajustes › Dispositivos e atualizações › Armazenamento.";
+        if (s == null) return ModelNames.absent(ModelNames.FACE);
         OwnerProfile p = null;
         OwnerFace.Observation o = null;
         try {

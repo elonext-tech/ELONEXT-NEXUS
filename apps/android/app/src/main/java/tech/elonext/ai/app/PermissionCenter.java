@@ -31,7 +31,7 @@ final class PermissionCenter {
         col.addView(Ui.section(a, "Acessos configuráveis"));
 
         runtime(a, core, col, "Microfone", Manifest.permission.RECORD_AUDIO, "Ouvir seus pedidos. O som é processado no aparelho e não é guardado.", "Voz, palavra de ativação e sons do ambiente");
-        if (Build.VERSION.SDK_INT >= 33) runtime(a, core, col, "Avisos do ELONEXT", Manifest.permission.POST_NOTIFICATIONS, "Mostrar lembretes e a escuta ligada.", "Lembretes, downloads e pedidos por voz com a tela em outro lugar");
+        if (Build.VERSION.SDK_INT >= 33) runtime(a, core, col, "Avisos do ELONEXT", Manifest.permission.POST_NOTIFICATIONS, "Mostrar lembretes e a escuta ligada.", "Lembretes e pedidos por voz com a tela em outro lugar");
         else card(a, col, "Avisos do ELONEXT", a.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled(), "Mostrar lembretes e a escuta ligada.", "Lembretes e downloads", "Abrir", v -> open(a, app(a)));
         runtime(a, core, col, "Agenda", Manifest.permission.READ_CALENDAR, "Ler seus compromissos quando você pergunta. Não crio nem apago eventos sozinho.", "\"O que eu tenho na agenda hoje\" e o resumo do dia");
         runtime(a, core, col, "Câmera", Manifest.permission.CAMERA, "Olhar algo quando você pede. A imagem não é guardada.", "\"Olha isso\", ler placas e textos");

@@ -91,7 +91,7 @@ final class Vision {
         String mime = DocumentParser.mimeOf(name);
         String title = name.replaceAll("^.*[/\\\\]", "").replaceAll("\\.[^.]+$", "");
         try (Session ocr = open(); PageSource src = "application/pdf".equals(mime) ? new PdfSource(core.context.getCacheDir(), data) : new ImageSource(data)) {
-            if (ocr == null && !"application/pdf".equals(mime)) throw new IOException("para ler imagens, baixe \"" + ModelNames.READING + "\" em Ajustes › Dispositivos e atualizações › Armazenamento");
+            if (ocr == null && !"application/pdf".equals(mime)) throw new IOException(ModelNames.absent(ModelNames.READING));
             PageReader.Result r = new PageReader(ocr == null ? null : ocr.engine::read, MAX_PIXELS).read(title, mime, src, cancelled, progress);
             if (r.parsed.sections.isEmpty()) {
                 return "sem texto legível: " + title + (AppEdition.test() ? " — " + r.stats.summary() : "") + (r.stats.warnings.isEmpty() ? "" : ". " + r.stats.warnings.get(0));
@@ -130,11 +130,16 @@ final class Vision {
         }
     }
 
+    /** Scenes of one video described at the central: enough to tell what happens, few enough for the free allowance. */
+    static final int SCENES = 4;
+
     /**
      * Reads a video in steps, each with its own model and none at the same time: the scenes, the text on screen and the
-     * speech. A step whose model is missing is left out and said in {@code missing}; with none, nothing can be read.
+     * speech. A step that cannot be done is left out and said in {@code missing}; with none, nothing can be read. The scenes and the
+     * speech go to the central only when the owner allowed it for this video ({@code scenes}, {@code far}).
      */
-    VideoStory readVideo(Uri uri, List<String> missing, java.util.function.Consumer<String> progress, BooleanSupplier cancelled) throws Exception {
+    VideoStory readVideo(Uri uri, List<String> missing, java.util.function.Consumer<String> progress, BooleanSupplier cancelled,
+            tech.elonext.ai.nexus.NexusTranscriber far, boolean scenes) throws Exception {
         if (!core.ai.guardian.allow("vision")) throw new IOException("parei de olhar imagens depois de falhas seguidas; tente em alguns minutos");
         VideoStory story = new VideoStory();
         List<VisualAssistant.Frame> frames = VisualAssistant.distinctFrames(VideoFrames.sample(core.context, uri, 8, 768), 12, 8);
@@ -150,26 +155,37 @@ final class Vision {
                 core.ai.guardian.failure("vision", String.valueOf(e.getMessage()));
                 missing.add("as cenas (" + e.getMessage() + ")");
             } finally { working = null; }
-        } else missing.add("as cenas (falta instalar o entendimento de imagens)");
+        } else if (scenes) {
+            progress.accept("Olhando as cenas…");
+            int step = Math.max(1, (frames.size() + SCENES - 1) / SCENES);
+            try {
+                for (int i = 0; i < frames.size(); i += step) {
+                    if (cancelled.getAsBoolean()) return story;
+                    VisualAssistant.Frame f = frames.get(i);
+                    story.add(VideoStory.Kind.SEEN, f.timeMs, core.nexus.scene(f.image, "O que aparece nesta cena de um vídeo? Responda em uma frase curta, sem dizer quem é a pessoa."));
+                }
+            } catch (IOException e) { missing.add("parte das cenas (" + e.getMessage() + ")"); }
+        } else missing.add("as cenas (elas são descritas pela NEXUS, quando você permite)");
         if (ocrModel() != null) {
             progress.accept("Lendo o texto na tela…");
             try (Session ocr = open()) {
                 for (VisualAssistant.Frame f : frames) { if (cancelled.getAsBoolean()) return story; story.add(VideoStory.Kind.WRITTEN, f.timeMs, ocr.engine.read(f.image).text()); }
             } catch (IOException | RuntimeException e) { missing.add("o texto na tela (" + e.getMessage() + ")"); }
-        } else missing.add("o texto na tela (falta instalar a leitura de textos)");
-        if (core.voice().recognitionInstalled()) {
+        } else missing.add("o texto na tela (a leitura de textos não está nesta instalação)");
+        if (far != null || core.voice().recognitionInstalled()) {
             progress.accept("Ouvindo a fala…");
             try (tech.elonext.ai.voice.FileTranscriber.PcmSource src = AudioFileSource.open(core.context, uri)) {
-                for (tech.elonext.ai.voice.FileTranscriber.Segment s : core.voice().transcribeFile(src, null, cancelled)) story.length(s.endMs).add(VideoStory.Kind.SAID, s.startMs, s.text);
+                for (tech.elonext.ai.voice.FileTranscriber.Segment s : core.voice().transcribeFile(src, null, cancelled, far)) story.length(s.endMs).add(VideoStory.Kind.SAID, s.startMs, s.text);
+                if (far != null && far.stopped() != null) missing.add("parte da fala (" + far.stopped() + ")");
             } catch (IOException | RuntimeException e) { missing.add("a fala (" + e.getMessage() + ")"); }
-        } else missing.add("a fala (falta baixar a voz)");
+        } else missing.add("a fala (ela é transcrita pela NEXUS, quando você permite)");
         return story;
     }
 
     /** Reads the text of one image without storing anything (quick read). */
     OcrPage readImage(byte[] data) throws IOException {
         try (Session ocr = open()) {
-            if (ocr == null) throw new IOException("baixe \"" + ModelNames.READING + "\" em Ajustes › Dispositivos e atualizações › Armazenamento");
+            if (ocr == null) throw new IOException(ModelNames.absent(ModelNames.READING));
             RgbImage img = ImageSource.decode(data, MAX_PIXELS);
             return ocr.engine.read(img);
         }

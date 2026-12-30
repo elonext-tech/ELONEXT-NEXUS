@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import tech.elonext.ai.design.GhostGesture;
 import tech.elonext.ai.governor.BackgroundEngine.State;
 import tech.elonext.ai.design.AssistantState;
 import tech.elonext.ai.design.GhostState;
@@ -43,6 +44,9 @@ public final class VoiceService extends Service {
     private final tech.elonext.ai.design.Island island = new tech.elonext.ai.design.Island();
     private final Runnable again = this::refresh;
     private GhostOverlay over;
+    /** What was said last, only for the tone of the gesture that follows the answer. */
+    private String said;
+    private final java.util.List<AutoCloseable> news = new java.util.ArrayList<>();
     private boolean top;   // the last notification went to the top of the phone
     private tech.elonext.ai.core.Asked question;
     private boolean opened, ended;
@@ -57,8 +61,9 @@ public final class VoiceService extends Service {
     /** The notification says something else only when the owner has something else to do; every state passes here. */
     private final VoiceStack.View view = new VoiceStack.View() {
         @Override public void onState(String st) { main.post(VoiceService.this::refresh); }
-        @Override public void onStage(String s) { main.post(VoiceService.this::refresh); }
-        @Override public void onAnswer(tech.elonext.ai.core.Response r) { main.post(() -> { trouble = null; question = r.asked; card(r); }); outcome(tech.elonext.ai.design.RobotState.outcome(r)); if (r.asked != null) main.post(() -> { island.waits(android.os.SystemClock.uptimeMillis(), core.ai.left(r.asked)); refresh(); }); }
+        @Override public void onStage(String s) { main.post(() -> { refresh(); if (GhostGesture.searching(s)) gesture(GhostGesture.SEARCH); }); }
+        @Override public void onUser(String t) { main.post(() -> said = t); }
+        @Override public void onAnswer(tech.elonext.ai.core.Response r) { main.post(() -> { trouble = null; question = r.asked; card(r); GhostGesture g = GhostGesture.tone(said); said = null; if (over != null) over.afterwards(g != null ? g : GhostGesture.of(r)); }); outcome(tech.elonext.ai.design.RobotState.outcome(r)); if (r.asked != null) main.post(() -> { island.waits(android.os.SystemClock.uptimeMillis(), core.ai.left(r.asked)); refresh(); }); }
         @Override public void onLevel(double db, boolean speech) { GhostOverlay o = over; if (o != null) o.level((float) ((db + 55) / 40) * (speech ? 1f : 0.35f)); }
         @Override public void onSpeakLevel(float rms) { GhostOverlay o = over; if (o != null) o.level(rms * 4); }
         @Override public void onError(String m) { outcome(tech.elonext.ai.design.RobotState.ERROR); main.post(() -> notice(m)); }
@@ -147,7 +152,7 @@ public final class VoiceService extends Service {
         Core core = Core.get(c);
         core.ioThread.execute(() -> {
             if (core.voice().state() != State.STOPPED) return;
-            if (!core.voice().canBeCalled()) { offer(c, "Para me chamar pelo nome de novo, grave o nome em Ajustes › Voz e personalidade › Voz e fala ou instale o pacote Voz sem internet."); return; }
+            if (!core.voice().canBeCalled()) { offer(c, "Para me chamar pelo nome de novo, grave o nome em Ajustes › Voz e personalidade › Voz e fala."); return; }
             try { c.getApplicationContext().startForegroundService(new Intent(c, VoiceService.class).putExtra(BY_ITSELF, true)); }
             catch (RuntimeException e) { core.ai.audit.record("voice", "app", "a escuta não voltou sozinha: " + e.getClass().getSimpleName()); offer(c); }
         });
@@ -213,9 +218,30 @@ public final class VoiceService extends Service {
         if (s == GhostState.IDLE && (core.voice().state() == State.PAUSED || core.voice().muted())) s = GhostState.SILENT;
         boolean show = own && !ElxApp.visible && (s.open() || core.prefs.getBoolean(GhostOverlay.RESTING, false) || over != null && over.reading());
         if (!show) { if (over != null) over.show(null); return; }
-        if (over == null) over = new GhostOverlay(this, touch);
+        boolean first = over == null;
+        if (first) { over = new GhostOverlay(this, touch); listen(); }
         over.show(s);
+        if (first) over.gesture(GhostGesture.WELCOME);     // over the resting capsule only: what is under way is not covered
         if (s == GhostState.CONFIRM) { if (question == null) over.ask(); else over.ask(question); }
+    }
+
+    private void gesture(GhostGesture g) { if (over != null) over.gesture(g); }
+
+    /** What happens outside the conversation and the capsule tells: the network came back, a reminder, another device. */
+    private void listen() {
+        if (!news.isEmpty()) return;
+        boolean[] off = {!core.online()};
+        news.add(core.ai.events.subscribe(tech.elonext.ai.core.EventBus.NETWORK_CHANGED, "capsula", e -> {
+            boolean now = "true".equals(e.get("online"));
+            if (now && off[0]) main.post(() -> gesture(GhostGesture.BACK));
+            off[0] = !now;
+        }));
+        news.add(core.ai.events.subscribe(tech.elonext.ai.core.EventBus.REMINDER_DUE, "capsula", e -> main.post(() -> gesture(GhostGesture.REMINDER))));
+        news.add(core.ai.events.subscribe(Nexus.SYNCED, "capsula", e -> main.post(() -> gesture(e.getLong("received", 0) > 0 ? GhostGesture.MESSAGE : GhostGesture.SYNC))));
+    }
+    private void deaf() {
+        for (AutoCloseable a : news) try { a.close(); } catch (Exception e) { /* the bus is already closed */ }
+        news.clear();
     }
 
     private final GhostOverlay.Touch touch = new GhostOverlay.Touch() {
@@ -276,7 +302,10 @@ public final class VoiceService extends Service {
 
     private void toast(String m) { if (!ElxApp.visible) android.widget.Toast.makeText(getApplicationContext(), m, android.widget.Toast.LENGTH_LONG).show(); }
 
-    private void uncover(boolean now) { ElxApp.watcher = null; if (over != null) { if (now) over.show(null); else over.leave(); } over = null; }
+    private void uncover(boolean now) {
+        deaf();
+        ElxApp.watcher = null; if (over != null) { if (now) over.show(null); else over.leave(); } over = null;
+    }
 
     private Notification.Builder builder() {
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Escuta por voz", NotificationManager.IMPORTANCE_LOW));

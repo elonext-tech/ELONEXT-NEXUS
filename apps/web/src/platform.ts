@@ -1,3 +1,4 @@
+import { resolveCapability } from '@nexus/core/essentials/compatibility/index';
 import type { Command, TokenStore } from '@nexus/sdk-js';
 import { desktopCode } from '@nexus/core';
 /** O que muda entre navegador e computador. As telas não sabem em qual estão. */
@@ -33,7 +34,7 @@ export async function platform(): Promise<Platform> {
   const t = window.__TAURI__; if (!t) return browser;
   const info = await t.core.invoke<{ version?: string; os: 'windows' | 'linux' | 'macos'; server: string; commands: string[] }>('platform_info');
   return {
-    version: info.version, name: info.os, base: info.server, can: (n) => n === 'show_time' || info.commands.includes(n), needsConfirmation: (c) => c.confirm || ['open_site', 'open_app'].includes(c.name),
+    version: info.version, name: info.os, base: info.server, can: (n) => n === 'open_app' ? resolveCapability('open_app', { platform: info.os, openApp: info.commands.includes(n) ? 'ready' : 'unsupported' }).state === 'ready' : n === 'show_time' || info.commands.includes(n), needsConfirmation: (c) => c.confirm || ['open_site', 'open_app'].includes(c.name),
     token: vaultToken(t.core.invoke),
     files: { folders: () => t.core.invoke('folders'), pick: () => t.core.invoke('pick_folder'), forget: (path) => t.core.invoke('forget_folder', { path }), search: (query) => t.core.invoke('search_files', { query }), open: (path) => t.core.invoke('open_file', { path }) },
     background: { state: () => t.core.invoke('background'), keep: (on) => t.core.invoke('background_keep', { on }), start: (on) => t.core.invoke('background_start', { on }), quit: () => t.core.invoke('quit') },

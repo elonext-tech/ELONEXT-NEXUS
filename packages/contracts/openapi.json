@@ -3271,6 +3271,120 @@
     }
    }
   },
+  "/admin/v1/personality": {
+   "get": {
+    "summary": "Personalidade em vigor, estilos e revisões",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Muda a personalidade ou volta a uma revisão",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminPersonality"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/personality/preview": {
+   "post": {
+    "summary": "Mostra a regra de uma situação, sem chamar IA",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AdminPersonalityPreview"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/admin/v1/packs": {
    "get": {
     "summary": "Pacotes de dados e leituras de hoje",
@@ -4001,6 +4115,9 @@
      },
      "share_default": {
       "type": "boolean"
+     },
+     "personality": {
+      "$ref": "#/components/schemas/Personality"
      },
      "allow_training_providers": {
       "type": "boolean",
@@ -4747,6 +4864,142 @@
     },
     "required": [
      "totp"
+    ],
+    "additionalProperties": false
+   },
+   "Personality": {
+    "type": "object",
+    "properties": {
+     "style": {
+      "type": "string",
+      "maxLength": 20,
+      "enum": [
+       "equilibrado",
+       "cordial",
+       "bem_humorado",
+       "direto",
+       "didatico",
+       "tecnico",
+       "calmo",
+       "motivador",
+       "casual",
+       "formal"
+      ]
+     },
+     "humor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+     },
+     "vocative": {
+      "type": "string",
+      "maxLength": 20,
+      "enum": [
+       "none",
+       "meu_rei",
+       "meu_bem",
+       "minha_rainha",
+       "princesa",
+       "senhor",
+       "senhora",
+       "amigo",
+       "amiga",
+       "chefe",
+       "campeao",
+       "campea",
+       "nome"
+      ]
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 32
+     },
+     "vocative_consent": {
+      "type": "boolean",
+      "description": "Sem ele, o tratamento e o nome não são guardados."
+     }
+    },
+    "required": [],
+    "additionalProperties": false,
+    "description": "Como o TITAN conversa com esta conta. Objeto vazio volta ao padrão."
+   },
+   "AdminPersonality": {
+    "type": "object",
+    "properties": {
+     "expected_revision": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "enabled": {
+      "type": "boolean"
+     },
+     "default_style": {
+      "type": "string",
+      "maxLength": 20,
+      "enum": [
+       "equilibrado",
+       "cordial",
+       "bem_humorado",
+       "direto",
+       "didatico",
+       "tecnico",
+       "calmo",
+       "motivador",
+       "casual",
+       "formal"
+      ]
+     },
+     "max_humor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+     },
+     "allow_vocatives": {
+      "type": "boolean"
+     },
+     "rollback_to": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Volta a esta revisão, criando uma nova. Os outros campos não valem."
+     }
+    },
+    "required": [
+     "expected_revision"
+    ],
+    "additionalProperties": false
+   },
+   "AdminPersonalityPreview": {
+    "type": "object",
+    "properties": {
+     "situation": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 1
+     },
+     "style": {
+      "type": "string",
+      "maxLength": 20,
+      "enum": [
+       "equilibrado",
+       "cordial",
+       "bem_humorado",
+       "direto",
+       "didatico",
+       "tecnico",
+       "calmo",
+       "motivador",
+       "casual",
+       "formal"
+      ]
+     },
+     "humor": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2
+     }
+    },
+    "required": [
+     "situation"
     ],
     "additionalProperties": false
    },

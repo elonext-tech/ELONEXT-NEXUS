@@ -73,7 +73,7 @@ import java.util.Set;
  * nothing is decorative. Work runs on Core's threads and results are posted back to the UI thread.
  */
 public final class MainActivity extends Activity {
-    private static final int REQ_DOC = 10, REQ_MODEL = 11, REQ_EXPORT = 12, REQ_IMPORT_MEM = 13, REQ_MIC = 14, REQ_NOTIF = 15, REQ_READ_IMAGE = 16, REQ_UNDERSTAND = 17, REQ_VIDEO = 18, REQ_PLUGIN = 19, REQ_SAVE_DOC = 20, REQ_ATTACH = 21, REQ_ENROLL = 22, REQ_SCREEN = 24, REQ_ORGANIZE = 25;
+    private static final int REQ_DOC = 10, REQ_EXPORT = 12, REQ_IMPORT_MEM = 13, REQ_MIC = 14, REQ_NOTIF = 15, REQ_READ_IMAGE = 16, REQ_UNDERSTAND = 17, REQ_VIDEO = 18, REQ_SAVE_DOC = 20, REQ_ATTACH = 21, REQ_ENROLL = 22, REQ_SCREEN = 24, REQ_ORGANIZE = 25;
     static final int REQ_AUDIO = 23, REQ_SKILLS_IN = 27, REQ_LOCATION = 28;
     /** Set while a picker opened from the chat is open: its result is answered in the chat instead of a dialog. */
     private boolean attachFromChat;
@@ -104,7 +104,6 @@ public final class MainActivity extends Activity {
     private final java.util.ArrayDeque<String> trail = new java.util.ArrayDeque<>();
     private final Map<String, Integer> scrolls = new java.util.HashMap<>();
     private String current = "";
-    private String pendingModelImport;
 
     // Chat state survives screen switches.
     private View chatView;
@@ -115,7 +114,6 @@ public final class MainActivity extends Activity {
     private String draft = "";
     private boolean busy;
 
-    private final Map<String, String> downloadStatus = new LinkedHashMap<>();
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -750,16 +748,6 @@ public final class MainActivity extends Activity {
 
     boolean hasMic() { return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
 
-    /** The optional voice packs that are not on this phone. Nothing depends on them: Android's own hearing and voice serve without them. */
-    List<ModelSpec> voiceParts() {
-        List<String> ids = new ArrayList<>();
-        if (!core.voice().recognitionInstalled()) { ids.add(VoiceStack.VAD); ids.add(VoiceStack.ASR_ORDER.get(0)); }
-        if (!core.voice().speechInstalled()) ids.add(VoiceStack.TTS_ORDER.get(0));
-        return ids.isEmpty() ? Collections.emptyList() : ModelPacks.missing(ModelPacks.withDependencies(core.catalog, ids), this::isInstalled);
-    }
-
-    static long downloads(List<ModelSpec> l) { long n = 0; for (ModelSpec s : l) n += s.downloadBytes(); return n; }
-
     void withMic(Runnable then) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { then.run(); return; }
         afterMic = then;
@@ -1342,7 +1330,7 @@ public final class MainActivity extends Activity {
     }
 
     private static final String PHONE_ASK = "Usar o reconhecimento do celular?", PHONE_TERMS = "O reconhecimento deste celular pode enviar o som do que você fala pela internet ao fabricante ou ao Google. "
-        + "Vale quando você toca para falar aqui, na bolha ou no atalho, e enquanto a conversa estiver aberta. O som do ambiente antes do toque não vai.\n\nPara ouvir sem internet, instale o pacote Voz sem internet em Ajustes › Dispositivos e atualizações › Armazenamento. Dá para desligar em Ajustes › Voz e personalidade.";
+        + "Vale quando você toca para falar aqui, na bolha ou no atalho, e enquanto a conversa estiver aberta. O som do ambiente antes do toque não vai.\n\nDá para desligar em Ajustes › Voz e personalidade.";
 
     /** Nobody can hear yet: what the owner can allow or install, one question at a time, or the reason and writing. */
     private void needEars() {
@@ -1356,7 +1344,7 @@ public final class MainActivity extends Activity {
     }
 
     private void cannotHear() {
-        ended(tech.elonext.ai.design.RobotState.ERROR, "Não consigo ouvir agora: " + core.voice().whyDeaf() + ". Instale Voz sem internet em Ajustes › Dispositivos e atualizações › Armazenamento ou escreva em Texto.");
+        ended(tech.elonext.ai.design.RobotState.ERROR, "Não consigo ouvir agora: " + core.voice().whyDeaf() + ". Você também pode escrever em Texto.");
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
@@ -1405,14 +1393,12 @@ public final class MainActivity extends Activity {
         VoiceStack vs = core.voice();
         voiceState = Ui.label(this, vs.listening() ? "Microfone ligado" : "Microfone desligado");
         Ui.add(col, Ui.card(this, voiceState));
-        Ui.add(col, Ui.card(this, Ui.muted(this, "Como ouço você"), Ui.body(this, howHeard(vs)), vs.canBeCalled() ? null : Ui.muted(this, VoiceStack.CALL_NEEDS_PACK),
-            vs.phoneEars.support() == PhoneEars.Support.DOWNLOADABLE ? Ui.actions(this, Ui.button(this, "Baixar o português do Android", false, v -> { toast("O Android vai pedir para baixar o português."); vs.phoneEars.bring(ok -> { if (ok) { vs.earsChanged(); toast("Português do Android instalado."); refresh(); } }); })) : null));
+        Ui.add(col, Ui.card(this, Ui.muted(this, "Como ouço você"), Ui.body(this, howHeard(vs)), vs.canBeCalled() ? null : Ui.muted(this, VoiceStack.CALL_NEEDS_PACK)));
         if (vs.phoneEars.usual() != null) col.addView(Ui.switchRow(this, 0, "Reconhecimento do celular", on -> on ? "Pode enviar a sua fala ao fabricante ou ao Google" : "Desligado", vs.phoneEars.allowed(), on -> {
             if (!on) { vs.allowPhone(false); return; }
             Ui.confirm(this, PHONE_ASK, PHONE_TERMS, "Usar o do celular", () -> { vs.allowPhone(true); refresh(); });
             refresh();      // it stays off until the yes
         }));
-        for (ModelSpec s : core.catalog) if (s.pack != null && !isInstalled(s.id)) Ui.add(col, modelCard(s));
         boolean running = vs.handsFree(), paused = vs.pausedByOwner();
         Ui.add(col, Ui.actions(this,
             paused ? Ui.button(this, "Continuar", true, v -> { core.voice().resume(); content.postDelayed(this::refresh, 400); })
@@ -1441,7 +1427,7 @@ public final class MainActivity extends Activity {
     }
 
     private static String howHeard(VoiceStack vs) {
-        if (vs.recognitionInstalled()) return "Com o pacote Voz sem internet. O som fica no celular.";
+        if (vs.recognitionInstalled()) return "Sem internet. O som fica no celular.";
         tech.elonext.ai.voice.EarLadder.Ear e = vs.ears.first(true);
         Boolean phone = e == null || "nexus".equals(e.id()) ? vs.phoneEars.turnBy() : Boolean.valueOf(e.local());
         if (phone != null) return phone ? "Com o reconhecimento do Android, sem o som sair do celular." : "Com o reconhecimento do celular, que pode usar a internet. Você autorizou.";
@@ -1507,7 +1493,7 @@ public final class MainActivity extends Activity {
     /** Which voice answers now, without calling TITAN what is not. */
     static String voiceNow(VoiceStack v) {
         String n = v.voiceName();
-        return tech.elonext.ai.voice.Titan.NAME.equals(n) ? "TITAN: grave e firme, sem internet." : !v.speechInstalled() ? "Agora uso a voz do celular. A TITAN vem no pacote Voz TITAN, opcional."
+        return tech.elonext.ai.voice.Titan.NAME.equals(n) ? "TITAN: grave e firme, sem internet." : !v.speechInstalled() ? "Agora uso a voz do celular: a TITAN não está nesta instalação."
             : VoiceStack.PHONE_VOICE.equals(n) ? "A última resposta saiu na voz do celular: a voz instalada não falou." : "Agora uso uma voz adicional instalada, não a TITAN.";
     }
 
@@ -1664,7 +1650,7 @@ public final class MainActivity extends Activity {
         voiceState = Ui.muted(this, "");
         col.addView(voiceState);
         if (!vs.speakerInstalled()) {
-            Ui.add(col, Ui.card(this, Ui.body(this, "Para o ELONEXT reconhecer a sua voz e ignorar as outras, baixe \"Reconhecer a sua voz\" em Ajustes › Dispositivos e atualizações › Armazenamento.")));
+            Ui.add(col, Ui.card(this, Ui.body(this, ModelNames.absent("Reconhecer a sua voz"))));
         } else {
             SpeakerGate gate = vs.speakerGate();
             Ui.add(col, Ui.card(this, Ui.body(this, (gate == null ? "Voz não cadastrada. O cadastro é uma gravação só: fique em silêncio um instante e fale naturalmente por cerca de 10 segundos." : "Voz cadastrada" + (AppEdition.test() ? " (" + gate.enrollmentSamples() + " trechos" + (gate.adaptedSamples() > 0 ? ", " + gate.adaptedSamples() + " melhorias autorizadas" : "") + ")" : "") + ". Ela fica protegida neste celular.")
@@ -1936,7 +1922,7 @@ public final class MainActivity extends Activity {
             startActivityForResult(i, REQ_DOC);
         })));
         Ui.add(col, Ui.fold(this, "O que posso importar", d -> d.addView(Ui.muted(this, "PDF, Word, Excel, EPUB, imagens, páginas da web e arquivos de texto, dados ou código. Tudo fica neste celular. "
-            + (ocr ? "Páginas digitalizadas e imagens também são lidas." : "Para ler imagens e páginas digitalizadas, baixe a leitura de textos em Ajustes › Dispositivos e atualizações › Armazenamento.")))));
+            + (ocr ? "Páginas digitalizadas e imagens também são lidas." : ModelNames.absent(ModelNames.READING))))));
         // T43: organize a folder the owner picks; a plan first, nothing moves before "Organizar", and it can be undone.
         Ui.add(col, Ui.fold(this, "Organizar uma pasta", d -> {
             d.addView(Ui.muted(this, "Escolha uma pasta e o ELONEXT sugere pastas por projeto ou tipo e nomes mais claros. Nada é movido antes da sua confirmação, nada é apagado e dá para desfazer."));
@@ -2005,23 +1991,21 @@ public final class MainActivity extends Activity {
         View[] root = new View[1];
         LinearLayout col = page(root);
         boolean ocr = core.vision().ocrModel() != null;
-        col.addView(Ui.muted(this, "Leio o texto de imagens, telas e vídeos e transcrevo áudio, tudo no celular. Para descrever uma imagem, envio uma cópia reduzida à NEXUS, só quando você pede e permite."));
+        col.addView(Ui.muted(this, "Leio o texto de imagens, telas e vídeos e transcrevo áudio. A leitura de textos acontece no celular. Para descrever uma imagem ou transcrever um arquivo, uso a NEXUS, só quando você pede e permite."));
         Ui.add(col, Ui.button(this, "Olhar com a câmera", true, v -> startActivity(VisionActivity.intent(this, VisionAnswer.missing(core, "look") == null ? "look" : "read", "back", null))));
         Ui.add(col, Ui.actions(this, Ui.button(this, "Entender imagem", false, v ->
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_UNDERSTAND)), Ui.button(this, "Ler texto de imagem", false, v -> {
-            if (!ocr) { Ui.info(this, "Falta instalar", "Para ler imagens, baixe \"" + ModelNames.READING + "\" em Ajustes › Dispositivos e atualizações › Armazenamento."); return; }
+            if (!ocr) { Ui.info(this, "Aplicativo incompleto", ModelNames.absent(ModelNames.READING)); return; }
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_READ_IMAGE);
         }), Ui.button(this, "Ler a tela", false, v -> {
-            if (!ocr) { Ui.info(this, "Falta instalar", "Para ler a tela, baixe \"" + ModelNames.READING + "\" em Ajustes › Dispositivos e atualizações › Armazenamento."); return; }
+            if (!ocr) { Ui.info(this, "Aplicativo incompleto", ModelNames.absent(ModelNames.READING)); return; }
             Ui.info(this, "Ler a tela uma vez", "O Android vai perguntar o que compartilhar. Escolha um app (ou a tela inteira e abra o app em 1 segundo). O ELONEXT tira uma imagem, para a captura na hora e analisa no aparelho; a imagem não é guardada.");
             android.media.projection.MediaProjectionManager pm = getSystemService(android.media.projection.MediaProjectionManager.class);
             startActivityForResult(pm.createScreenCaptureIntent(), REQ_SCREEN);
         }), Ui.button(this, "Transcrever áudio", false, v -> {
-            if (!core.voice().recognitionInstalled()) { Ui.info(this, "Falta instalar", "Para transcrever, instale o pacote Voz sem internet em Ajustes › Dispositivos e atualizações › Armazenamento."); return; }
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), REQ_AUDIO);
+            core.nexus.consentFile(this, false, () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), REQ_AUDIO));
         }), Ui.button(this, "Ler vídeo", false, v -> {
-            if (!ocr && !core.voice().recognitionInstalled()) { Ui.info(this, "Falta instalar", "Para ler vídeos, baixe a leitura de textos ou o pacote Voz sem internet em Ajustes › Dispositivos e atualizações › Armazenamento."); return; }
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"), REQ_VIDEO);
+            core.nexus.consentFile(this, true, () -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*"), REQ_VIDEO));
         })));
         core.pictures.list(this, col, "Imagens");
         return root[0];
@@ -2116,7 +2100,7 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ Armazenamento
 
-    /** What the app really takes on this phone, what can be cleaned, and the small optional parts. */
+    /** What the app really takes on this phone and what can be cleaned. Nothing is fetched here: what is needed came in the app. */
     private View storage() {
         View[] root = new View[1];
         LinearLayout col = page(root);
@@ -2132,8 +2116,8 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 sizes.removeView(wait);
-                sizes.addView(Ui.listRow(this, R.drawable.ic_modules, "Aplicativo", Ui.size(app) + ", com a leitura de textos e o rosto", null, null));
-                sizes.addView(Ui.listRow(this, R.drawable.ic_model, "Pacotes e partes baixadas", Ui.size(parts), null, null));
+                sizes.addView(Ui.listRow(this, R.drawable.ic_modules, "Aplicativo", Ui.size(app) + ", com a voz TITAN, a leitura de textos e a câmera", null, null));
+                sizes.addView(Ui.listRow(this, R.drawable.ic_model, "Partes em uso, copiadas do aplicativo", Ui.size(parts), null, null));
                 sizes.addView(Ui.listRow(this, R.drawable.ic_memory, "Seus dados", Ui.size(yours) + " de memórias, conversas, documentos e ajustes", null, null));
                 sizes.addView(Ui.listRow(this, R.drawable.ic_repeat, "Temporários", Ui.size(temp + answers) + ", com limpeza automática", null, null));
                 sizes.addView(Ui.listRow(this, R.drawable.ic_check, "Livre no celular", Ui.size(free), null, null));
@@ -2149,27 +2133,16 @@ public final class MainActivity extends Activity {
         col.addView(Ui.muted(this, "Limpa só cópias temporárias e respostas guardadas da NEXUS. Suas memórias, conversas e documentos não são tocados. Sozinho, eu mantenho até " + Ui.size(tech.elonext.ai.storage.TempFiles.LIMIT) + " de temporários e " + Ui.size(Nexus.ANSWERS) + " de respostas."));
         freeSpace(col);
 
-        col.addView(Ui.section(this, "Pacotes opcionais"));
-        col.addView(Ui.muted(this, "Nada aqui é obrigatório. Sem eles, uso o reconhecimento e a voz do próprio celular."));
-        for (ModelSpec s : core.catalog) if (s.pack != null) Ui.add(col, modelCard(s));
-
-        // What came in the app is not listed: it cannot be removed. A second engine for the same job is offered only where none came.
-        java.util.Set<String> covered = new java.util.HashSet<>();
-        for (ModelSpec s : core.catalog) if (core.installer.comesInApp(s.id)) covered.add(s.role);
-        List<ModelSpec> parts = new ArrayList<>();
-        for (ModelSpec s : core.catalog) {
-            ModelInstaller.State st = core.installer.state(s.id);
-            if (s.pack == null && !core.installer.comesInApp(s.id) && (st != ModelInstaller.State.AVAILABLE || downloadStatus.containsKey(s.id) || !covered.contains(s.role) && !s.packs.isEmpty())) parts.add(s);
-        }
-        if (!parts.isEmpty()) col.addView(Ui.section(this, "Recursos do celular"));
-        for (ModelSpec s : parts) Ui.add(col, modelCard(s));
+        // Only what an older version left on this phone and still serves: it can go, and nothing here brings it back.
+        List<ModelSpec> old = new ArrayList<>();
+        for (ModelSpec s : core.catalog) if (!core.factory.carries(s.id) && core.installer.state(s.id) == ModelInstaller.State.INSTALLED) old.add(s);
+        if (!old.isEmpty()) col.addView(Ui.section(this, "De uma versão anterior"));
+        for (ModelSpec s : old) Ui.add(col, modelCard(s));
         for (tech.elonext.ai.knowledge.packs.PackView p : core.packs.views(core.packCatalog)) Ui.add(col, Ui.card(this, Ui.label(this, p.name), Ui.muted(this, "Conteúdo que você trouxe, " + Ui.size(p.bytes)),
             Ui.actions(this, Ui.danger(this, "Remover", v -> Ui.confirm(this, "Remover " + p.name, "Apaga este conteúdo do celular. Suas memórias e documentos não mudam.", "Remover", () -> core.ioThread.execute(() -> {
                 try { core.packs.remove(p.id, core.packCatalog); } catch (Exception e) { toast("Não consegui: " + e.getMessage()); }
                 refresh();
             }))))));
-        col.addView(Ui.switchRow(this, R.drawable.ic_wifi, "Baixar apenas por Wi-Fi", on -> on ? "Não usa os dados móveis" : "Pode usar os dados móveis", core.prefs.getBoolean("models_wifi_only", true),
-            on -> core.prefs.edit().putBoolean("models_wifi_only", on).apply()));
         col.addView(Ui.fold(this, R.drawable.ic_modules, "Onde ficam os recursos", Ui.size(core.installer.dir().getUsableSpace()) + " livres", this::modelStorage));
         return root[0];
     }
@@ -2189,7 +2162,7 @@ public final class MainActivity extends Activity {
         if (total < 50L << 20) return;
         StringBuilder what = new StringBuilder();
         for (ModelSpec s : spare) { what.append("\n• ").append(title(s)).append(", ").append(Ui.size(s.sizeBytes)); }
-        if (left > 0) what.append("\n• Cópias antigas e downloads incompletos, ").append(Ui.size(left));
+        if (left > 0) what.append("\n• Cópias antigas e arquivos incompletos, ").append(Ui.size(left));
         Ui.add(col, Ui.card(this, Ui.label(this, "Liberar " + Ui.size(total)), Ui.muted(this, "Partes que o aplicativo não usa mais e cópias que sobraram. Suas memórias, conversas e ajustes não são tocados."),
             Ui.actions(this, Ui.button(this, "Ver e liberar", true, v -> Ui.confirm(this, "Liberar " + Ui.size(total), "Serão apagados do celular:" + what, "Liberar", () -> core.ioThread.execute(() -> {
                 core.engines.unloadAll();
@@ -2224,7 +2197,7 @@ public final class MainActivity extends Activity {
     }
 
     private void modelStorage(LinearLayout col) {
-        col.addView(Ui.muted(this, (AppEdition.test() ? "Agora: " + core.installer.dir() + ". " : "") + "Você pode mudar os recursos baixados de pasta. Copio e confiro cada um antes de apagar o original; se algo falhar, nada muda. Versões anteriores guardadas não são levadas."));
+        col.addView(Ui.muted(this, (AppEdition.test() ? "Agora: " + core.installer.dir() + ". " : "") + "Você pode mudar os recursos de pasta. Copio e confiro cada um antes de apagar o original; se algo falhar, nada muda. Versões anteriores guardadas não são levadas."));
         java.util.List<android.view.View> folderButtons = new java.util.ArrayList<>();
         for (java.util.Map.Entry<String, File> e : Core.modelFolders(this).entrySet()) {
             File target = e.getValue();
@@ -2244,7 +2217,7 @@ public final class MainActivity extends Activity {
                 });
             }));
         }
-        folderButtons.add(Ui.button(this, "Procurar recursos já baixados nesta pasta", false, v -> core.ioThread.execute(() -> {
+        folderButtons.add(Ui.button(this, "Procurar recursos nesta pasta", false, v -> core.ioThread.execute(() -> {
             try {
                 java.util.List<String> found = core.installer.recover(core.fullCatalog);
                 toast(found.isEmpty() ? "Não achei nada novo nesta pasta." : "Recuperados e conferidos: " + String.join(", ", found));
@@ -2254,17 +2227,8 @@ public final class MainActivity extends Activity {
         Ui.add(col, Ui.actions(this, folderButtons.toArray(new android.view.View[0])));
     }
 
-    /** What came inside the app and is still being put in place counts as here: it is not offered for download. */
-    private boolean isInstalled(String id) { return core.installer.state(id) == ModelInstaller.State.INSTALLED || core.factory.coming(id); }
-
     /** The test edition names the file; the official one says what it is for. */
     private static String title(ModelSpec s) { return AppEdition.test() ? s.name : ModelNames.of(s); }
-
-    private static String names(List<ModelSpec> models) {
-        List<String> n = new ArrayList<>();
-        for (ModelSpec s : models) n.add(title(s));
-        return String.join(", ", n);
-    }
 
     private static String roleName(String role) {
         switch (role == null ? "" : role) {
@@ -2289,75 +2253,27 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** On the phone: what it really takes. Not yet: what crosses the network and what it will take. */
-    private String taken(ModelSpec s, ModelInstaller.State st) {
-        String at = st == ModelInstaller.State.INSTALLED ? core.installer.installedPath(s.id) : null;
-        if (at != null) { File f = new File(at); return "ocupa " + Ui.size(f.isDirectory() ? dirSize(f) : f.length()); }
-        return s.pack == null ? Ui.size(s.sizeBytes) : Ui.size(s.downloadBytes()) + " para baixar, " + Ui.size(s.sizeBytes) + " depois de instalado";
-    }
-
-    private static String purpose(ModelSpec s) {
-        return "asr".equals(s.role) ? "Ouço melhor, sem internet, e você pode me chamar pelo nome com a tela apagada." : "As vozes próprias do ELONEXT, sem internet. Sem elas, respondo com a voz do celular.";
-    }
-
+    /** Something an older version brought and still works: what it is, what it takes, and the way out. */
     private View modelCard(ModelSpec s) {
-        ModelInstaller.State st = core.installer.state(s.id);
-        String status = downloadStatus.get(s.id);
+        String at = core.installer.installedPath(s.id);
+        File f = at == null ? null : new File(at);
         LinearLayout c = Ui.card(this);
-        c.addView(Ui.label(this, title(s) + (s.experimental ? " (experimental)" : "")));
-        c.addView(Ui.muted(this, (core.installer.comesInApp(s.id) ? "Faz parte do aplicativo" : capital(stateName(st)) + ", " + taken(s, st)) + (st == ModelInstaller.State.PAUSED ? " (" + Ui.size(core.installer.partialBytes(s)) + " baixados)" : "")));
-        if (s.pack != null) c.addView(Ui.muted(this, purpose(s)));
-        ProgressBar bar = Ui.progress(this);
-        TextView line = Ui.muted(this, status == null ? "" : status);
-        if (status != null) { c.addView(bar); c.addView(line); }
-        List<View> buttons = new ArrayList<>(), more = new ArrayList<>();
-        if (st == ModelInstaller.State.DOWNLOADING) buttons.add(Ui.button(this, "Pausar", false, v -> core.installer.pause(s.id)));
-        else if (st != ModelInstaller.State.INSTALLED) {
-            buttons.add(Ui.button(this, st == ModelInstaller.State.PAUSED ? "Continuar" : "Instalar", true, v -> install(s)));
-            // A multi-file model is verified file by file only through the download; a single file can be imported.
-            if (!s.isBundle()) more.add(Ui.button(this, "Importar arquivo", false, v -> { pendingModelImport = s.id; startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_MODEL); }));
-        } else {
-            // The manifest lists a different version than the one verified on the device: offer it; the current
-            // version stays usable and is kept for "Reverter" (ModelInstaller.updateAvailable).
-            if (core.installer.updateAvailable(s)) {
-                c.addView(Ui.muted(this, "Há uma versão nova. A atual continua em uso até a nova ser conferida."));
-                buttons.add(Ui.button(this, "Atualizar", true, v -> installAll(Collections.singletonList(s), title(s))));
-            }
-            if (!core.installer.comesInApp(s.id)) more.add(Ui.button(this, "Verificar", false, v -> verify(s)));
-            if (!core.installer.comesInApp(s.id)) {
-            more.add(Ui.button(this, "Voltar à versão anterior", false, v -> core.ioThread.execute(() -> {
-                try { toast(core.installer.rollback(s) ? "Versão anterior restaurada." : "Não há versão anterior guardada."); } catch (Exception e) { toast("Não consegui: " + e.getMessage()); }
-                refresh();
-            })));
-            List<ModelSpec> needing = ModelPacks.dependents(core.catalog, s.id, this::isInstalled);
-            String breaks = needing.isEmpty() ? "" : " Deixam de funcionar sem ele: " + names(needing) + ".";
-            more.add(Ui.danger(this, "Remover", v -> Ui.confirm(this, "Remover recurso", "Apaga " + Ui.size(s.sizeBytes) + " do aparelho. Pode ser instalado de novo depois." + breaks, "Remover", () -> core.ioThread.execute(() -> {
+        c.addView(Ui.label(this, title(s)));
+        c.addView(Ui.muted(this, "Continua funcionando. Ocupa " + Ui.size(f == null ? s.sizeBytes : f.isDirectory() ? dirSize(f) : f.length()) + "."));
+        c.addView(Ui.actions(this, Ui.button(this, "Verificar", false, v -> verify(s)), Ui.danger(this, "Remover", v -> Ui.confirm(this, "Remover recurso",
+            "Apaga " + Ui.size(s.sizeBytes) + " do celular e não volta: as versões novas usam o que vem no aplicativo, o próprio celular e a NEXUS.", "Remover", () -> core.ioThread.execute(() -> {
                 core.engines.unloadAll();
                 try { core.installer.remove(s); } catch (Exception e) { toast("Não consegui: " + e.getMessage()); }
                 core.voice().unloadIfIdle();
                 core.voice().earsChanged();
                 refresh();
-            }))));
-            }
-        }
-        if (!buttons.isEmpty()) c.addView(Ui.actions(this, buttons.toArray(new View[0])));
+            })))));
         c.addView(Ui.fold(this, "Detalhes", d -> {
-            d.addView(Ui.muted(this, roleName(s.role) + " · " + Ui.size(s.sizeBytes) + (AppEdition.test() ? " · RAM ~" + s.ramMb + " MB" + (s.quantization.isEmpty() ? "" : " · " + s.quantization) : " · " + s.name) + " · licença " + s.license + " · " + stateName(st)
-            + (st == ModelInstaller.State.PAUSED ? " (" + Ui.size(core.installer.partialBytes(s)) + " baixados)" : "")));
-            if (AppEdition.test()) {
-                if (!s.notes.isEmpty()) d.addView(Ui.muted(this, s.notes));
-                benchmarkLine(d, s);
-            }
-            d.addView(Ui.actions(this, more.toArray(new View[0])));
+            d.addView(Ui.muted(this, roleName(s.role) + " · " + (AppEdition.test() ? "RAM ~" + s.ramMb + " MB" + (s.quantization.isEmpty() ? "" : " · " + s.quantization) : s.name) + " · licença " + s.license));
+            if (AppEdition.test()) { if (!s.notes.isEmpty()) d.addView(Ui.muted(this, s.notes)); benchmarkLine(d, s); }
         }));
-        if (status != null) {
-            String[] p = status.split(" ");
-            try { bar.setProgress((int) (Double.parseDouble(p[0].replace("%", "").replace(',', '.')) * 10)); } catch (NumberFormatException ignored) { bar.setIndeterminate(true); }
-        }
         return c;
     }
-
-    private static String capital(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
 
     private void benchmarkLine(LinearLayout c, ModelSpec s) {
         tech.elonext.ai.storage.Db.Row r = core.db.first("SELECT benchmark FROM model_registry WHERE id = ?", s.id);
@@ -2367,96 +2283,12 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static String stateName(ModelInstaller.State s) {
-        switch (s) {
-            case INSTALLED: return "instalado";
-            case DOWNLOADING: return "baixando";
-            case PAUSED: return "pausado";
-            case VERIFYING: return "verificando";
-            case FAILED: return "falhou";
-            default: return "disponível";
-        }
-    }
-
-    /** Installs a model with the dependencies it is missing (the voices need the phoneme data first). */
-    private void install(ModelSpec s) {
-        List<ModelSpec> chain = ModelPacks.missing(ModelPacks.withDependencies(core.catalog, Collections.singletonList(s.id)), this::isInstalled);
-        if (chain.size() <= 1) { installAll(chain.isEmpty() ? Collections.singletonList(s) : chain, title(s)); return; }
-        List<ModelSpec> deps = new ArrayList<>(chain.subList(0, chain.size() - 1));
-        Ui.confirm(this, "Instalar junto", title(s) + " precisa também de: " + names(deps) + ". Instalar tudo (" + Ui.size(ModelPacks.bytes(chain)) + ")?", "Instalar", () -> installAll(chain, title(s)));
-    }
-
-    /** Downloads and verifies the models one after another; stops at the first pause or failure. */
-    void installAll(List<ModelSpec> chain, String label) {
-        long need = 0, fetch = 0;
-        for (ModelSpec s : chain) {
-            if (s.pack != null && !core.nexus.client.registered()) {
-                Ui.confirm(this, "Conecte à NEXUS", "Os pacotes de voz vêm da NEXUS, a central do ELONEXT. Conecte a sua conta e volte aqui para baixar.", "Conectar", () -> show(Navigation.NEXUS));
-                return;
-            }
-            fetch += s.downloadBytes() - core.installer.partialBytes(s);
-            need += (s.pack == null ? 0 : s.sizeBytes) + s.downloadBytes() - core.installer.partialBytes(s);
-        }
-        if (getFilesDir().getUsableSpace() < need + (256L << 20)) { Ui.info(this, "Sem espaço", "Preciso de " + Ui.size(need + (256L << 20)) + " livres. Libere espaço e tente de novo."); return; }
-        if (!ModelPacks.fitsBudget(core.installer.usedBytes(), need)) {
-            Ui.info(this, "Limite de espaço", label + " passaria do limite de " + Ui.size(ModelPacks.modelBudgetBytes()) + " reservado para isso (em uso: " + Ui.size(core.installer.usedBytes()) + "). Remova algum recurso antes.");
-            return;
-        }
-        final long total = fetch;
-        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-        Runnable go = () -> {
-            for (ModelSpec s : chain) downloadStatus.put(s.id, "na fila");
-            refresh();
-            core.downloads.execute(() -> {
-                int done = 0;
-                for (ModelSpec s : chain) {
-                    downloadStatus.put(s.id, "0% iniciando");
-                    refresh();
-                    final long[] last = {0};
-                    try {
-                        core.installer.download(s, (id, got, size) -> {
-                            long now = System.currentTimeMillis();
-                            if (now - last[0] < 500) return;
-                            last[0] = now;
-                            // Left the Wi-Fi halfway: stops here and keeps what was downloaded.
-                            if (cm != null && core.prefs.getBoolean("models_wifi_only", true) && cm.isActiveNetworkMetered()) core.installer.pause(id);
-                            downloadStatus.put(id, String.format(Locale.ROOT, "%.1f%% %s de %s", size > 0 ? got * 100.0 / size : 0, Ui.size(got), Ui.size(size)));
-                            if (Navigation.STORAGE.equals(current)) refresh();
-                        });
-                        downloadStatus.remove(s.id);
-                        done++;
-                    } catch (InterruptedIOException e) {
-                        for (ModelSpec r : chain) downloadStatus.remove(r.id);
-                        toast("Download pausado. Você pode continuar depois.");
-                        refresh();
-                        return;
-                    } catch (Exception e) {
-                        for (ModelSpec r : chain) downloadStatus.remove(r.id);
-                        toast("Não baixei " + title(s) + ": " + e.getMessage() + (done > 0 ? " O que já chegou continua instalado." : ""));
-                        refresh();
-                        return;
-                    }
-                }
-                core.indexPending();
-                core.voice().earsChanged();
-                toast(chain.size() == 1 ? "Instalado e conferido: " + label + "." : "Tudo instalado e conferido: " + label + ".");
-                refresh();
-            });
-        };
-        if (cm != null && cm.isActiveNetworkMetered() && core.prefs.getBoolean("models_wifi_only", true))
-            Ui.info(this, "Esperando o Wi-Fi", "\"Baixar só no Wi-Fi\" está ligado e esta rede cobra por uso. Conecte ao Wi-Fi ou desligue a opção em Ajustes › Dispositivos e atualizações › Armazenamento. Faltam " + Ui.size(total) + ".");
-        else if (cm != null && cm.isActiveNetworkMetered())
-            Ui.confirm(this, "Rede móvel", "Você está numa rede com cobrança por uso. Baixar " + Ui.size(total) + " mesmo assim?", "Baixar", go);
-        else go.run();
-    }
-
     private void verify(ModelSpec s) {
         toast("Conferindo " + title(s) + "…");
         core.ioThread.execute(() -> {
             try {
                 List<String> problems = core.installer.verifyInstalled(s);
-                toast(problems.isEmpty() ? "Está tudo certo com este arquivo."
-                    : "Arquivo com defeito" + (AppEdition.test() ? " (" + String.join("; ", problems) + ")" : "") + ". Remova e instale de novo.");
+                toast(problems.isEmpty() ? "Está tudo certo com este arquivo." : "Arquivo com defeito" + (AppEdition.test() ? " (" + String.join("; ", problems) + ")" : "") + ". Pode remover: o aplicativo continua sem ele.");
             } catch (Exception e) { toast("Não consegui: " + e.getMessage()); }
         });
     }
@@ -2652,7 +2484,6 @@ public final class MainActivity extends Activity {
         col.addView(Ui.section(this, "Extensões"));
         col.addView(Ui.body(this, "Frases novas para o que o ELONEXT já sabe fazer."));
         Ui.add(col, Ui.fold(this, "O que é uma extensão", d -> d.addView(Ui.muted(this, "Um arquivo que me ensina frases novas para o que eu já faço. Não contém código. Só funciona depois que você ativa, e para se uma atualização pedir mais permissões."))));
-        Ui.add(col, Ui.button(this, "Instalar de um arquivo", false, v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_PLUGIN)));
         for (tech.elonext.ai.agent.Plugins.Plugin p : core.ai.plugins.list()) {
             // Lifecycle changes are audited inside Plugins; the screen only shows the real state and its reason.
             tech.elonext.ai.agent.Plugins.State st = p.state;
@@ -2675,7 +2506,7 @@ public final class MainActivity extends Activity {
                 b.add(Ui.button(this, on ? "Desativar" : "Ativar", !on, v -> { pluginAction(() -> core.ai.plugins.setEnabled(p.id, !on)); refresh(); }));
                 b.add(Ui.danger(this, "Revogar", v -> { core.ai.plugins.revoke(p.id, null); refresh(); }));
             }
-            b.add(Ui.danger(this, "Remover", v -> Ui.confirm(this, "Remover extensão", "Para usar de novo será preciso instalar outra vez.", "Remover",
+            b.add(Ui.danger(this, "Remover", v -> Ui.confirm(this, "Remover extensão", "Ela continua em Vieram com o aplicativo, se você quiser usar de novo.", "Remover",
                 () -> { pluginAction(() -> core.ai.plugins.remove(p.id)); refresh(); })));
             card.addView(Ui.actions(this, b.toArray(new View[0])));
             Ui.add(col, card);
@@ -2686,14 +2517,14 @@ public final class MainActivity extends Activity {
         if (offered.isEmpty()) col.addView(Ui.muted(this, "Nenhuma extensão disponível."));
         for (tech.elonext.ai.agent.Plugins.CatalogEntry e : offered) {
             tech.elonext.ai.agent.Plugins.Plugin p = e.offered;
-            String state = e.updatable() ? "instalado " + e.installedVersion + " · atualização " + p.version : e.installed() ? "instalado" : "não instalado";
+            String state = e.updatable() ? "em uso a " + e.installedVersion : e.installed() ? "incluída" : "desligada";
             LinearLayout card = Ui.card(this, Ui.label(this, p.name + " " + p.version + " · " + state),
                 Ui.muted(this, p.description), Ui.fold(this, "O que ele usa", d -> d.addView(Ui.muted(this, tools(p.permissions) + (!AppEdition.test() ? "" : p.signer == null ? "\nsem assinatura do autor" : "\nassinado por " + p.signer.substring(0, 16) + "…")))));
             if (!e.installed() || e.updatable())
-                card.addView(Ui.actions(this, Ui.button(this, e.updatable() ? "Atualizar" : "Instalar", false, v -> {
+                card.addView(Ui.actions(this, Ui.button(this, e.updatable() ? "Usar a versão nova" : "Usar", false, v -> {
                     pluginAction(() -> {
                         tech.elonext.ai.agent.Plugins.Plugin q = core.ai.plugins.install(e.text);
-                        toast(q.name + " " + q.version + " instalada" + (q.state == tech.elonext.ai.agent.Plugins.State.ENABLED ? " e ativa." : ". Para usar, toque em Ativar."));
+                        toast(q.name + (q.state == tech.elonext.ai.agent.Plugins.State.ENABLED ? " em uso." : " incluída. Confira o que ela usa e toque em Ativar."));
                     });
                     refresh();
                 })));
@@ -3268,7 +3099,7 @@ public final class MainActivity extends Activity {
     }
 
     private void readText(Uri u) {
-        if (core.vision().ocrModel() == null) { attachFromChat = false; Ui.info(this, "Falta instalar", "Para ler imagens, baixe \"" + ModelNames.READING + "\" em Ajustes › Dispositivos e atualizações › Armazenamento."); return; }
+        if (core.vision().ocrModel() == null) { attachFromChat = false; Ui.info(this, "Aplicativo incompleto", ModelNames.absent(ModelNames.READING)); return; }
         toast("Lendo a imagem no aparelho…");
         core.ioThread.execute(() -> {
             try (InputStream in = getContentResolver().openInputStream(u)) {
@@ -3313,17 +3144,6 @@ public final class MainActivity extends Activity {
             if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
             else if (data.getData() != null) uris.add(data.getData());
             importDocuments(uris);
-        } else if (req == REQ_MODEL && pendingModelImport != null && data.getData() != null) {
-            ModelSpec s = core.engines.spec(pendingModelImport);
-            Uri u = data.getData();
-            toast("Importando e conferindo…");
-            core.ioThread.execute(() -> {
-                try (InputStream in = getContentResolver().openInputStream(u)) {
-                    core.installer.importLocal(s, in);
-                    toast(title(s) + ": importado e conferido.");
-                } catch (Exception e) { toast("Importação recusada: " + e.getMessage()); }
-                refresh();
-            });
         } else if (req == REQ_READ_IMAGE && data.getData() != null) {
             Uri u = data.getData();
             toast("Lendo a imagem no aparelho…");
@@ -3368,35 +3188,39 @@ public final class MainActivity extends Activity {
         } else if (req == REQ_AUDIO && data.getData() != null) {
             Uri u = data.getData();
             String name = displayName(u);
-            toast("Transcrevendo no aparelho…");
+            tech.elonext.ai.nexus.NexusTranscriber far = core.nexus.transcriber(this::isFinishing);
+            toast(far == null ? "Transcrevendo no aparelho…" : "Transcrevendo pela NEXUS…");
             core.ioThread.execute(() -> {
                 long t0 = System.nanoTime();
                 try (tech.elonext.ai.voice.FileTranscriber.PcmSource src = AudioFileSource.open(this, u)) {
                     java.util.List<tech.elonext.ai.voice.FileTranscriber.Segment> segs = core.voice().transcribeFile(src,
-                        (ms, n) -> { if (n % 10 == 0) toast("Transcrevendo: " + (ms / 1000) + " s lidos, " + n + " trechos"); }, () -> isFinishing());
+                        (ms, n) -> { if (n % 10 == 0) toast("Transcrevendo: " + (ms / 1000) + " s lidos, " + n + " trechos"); }, () -> isFinishing(), far);
+                    String until = far == null || far.stopped() == null ? "" : "\n\nParei antes do fim: " + far.stopped() + ".";
                     String text = tech.elonext.ai.voice.FileTranscriber.toText(segs);
                     long ms = (System.nanoTime() - t0) / 1_000_000;
-                    if (segs.isEmpty()) { deliver("Transcrição", "Não encontrei fala em \"" + name + "\"."); return; }
+                    if (segs.isEmpty()) { deliver("Transcrição", until.isEmpty() ? "Não encontrei fala em \"" + name + "\"." : "Não transcrevi: " + far.stopped() + "."); return; }
                     // Kept in the Library, so it can be searched and cited like any document.
                     core.ai.knowledge.importDocument("transcricao-" + name + ".md", ("# Transcrição de " + name + "\n\n" + text).getBytes(StandardCharsets.UTF_8),
-                        "transcrição local", "transcrição", "própria");
-                    core.ai.audit.record("voice", "app", "arquivo de áudio transcrito no aparelho: " + segs.size() + " trechos em " + ms + " ms");
-                    deliver("Transcrição de " + name, text + "\n\n" + segs.size() + " trechos · " + (ms / 1000) + " s. Guardei na Biblioteca. Para traduzir, diga \"traduz para o inglês:\" e cole o trecho.");
+                        far == null ? "transcrição local" : "transcrição pela NEXUS", "transcrição", "própria");
+                    core.ai.audit.record("voice", "app", "arquivo de áudio transcrito " + (far == null ? "no aparelho: " : "pela NEXUS, com autorização: ") + segs.size() + " trechos em " + ms + " ms");
+                    deliver("Transcrição de " + name, text + "\n\n" + segs.size() + " trechos · " + (ms / 1000) + " s. Guardei na Biblioteca." + until + " Para traduzir, diga \"traduz para o inglês:\" e cole o trecho.");
                 } catch (Exception e) { deliver("Transcrição", "Não transcrevi: " + e.getMessage()); }
             });
         } else if (req == REQ_VIDEO && data.getData() != null) {
             Uri u = data.getData();
             String name = displayName(u);
-            toast("Lendo o vídeo no aparelho…");
+            tech.elonext.ai.nexus.NexusTranscriber far = core.nexus.transcriber(this::isFinishing);
+            boolean eyes = core.nexus.fileAllowed();
+            toast("Lendo o vídeo…");
             core.ioThread.execute(() -> {
                 try {
                     List<String> missing = new ArrayList<>();
-                    tech.elonext.ai.vision.VideoStory story = core.vision().readVideo(u, missing, this::toast, this::isFinishing);
+                    tech.elonext.ai.vision.VideoStory story = core.vision().readVideo(u, missing, this::toast, this::isFinishing, far, eyes);
                     String without = missing.isEmpty() ? "" : "\n\nFicou de fora: " + String.join("; ", missing) + ".";
                     if (story.isEmpty()) { deliver("Vídeo", "Não consegui ler esse vídeo." + without); return; }
                     // Kept in the Library as text, so later questions about the video are answered from it. The video itself is not copied.
-                    core.ai.knowledge.importDocument(name + ".md", story.document(name).getBytes(StandardCharsets.UTF_8), "vídeo lido no aparelho", tech.elonext.ai.vision.VideoStory.TOPIC, "própria");
-                    core.ai.audit.record("vision", "app", "vídeo escolhido pelo dono lido no aparelho e guardado como texto na Biblioteca");
+                    core.ai.knowledge.importDocument(name + ".md", story.document(name).getBytes(StandardCharsets.UTF_8), "vídeo lido a pedido", tech.elonext.ai.vision.VideoStory.TOPIC, "própria");
+                    core.ai.audit.record("vision", "app", "vídeo escolhido pelo dono lido e guardado como texto na Biblioteca");
                     deliver("Vídeo " + name, story.summary() + without + "\n\nPode perguntar sobre ele, por exemplo: \"o que falam no vídeo?\" ou \"o que aparece no vídeo aos 30 segundos?\".");
                 } catch (Exception e) { deliver("Vídeo", "Não consegui ler o vídeo: " + e.getMessage()); }
             });
@@ -3435,16 +3259,6 @@ public final class MainActivity extends Activity {
                 } catch (Exception e) { said = "Não importei: " + e.getMessage(); }
                 String text = said;
                 runOnUiThread(() -> { if (isDestroyed()) return; Ui.info(this, "Importar", text); show(SkillsScreen.SCREEN); });
-            });
-        } else if (req == REQ_PLUGIN && data.getData() != null) {
-            Uri u = data.getData();
-            core.ioThread.execute(() -> {
-                try (InputStream in = getContentResolver().openInputStream(u)) {
-                    tech.elonext.ai.agent.Plugins.Plugin p = core.ai.plugins.install(new String(Core.readAll(in, 256 << 10), StandardCharsets.UTF_8));
-                    toast(p.name + " instalada" + (p.state == tech.elonext.ai.agent.Plugins.State.ENABLED ? " e ativa." : ". Para usar, ative em Ajustes › Privacidade e permissões › Aplicativos conectados."));
-                } catch (IllegalArgumentException e) { toast("Extensão recusada: " + e.getMessage()); }
-                catch (Exception e) { toast("Extensão não instalada: " + e.getMessage()); }
-                refresh();
             });
         } else if (req == REQ_IMPORT_MEM && data.getData() != null) {
             Uri u = data.getData();

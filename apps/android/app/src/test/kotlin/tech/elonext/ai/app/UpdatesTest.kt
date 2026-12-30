@@ -4,7 +4,6 @@ import android.app.Application
 import android.app.NotificationManager
 import android.app.job.JobScheduler
 import android.content.Intent
-import android.content.pm.PackageInstaller
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import org.junit.After
@@ -18,7 +17,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import tech.elonext.ai.design.Navigation
 
-/** O atualizador: acha a versão nova sem conta, avisa uma vez só e conta o que o Android respondeu. A instalação de verdade é conferida em aparelho. */
+/** O atualizador: acha a versão nova sem conta, avisa uma vez só e só abre a página oficial. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 36], application = Application::class)
 class UpdatesTest {
@@ -64,14 +63,12 @@ class UpdatesTest {
         app.getSystemService(NotificationManager::class.java).cancelAll(); u.tell(v); assertEquals("repetiu o aviso", 0, nm.size())
     }
 
-    @Test fun saysWhatAndroidAnswered() {
-        val r = Updates.Result()
-        fun answer(code: Int) { r.onReceive(app, Intent(Updates.ACTION).putExtra(PackageInstaller.EXTRA_STATUS, code)) }
-        answer(PackageInstaller.STATUS_FAILURE_ABORTED); assertTrue(core.updates.said, core.updates.said.startsWith("Instalação cancelada"))
-        answer(PackageInstaller.STATUS_FAILURE_BLOCKED); assertTrue(core.updates.said.contains("Play Protect"))
-        answer(PackageInstaller.STATUS_FAILURE_CONFLICT); assertTrue(core.updates.said.contains("outra assinatura"))
-        assertEquals(Updates.Step.IDLE, core.updates.step)
-        r.onReceive(app, Intent("de.outro.app").putExtra(PackageInstaller.EXTRA_STATUS, 0)); assertTrue("aceitou aviso de fora", core.updates.said.contains("outra assinatura"))
+    /** Nada é baixado de dentro do aplicativo: a versão nova abre a página oficial no navegador. */
+    @Test fun aNewVersionOpensTheOfficialPage() {
+        val a = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        Updates.openPage(a)
+        val go = shadowOf(a).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, go.action); assertEquals(BuildConfig.NEXUS_URL + "/baixar", go.dataString)
     }
 
     @Test fun oneCheckADayAndTheNoticeOpensTheScreen() {

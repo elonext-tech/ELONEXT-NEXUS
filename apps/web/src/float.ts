@@ -1,6 +1,7 @@
 import 'virtual:tokens.css';
 import type { RobotState } from '@nexus/design';
 import { LOOK, mount } from '@nexus/design/ghost';
+import { onGesture } from './gestos.ts';
 /** A cápsula sobre os outros programas do computador. Um clique traz a janela principal, arrastar muda de lugar e o botão direito abre as opções. */
 const { core, event } = window.__TAURI__!, $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T, ghost = mount(document.querySelector('canvas')!);
 type At = [number, number]; interface Mic { muted: boolean; capturing: boolean } interface Space { used: number; total: number }
@@ -23,8 +24,9 @@ async function measure(mine: number): Promise<void> {
   $('cpu').textContent = s?.cpu == null ? 'Sem leitura neste sistema' : Math.round(s.cpu) + '%'; $('memory').textContent = part(s?.memory ?? null); $('disk').textContent = part(s?.disk ?? null);
   timer = window.setTimeout(() => void measure(mine), 2000);
 }
+onGesture((g) => ghost.gesture(g));
 const heard = (m: Mic): void => {
-  muted = m.muted; mic.setAttribute('aria-pressed', String(muted)); mic.textContent = muted ? 'Ligar microfone' : 'Desligar microfone';
+  if (m.muted && !muted) ghost.gesture('privacy'); muted = m.muted; mic.setAttribute('aria-pressed', String(muted)); mic.textContent = muted ? 'Ligar microfone' : 'Desligar microfone';
   $('mic-now').textContent = m.capturing ? muted ? 'Desligando o microfone' : 'Ouvindo' : muted ? 'Microfone desligado' : 'O microfone não está em uso';
 };
 mic.addEventListener('click', () => void core.invoke<Mic>('ghost_mute', { on: !muted }).then(heard, () => { $('mic-now').textContent = 'Não consegui mudar o microfone.'; }));
@@ -56,6 +58,9 @@ capsule.addEventListener('pointermove', (e) => { if (!from || !(e.buttons & 1) |
 capsule.addEventListener('click', (e) => { from = null; if (dragged && e.detail) { dragged = false; return; } dragged = false; void core.invoke('ghost_open'); });
 const center = (): void => void core.invoke<At>('ghost_center').then(put);
 $('center').addEventListener('click', center); $('close').addEventListener('click', () => void close());
+// O passeio só existe no Windows, só quando pedem, e nunca para quem prefere menos movimento.
+const stroll = $('stroll'); stroll.hidden = !/Windows/.test(navigator.userAgent) || matchMedia('(prefers-reduced-motion:reduce)').matches;
+stroll.addEventListener('click', () => void close().then(() => core.invoke('ghost_stroll')));
 addEventListener('contextmenu', (e) => { e.preventDefault(); if (capsule.contains(e.target as Node)) void (panel.hidden ? open() : close()); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) void close(); else if (e.key === 'Home' && e.target !== list) { e.preventDefault(); center(); } });
 

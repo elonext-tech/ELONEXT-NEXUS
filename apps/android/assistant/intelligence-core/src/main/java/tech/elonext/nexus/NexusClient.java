@@ -26,9 +26,11 @@ public final class NexusClient {
     private final AnswerCache cache;
     private final LongSupplier clock;
     private volatile int connectMs = 3000, readMs = 25_000;
-    private volatile long restUntil;
+    private volatile long restUntil, voiceRestUntil;
     private int failures;
     private volatile java.util.function.Supplier<String> proof;
+    /** A credencial que foi no pedido desta linha de execução: a recusa só vale para ela. */
+    private final ThreadLocal<String> sent = new ThreadLocal<>();
 
     public NexusClient(String baseUrl, TokenStore tokens, AnswerCache cache, LongSupplier clock) {
         URI u = URI.create(baseUrl);
@@ -66,7 +68,7 @@ public final class NexusClient {
     private void enter(Map<String, Object> m) throws IOException {
         String token = MiniJson.text(json("POST", "/v1/devices/register", m, null, null).get("token"));
         if (token.isEmpty()) throw new IOException("a central não enviou a credencial");
-        tokens.save(token); restUntil = 0;
+        synchronized (tokens) { tokens.save(token); } restUntil = 0;
     }
 
     /** Pergunta. Com {@code listener}, as partes chegam enquanto são escritas. Sem conexão, devolve o que o aparelho guardou. */
@@ -175,22 +177,30 @@ public final class NexusClient {
     public String report(Map<String, ?> bodyWithoutConsent) throws IOException { Map<String, Object> m = new LinkedHashMap<>(bodyWithoutConsent); m.put("consent", true); return MiniJson.text(json("POST", "/v1/diagnostics", m, null, null).get("id")); }
     public Map<String, Object> capabilities() throws IOException { return json("GET", "/v1/capabilities", null, null, null); }
     public void setConsent(String setting, boolean on) throws IOException { json("PATCH", "/v1/account", Collections.<String, Object>singletonMap(setting, on), null, null); }
+    /** Como o TITAN conversa com esta conta: style, humor, vocative. Vale em todos os aparelhos dela; vazio é o padrão. */
+    public Map<String, Object> personality() throws IOException { return MiniJson.map(MiniJson.map(json("GET", "/v1/account", null, null, null).get("settings")).get("personality")); }
+    /** Troca o objeto inteiro: mande o que {@link #personality()} devolveu, com a mudança. */
+    public void personality(Map<String, ?> p) throws IOException { json("PATCH", "/v1/account", Collections.<String, Object>singletonMap("personality", p), null, null); }
     /** Apaga a conta e tudo o que foi sincronizado, e esquece a credencial. */
     public void deleteAccount() throws IOException { json("DELETE", "/v1/account", null, null, null); tokens.save(null); if (cache != null) cache.clear(); }
 
     public static final String CONSENT = "consent_required";
     /** Segundos de som que cabem em {@link #transcribe}. */
     public static final int TRANSCRIBE_SECONDS = 15;
+    /** Falso enquanto a cota de voz descansa. As perguntas não dependem disto. */
+    public boolean voiceReady() { return ready() && clock.getAsLong() >= voiceRestUntil; }
     /** Escreve o que foi dito: WAV PCM de 16 bits, 16 kHz, mono, até 15 segundos. Vazio quando não entendeu. {@code autorizado} é o sim da pessoa para enviar a voz: sem ele nada sai do aparelho. */
     public String transcribe(byte[] wav, boolean autorizado, int waitMs) throws IOException {
         if (!autorizado) throw new NexusException(403, CONSENT, "falta a autorização para enviar a voz", 0);
-        requireReady();
+        requireReady(); if (clock.getAsLong() < voiceRestUntil) throw new NexusException(429, "quota_exhausted", "A transcrição pela central está em descanso.", 0);
         if (wav.length > 44 + TRANSCRIBE_SECONDS * 32_000) throw new IOException("a fala passou de " + TRANSCRIBE_SECONDS + " segundos");
         HttpURLConnection c = null;
         try {
             c = connect("POST", "/v1/transcribe", "application/json", waitMs); prove(c, "/v1/transcribe"); c.setDoOutput(true); c.setRequestProperty("Content-Type", "audio/wav"); c.setRequestProperty("X-Elonext-Voice-Consent", "1"); c.setFixedLengthStreamingMode(wav.length);
             try (OutputStream o = c.getOutputStream()) { o.write(wav); }
             check(c); String t = MiniJson.text(MiniJson.object(all(c.getInputStream())).get("text")); worked(); return t.trim();
+        } catch (NexusException e) {   // sem cota ou sem o modelo de voz, só a voz descansa; as perguntas continuam
+            if (e.status == 429 || e.status == 503) voiceRestUntil = clock.getAsLong() + Math.min(24 * 3_600_000L, Math.max(e.status == 503 ? REST_MS : 1000L, e.retryAfter * 1000L)); else failed(e, null); throw e;
         } catch (IOException e) { failed(e, null); throw e; }
         finally { if (c != null) c.disconnect(); }
     }
@@ -205,7 +215,7 @@ public final class NexusClient {
         // HttpURLConnection não conhece PATCH; a central aceita o método pelo cabeçalho.
         if ("PATCH".equals(method)) { c.setRequestMethod("POST"); c.setRequestProperty("X-HTTP-Method-Override", "PATCH"); } else c.setRequestMethod(method);
         c.setRequestProperty("Accept", accept);
-        String token = tokens.load(); if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+        String token = tokens.load(); sent.set(token); if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
         return c;
     }
     private void prove(HttpURLConnection c, String path) {
@@ -264,7 +274,8 @@ public final class NexusClient {
         try (InputStream in = c.getErrorStream()) { if (in != null) m = MiniJson.object(all(in)); } catch (IOException e) { /* erro sem corpo legível */ }
         int retry = 0; try { String h = c.getHeaderField("Retry-After"); if (h != null) retry = Integer.parseInt(h.trim()); } catch (NumberFormatException e) { /* data: ignorada */ }
         String code = MiniJson.text(m.get("code")), title = MiniJson.text(m.get("title"));
-        if (s == 401) tokens.save(null);
+        // Um 401 atrasado, de um pedido sem credencial ou com a anterior, não apaga a que chegou enquanto ele esperava.
+        if (s == 401) synchronized (tokens) { String used = sent.get(); if (used != null && used.equals(tokens.load())) tokens.save(null); }
         throw new NexusException(s, code.isEmpty() ? "http_" + s : code, title.isEmpty() ? "a central respondeu " + s : title, retry);
     }
     private static String all(InputStream in) throws IOException {

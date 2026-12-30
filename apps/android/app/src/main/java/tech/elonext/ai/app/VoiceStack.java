@@ -273,7 +273,7 @@ final class VoiceStack {
     String howCalled(String name) {
         if (LightNames.recorded(core, name)) return "Gravado por você.";
         if (LightNames.isReady(core, name)) return LightNames.small(name) ? "Pronto. Nome curto acerta menos: gravar a sua voz ajuda." : "Pronto.";
-        return ears.first(false) != null ? "Ouço com o pacote Voz sem internet." : "";
+        return ears.first(false) != null ? "Ouço sem internet." : "";
     }
 
     interface NameStep {
@@ -424,7 +424,7 @@ final class VoiceStack {
         return pack.missing() == null ? "o microfone não está pronto" : pack.missing();
     }
 
-    static final String CALL_NEEDS_PACK = "Este nome precisa da sua gravação: grave 3 vezes em Ajustes › Voz e personalidade › Voz e fala, ou instale o pacote Voz sem internet em Ajustes › Dispositivos e atualizações › Armazenamento. Sem isso, use a bolha, o atalho ou me escolha como assistente do celular.";
+    static final String CALL_NEEDS_PACK = "Este nome precisa da sua gravação: grave 3 vezes em Ajustes › Voz e personalidade › Voz e fala.";
 
     private WakeSpotter spotter() {
         synchronized (speechLock) {
@@ -445,9 +445,9 @@ final class VoiceStack {
 
     /** The owner's pack, or an older recognizer still on this phone. */
     private final class PackEar implements EarLadder.Ear {
-        static final String MISSING = "o pacote Voz sem internet não está instalado";
+        static final String MISSING = "libere o reconhecimento do celular ou a voz pela NEXUS";
         volatile long checkedAt; private volatile String lacks;
-        @Override public String id() { return asr.id().isEmpty() ? "pacote" : asr.id(); }
+        @Override public String id() { return asr.id().isEmpty() ? "no aplicativo" : asr.id(); }
         @Override public boolean local() { return true; }
         @Override public boolean ready() { return asr.loaded(); }
         @Override public boolean cheap() { return true; }
@@ -502,7 +502,7 @@ final class VoiceStack {
 
     String status() {
         StringBuilder b = new StringBuilder();
-        b.append("reconhecimento: ").append(recognitionInstalled() ? firstInstalled(recognizers(), prefs.getString("voice_asr", null)) : "pacote Voz sem internet não instalado");
+        b.append("reconhecimento: ").append(recognitionInstalled() ? firstInstalled(recognizers(), prefs.getString("voice_asr", null)) : "do celular ou da NEXUS");
         for (java.util.Map.Entry<String, String> e : ears.state().entrySet()) b.append("\n  ").append(e.getKey()).append(": ").append(e.getValue().isEmpty() ? "pronto" : e.getValue());
         for (EarLadder.Try t : ears.tries()) b.append("\n  última fala, ").append(t);
         b.append("");
@@ -674,22 +674,20 @@ final class VoiceStack {
     boolean speaking() { SpokenOutput o = output, p = phone; return o != null && o.speaking() || p != null && p.speaking(); }
 
     /**
-     * Transcribes an audio file the owner chose (T41) with the installed detector and recognizer. The file gets its own
-     * detector (the live one keeps its state); the recognizer is the same, loaded on demand.
+     * Transcribes an audio file the owner chose (T41). The file gets its own detector (the live one keeps its state). Who still has the
+     * own recognizer uses it here; otherwise {@code far}, the central, only after the owner's yes for this file, hears each stretch of speech.
      */
     java.util.List<tech.elonext.ai.voice.FileTranscriber.Segment> transcribeFile(tech.elonext.ai.voice.FileTranscriber.PcmSource src,
-            tech.elonext.ai.voice.FileTranscriber.Progress progress, java.util.function.BooleanSupplier cancelled) throws java.io.IOException {
-        if (!recognitionInstalled()) throw new java.io.IOException("instale o pacote Voz sem internet em Ajustes › Dispositivos e atualizações › Armazenamento");
-        recording = transcribing = true;
-        try { return transcribeLoaded(src, progress, cancelled); } finally { transcribing = false; recorded(); }
-    }
-
-    private java.util.List<tech.elonext.ai.voice.FileTranscriber.Segment> transcribeLoaded(tech.elonext.ai.voice.FileTranscriber.PcmSource src,
-            tech.elonext.ai.voice.FileTranscriber.Progress progress, java.util.function.BooleanSupplier cancelled) throws java.io.IOException {
-        loadRecognizer();
-        SpeechEngines.Vad fileVad = SherpaVoice.silero(new File(installed(VAD)), 1);
-        try { return new tech.elonext.ai.voice.FileTranscriber(fileVad, asr).transcribe(src, progress, cancelled); }
-        finally { fileVad.close(); }
+            tech.elonext.ai.voice.FileTranscriber.Progress progress, java.util.function.BooleanSupplier cancelled, tech.elonext.ai.nexus.NexusTranscriber far) throws java.io.IOException {
+        boolean here = recognitionInstalled();
+        if (!here && far == null) throw new java.io.IOException("a transcrição de arquivos usa a NEXUS e precisa da sua autorização");
+        if (here) recording = transcribing = true;
+        try {
+            if (here) loadRecognizer();
+            SpeechEngines.Vad fileVad = opener.vad(new File(installed(VAD)));
+            try { return new tech.elonext.ai.voice.FileTranscriber(fileVad, here ? asr : far, here ? tech.elonext.ai.voice.FileTranscriber.MAX_SEGMENT_MS : tech.elonext.ai.nexus.NexusTranscriber.STRETCH_MS).transcribe(src, progress, here ? cancelled : () -> cancelled.getAsBoolean() || far.stopped() != null); }
+            finally { fileVad.close(); }
+        } finally { if (here) { transcribing = false; recorded(); } }
     }
 
     /** Releases the voice models only if nothing uses them (memory pressure, screen closed for a while). */
@@ -1395,7 +1393,7 @@ final class VoiceStack {
     private void calledAndDeaf() {
         Listener l = listener;
         if (l != null) l.endSession();
-        String why = "Ouvi você me chamar, mas ainda não entendo o pedido. " + (phoneCanHelp() ? "Permita o reconhecimento do celular em Ajustes › Voz e personalidade › Voz e fala" : "Instale o pacote Voz sem internet em Ajustes › Dispositivos e atualizações › Armazenamento") + ", ou escreva para mim.";
+        String why = "Ouvi você me chamar, mas ainda não entendo o pedido. " + (phoneCanHelp() ? "Permita o reconhecimento do celular em Ajustes › Voz e personalidade › Voz e fala" : "Ligue \"Transcrever minha voz pela NEXUS\" em Ajustes › Sincronização NEXUS") + ", ou escreva para mim.";
         view.onError(why);
         if (!spokenAnswers() || busy || speaking()) return;
         SpokenOutput out = mouthSoon();
@@ -1664,7 +1662,7 @@ final class VoiceStack {
      * is kept (sealed in the Keystore), never the audio.
      */
     void enrollSpeaker(EnrollStep ui) throws InterruptedException {
-        if (!speakerInstalled()) { ui.onProblem("Falta a parte que reconhece vozes. Baixe em Ajustes › Dispositivos e atualizações › Armazenamento e volte aqui.", null); return; }
+        if (!speakerInstalled()) { ui.onProblem(ModelNames.absent("Reconhecer a sua voz"), null); return; }
         boolean wasListening = listening() && handsFree;
         recording = true;
         try {

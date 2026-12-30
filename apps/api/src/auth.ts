@@ -5,7 +5,7 @@ import { appCheck } from './appcheck.ts';
 import { verifyJwt } from './jwt.ts';
 import { audit, burst, count, flags, incident, limitOf, take } from './limits.ts';
 
-export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean }
+export interface Settings { sync_conversations?: boolean; sync_operations?: boolean; share_default?: boolean; allow_training_providers?: boolean; personality?: { style?: string; humor?: number; vocative?: string; name?: string; vocative_consent?: boolean } }
 import type { Tail } from './ledger.ts';
 import type { Trace } from './live.ts';
 export interface Principal { accountId: string; deviceId: string; platform: string; settings: Settings; google?: boolean; /** O trajeto do pedido atual, para o painel ao vivo. */ trace?: Trace; /** O que este pedido ainda vai gravar, num lote só. */ tail?: Tail[] }
@@ -27,6 +27,8 @@ export const IDLE_DAYS = 365;
 export async function principal(e: Env, r: Request): Promise<Principal> {
   const h = r.headers.get('authorization'); let token = h?.startsWith('Bearer ') ? h.slice(7) : '';
   if (!h) { token = cookie(r, COOKIE); if (token) sameOrigin(r); }
+  // O aplicativo até a 0.22.2 faz esta conferência antes de receber a credencial e, com um 401, apaga a que acabou de chegar. Continua recusado, só que sem o 401.
+  if (!h && !token) { const u = new URL(r.url); if (u.pathname === '/v1/operations' && u.searchParams.get('since') === '9007199254740991') { if (burst('early', 20)) await count(e, ['credential.early']); throw new ApiError('forbidden', 'Entre novamente.'); } }
   if (!/^nxd_[\w-]{40,60}$/.test(token)) throw new ApiError('unauthorized');
   const hash = await sha256(token), gone = async (why: string): Promise<never> => { if (burst('g' + hash, 1) && burst('gone', 20)) await count(e, ['credential.' + why]); throw new ApiError('unauthorized'); }; if (!burst('d' + hash, 120)) throw new ApiError('rate_limited', '', 60);
   const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; google: number; blocked_at: number | null }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid IS NOT NULL google,a.blocked_at FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);

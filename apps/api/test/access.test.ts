@@ -7,7 +7,7 @@ let n: Nexus; const start = async (vars: Record<string, string> = {}) => { n = a
 const code = readFileSync(new URL('../src/worker.ts', import.meta.url), 'utf8').split('const ROUTES')[1]!.split('\nfunction route(')[0]!;
 const ROUTES = [...code.matchAll(/^ {2}'(\/admin\/v1\/[^']+)': \{ ([^\n]+)$/gm)].flatMap(([, path, rest]) => [...rest!.matchAll(/(?:^|\), )(GET|POST|PUT|PATCH|DELETE): /g)].map((m) => [m[1]!, path!] as const)), OPEN = new Set(['POST /admin/v1/login', 'POST /admin/v1/google']);
 /** Mudam algo e não pedem login recente. Sair, encerrar sessões e confirmar não podem pedir; as outras não apagam conhecimento nem publicam. */
-const LIGHT = ['POST /admin/v1/logout', 'POST /admin/v1/confirm', 'DELETE /admin/v1/sessions', 'POST /admin/v1/diagnostics/:id', 'PUT /admin/v1/releases/:id'];
+const LIGHT = ['POST /admin/v1/personality/preview', 'POST /admin/v1/logout', 'POST /admin/v1/confirm', 'DELETE /admin/v1/sessions', 'POST /admin/v1/diagnostics/:id', 'PUT /admin/v1/releases/:id'];
 const inner = ROUTES.filter(([m, p]) => !OPEN.has(`${m} ${p}`)), at = (p: string): string => p.replace(':id', 'x1');
 
 test('toda rota do painel está no contrato, e o contrato não tem rota a mais', () => {

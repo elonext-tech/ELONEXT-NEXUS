@@ -106,32 +106,27 @@ final class HubScreen {
         Ui.grid(col, cells.toArray(new View[0]));
     }
 
-    /** What came with the app and what still has to be fetched, from what is really on the phone. */
+    /** What came with the app is being put in place, once, without internet; after that there is nothing to say here. */
     private static void ready(MainActivity a, Core core, LinearLayout col) {
-        List<tech.elonext.ai.models.ModelSpec> missing = a.voiceParts();
-        boolean busy = core.factory.busy(), moved = core.prefs.getBoolean(Core.PACKS_MOVED, false);
-        if (!busy && missing.isEmpty()) { a.freeSpace(col); return; }   // nothing to say
+        if (!core.factory.busy()) { a.freeSpace(col); return; }
         LinearLayout box = Ui.card(a);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
             Ui.theme.dark ? new int[] {0xFF1D322B, 0xFF151C19} : new int[] {Ui.SURFACE, Ui.SURFACE_2});
         g.setCornerRadius(Ui.dp(a, 20)); g.setStroke(Ui.dp(a, 1), Ui.theme.dark ? 0xFF3A5548 : Ui.LINE);
         box.setBackground(g);
         LinearLayout line = Ui.row(a), words = Ui.stack(a);
-        line.addView(Ui.tile(a, R.drawable.ic_download));
-        words.addView(Ui.label(a, busy ? "Preparando o aplicativo" : moved ? "A voz virou um pacote opcional" : "Pronto para usar"));
-        words.addView(Ui.muted(a, busy ? "Só na primeira vez, sem internet: " + core.factory.percent() + "% pronto."
-            : (moved ? "O aplicativo ficou bem menor. Suas memórias, conversas e ajustes continuam aqui. " : "") + "Ouço e respondo com o que o seu celular oferece. Para entender os pedidos sem internet e ter as vozes próprias, instale os pacotes (" + Ui.size(MainActivity.downloads(missing)) + ")."));
+        line.addView(Ui.tile(a, R.drawable.ic_modules));
+        words.addView(Ui.label(a, "Preparando o aplicativo"));
+        words.addView(Ui.muted(a, "Só na primeira vez, sem internet: " + core.factory.percent() + "% pronto."));
         line.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         box.addView(line);
-        if (!busy) box.addView(Ui.actions(a, Ui.primary(a, "Ver os pacotes", v -> a.show(Navigation.STORAGE)), moved ? Ui.tertiary(a, "Agora não", v -> { core.prefs.edit().remove(Core.PACKS_MOVED).apply(); a.refresh(); }) : null));
         Ui.add(col, box);
-        if (!busy) a.freeSpace(col);
     }
 
     static void voice(MainActivity a, LinearLayout to) {
         VoiceStack v = Core.get(a).voice();
         boolean on = v.spokenAnswers();
-        String how = !v.canHear() && !v.phoneCanHelp() ? "Falta o pacote Voz sem internet" : !a.hasMic() ? "Falta permitir o microfone" : on ? "Ouço e respondo falando" : "Ouço e respondo em texto";
+        String how = !v.canHear() && !v.phoneCanHelp() ? "Falta liberar quem me ajuda a ouvir" : !a.hasMic() ? "Falta permitir o microfone" : on ? "Ouço e respondo falando" : "Ouço e respondo em texto";
         switchable(a, to, R.drawable.ic_mic, "Respostas por voz", how, on, yes -> { a.sound(yes); a.refresh(); }, "Voz");
     }
 

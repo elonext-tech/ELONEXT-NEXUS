@@ -38,8 +38,8 @@ class PlayProtectTest {
         assertEquals(emptySet<String>(), asked intersect blocked)
         // Pedida pelo dono em 29/12/2026 para a cápsula animada; não faz nada até ele ligar na tela do Android.
         assertTrue(Manifest.permission.SYSTEM_ALERT_WINDOW in asked)
-        // Pedida pelo dono em 29/12/2026 para o ELONEXT se atualizar; o Android exige a liberação dele e a mesma assinatura.
-        assertTrue(Manifest.permission.REQUEST_INSTALL_PACKAGES in asked)
+        // Nada é baixado nem instalado de dentro do aplicativo (ordem do dono, 30/12/2026).
+        assertTrue(Manifest.permission.REQUEST_INSTALL_PACKAGES !in asked)
         assertTrue("manifesto não lido", Manifest.permission.RECORD_AUDIO in asked)
         assertEquals(emptyList<String>(), p.services.orEmpty().filter {
             it.permission == Manifest.permission.BIND_ACCESSIBILITY_SERVICE || it.permission == Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE }.map { it.name })

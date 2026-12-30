@@ -31,7 +31,7 @@ import tech.elonext.nexus.NexusException;
 final class Nexus {
     private static final String ON = "nexus_on", JOINED = "nexus_joined", LAST = "nexus_last";
     /** Unset until the owner answers the first time; then the choice, changed in Ajustes › Sincronização NEXUS. */
-    static final String IMAGES = "nexus_images";
+    static final String SYNCED = "nexus.synced", IMAGES = "nexus_images";
     /** The voice of a request may go to the central to be written down. Off until the owner says yes; asked again for another account. */
     static final String VOICE = "nexus_voice";
     /** Free AIs that may train with what they receive (Gemini). The account keeps the choice; here is the copy of the last one the central accepted. */
@@ -103,6 +103,34 @@ final class Nexus {
             .setNegativeButton("Não enviar", (d, w) -> { allowVoice(false); then.run(); }).show();
     }
 
+    /** The yes for the one file being chosen now; asked again at each file. */
+    private volatile boolean fileAllowed;
+    boolean fileAllowed() { return fileAllowed; }
+
+    /**
+     * Before the owner chooses an audio or a video. The sound of a file is written down at the central, and so are a few scenes of a
+     * video; a video can also be read without it, only for the text on the screen.
+     */
+    void consentFile(MainActivity a, boolean video, Runnable then) {
+        fileAllowed = false;
+        if (!video && core.voice().recognitionInstalled()) { then.run(); return; }
+        if (!connected()) {
+            if (video) { a.toast("Sem a NEXUS, leio só o texto que aparece no vídeo."); then.run(); }
+            else Ui.info(a, "Transcrever áudio", "Quem transcreve arquivos é a NEXUS. Conecte em Ajustes › Sincronização NEXUS e tente de novo.");
+            return;
+        }
+        Ui.dialog(a).setTitle(video ? "Ler o vídeo com a NEXUS?" : "Transcrever pela NEXUS?")
+            .setMessage((video ? "O som do vídeo, em trechos de até 15 segundos, e até " + Vision.SCENES + " imagens reduzidas dele" : "O som do arquivo, em trechos de até 15 segundos,")
+                + " vão à NEXUS para virar texto. Nada disso fica guardado lá. A cota gratuita é de cerca de 5 minutos de fala por dia, junto com a conversa por voz; se acabar, eu digo onde parei.")
+            .setPositiveButton("Permitir", (d, w) -> { fileAllowed = true; core.ai.audit.record("nexus", "app", "um arquivo autorizado para transcrever na central"); then.run(); })
+            .setNegativeButton(video ? "Só o texto na tela" : "Não enviar", (d, w) -> { if (video) then.run(); }).show();
+    }
+
+    /** Who writes down the file just allowed; null without the owner's yes, or when this phone does it. */
+    tech.elonext.ai.nexus.NexusTranscriber transcriber(java.util.function.BooleanSupplier cancelled) {
+        return fileAllowed && !core.voice().recognitionInstalled() ? new tech.elonext.ai.nexus.NexusTranscriber((wav, wait) -> client.transcribe(wav, true, wait), cancelled) : null;
+    }
+
     void allowVoice(boolean on) {
         core.prefs.edit().putBoolean(VOICE, on).apply();
         core.ai.audit.record("nexus", "app", "transcrever a voz do pedido na central: " + (on ? "permitido" : "não permitido"));
@@ -126,6 +154,29 @@ final class Nexus {
         });
     }
 
+    private static final String[] STYLES = {"", "equilibrado", "cordial", "bem_humorado", "direto", "didatico", "tecnico", "calmo", "motivador", "casual", "formal"},
+        STYLE_NAMES = {"Padrão", "Equilibrado", "Cordial", "Bem-humorado", "Direto", "Didático", "Técnico", "Calmo", "Motivador", "Casual", "Formal"},
+        HUMOR_NAMES = {"Padrão", "Sem humor", "Leve", "Solto"};
+
+    /** How TITAN talks when the central answers. It belongs to the account, so what is marked is read from it, and only what it accepted is said to be done. */
+    private void manner(MainActivity a, boolean humor) {
+        core.ioThread.execute(() -> {
+            java.util.Map<String, Object> now;
+            try { now = client.personality(); } catch (IOException e) { a.toast(words(e)); return; }
+            Object v = now.get(humor ? "humor" : "style");
+            int at = v == null ? 0 : humor ? ((Number) v).intValue() + 1 : Math.max(0, java.util.Arrays.asList(STYLES).indexOf(v));
+            a.runOnUiThread(() -> { if (!a.isDestroyed()) Ui.dialog(a).setTitle(humor ? "Humor" : "Estilo da conversa").setSingleChoiceItems(humor ? HUMOR_NAMES : STYLE_NAMES, at, (d, i) -> {
+                d.dismiss();
+                work(a, () -> {
+                    java.util.Map<String, Object> next = new java.util.LinkedHashMap<>(now);
+                    if (i == 0) next.remove(humor ? "humor" : "style"); else next.put(humor ? "humor" : "style", humor ? (Object) (i - 1) : STYLES[i]);
+                    client.personality(next);
+                    return "Pronto. Vale em todos os aparelhos da sua conta.";
+                });
+            }).setNegativeButton("Fechar", null).show(); });
+        });
+    }
+
     /** The picture was not described; the message is for the owner. */
     static final class Unseen extends IOException {
         private static final long serialVersionUID = 1L;
@@ -135,19 +186,36 @@ final class Nexus {
     /** What the central says about one picture the owner asked about. Nothing is sent without the owner's permission. Blocks. */
     String look(byte[] picture, String question) throws IOException {
         if (!images()) throw new Unseen(connected() ? "Não enviei a imagem. Para eu descrever imagens, ligue \"Enviar imagens quando eu pedir\" em Ajustes › Sincronização NEXUS." : "Descrever imagens depende da NEXUS. Conecte à NEXUS em Ajustes.");
-        byte[] jpeg = small(picture);
+        return see(picture, question);
+    }
+
+    /** One scene of a video whose reading at the central the owner allowed. Blocks. */
+    String scene(tech.elonext.ai.vision.RgbImage img, String question) throws IOException {
+        if (!fileAllowed || !connected()) throw new Unseen("as imagens do vídeo não foram autorizadas");
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(img.argb, img.width, img.height, android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            if (!b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)) throw new IOException("imagem não convertida");
+            return see(out.toByteArray(), question);
+        } finally { b.recycle(); }
+    }
+
+    private String see(byte[] picture, String question) throws IOException {
+        String[] hint = new String[1];
+        byte[] jpeg = small(picture, hint);
         tech.elonext.ai.knowledge.CentralSource.Answer a;
         try { a = central.look(tech.elonext.ai.security.Redactor.redact(question), android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)); }
         catch (IOException e) { core.ai.audit.record("nexus", "app", "imagem sem resposta da central"); throw new Unseen(words(e)); }
         finally { java.util.Arrays.fill(jpeg, (byte) 0); }
         core.ai.audit.record("nexus", "app", "uma imagem enviada à central a pedido do dono");
-        if (a.text.isEmpty() || tech.elonext.ai.security.InjectionGuard.suspicious(a.text)) throw new Unseen("A NEXUS não conseguiu descrever a imagem agora. Tente de novo daqui a pouco.");
+        if (a.text.isEmpty() || tech.elonext.ai.security.InjectionGuard.suspicious(a.text)) throw new Unseen("A NEXUS não conseguiu descrever a imagem agora. " + (hint[0] == null ? "Tente de novo daqui a pouco." : hint[0]));
         return a.text;
     }
 
     /** A smaller upright copy, drawn again: the place, the date and the camera written in the file stay on the phone. */
-    static byte[] small(byte[] picture) throws IOException {
+    static byte[] small(byte[] picture, String[] hint) throws IOException {
         tech.elonext.ai.vision.RgbImage img = ImageSource.decode(picture, Vision.MAX_PIXELS);
+        hint[0] = tech.elonext.ai.vision.CaptureQuality.hint(tech.elonext.ai.vision.CaptureQuality.inspect(img.argb, img.width, img.height));
         android.graphics.Bitmap whole = android.graphics.Bitmap.createBitmap(img.argb, img.width, img.height, android.graphics.Bitmap.Config.ARGB_8888);
         java.util.Arrays.fill(img.argb, 0);
         double k = Math.min(1, SIDE / (double) Math.max(img.width, img.height));
@@ -177,7 +245,7 @@ final class Nexus {
 
     /** One quiet check each time a screen shows "Verificando conta"; the screen is drawn again with what the central said. */
     private void check(MainActivity a) {
-        if (asking || link() != NexusLink.CHECKING) return;
+        if (asking || !client.registered() || link() != NexusLink.CHECKING) return;   // while entering there is no credential yet: asking would only be refused
         asking = true;
         core.ioThread.execute(() -> {
             try { confirm(); } catch (IOException | RuntimeException e) { failed(e); }
@@ -243,7 +311,10 @@ final class Nexus {
             NexusSync.Report r = sync.run(client::sync, kinds, stop);
             core.prefs.edit().putLong(LAST, System.currentTimeMillis()).apply();
             problem = "";
-            if (!r.nothing()) core.ai.audit.record("nexus", "app", "sincronizado: " + r.sent + " enviados, " + r.received + " recebidos, " + r.refused + " recusados");
+            if (!r.nothing()) {
+                core.ai.audit.record("nexus", "app", "sincronizado: " + r.sent + " enviados, " + r.received + " recebidos, " + r.refused + " recusados");
+                core.ai.events.publish(SYNCED, "nexus", "received", r.received);
+            }
             if (r.agenda) Reminders.schedule(core.context);
             return r;
         } catch (IOException e) { problem = words(e); throw e; }
@@ -336,6 +407,8 @@ final class Nexus {
             on -> { if (on) consentVoice(a, a::refresh); else allowVoice(false); }));
         col.addView(Ui.switchRow(a, R.drawable.ic_chat, "Usar também o Gemini", on -> on ? "Primeira escolha, nunca com dado pessoal" : "Só as IAs que não treinam com o que você pede", core.prefs.getBoolean(GEMINI, false),
             on -> { if (on) consentGemini(a); else allowGemini(a, false); }));
+        col.addView(Ui.listRow(a, R.drawable.ic_chat, "Estilo da conversa", "Como a TITAN responde pela NEXUS", v -> manner(a, false)));
+        col.addView(Ui.listRow(a, R.drawable.ic_chat, "Humor", "Em assunto sério, o tom fica calmo", v -> manner(a, true)));
         kind(a, col, NexusSync.Kind.NOTES, R.drawable.ic_note, "Notas e listas");
         kind(a, col, NexusSync.Kind.AGENDA, R.drawable.ic_calendar, "Lembretes e tarefas");
         kind(a, col, NexusSync.Kind.MEMORIES, R.drawable.ic_memory, "O que você me ensinou");

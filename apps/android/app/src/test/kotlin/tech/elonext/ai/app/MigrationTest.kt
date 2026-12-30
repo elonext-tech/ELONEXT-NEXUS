@@ -61,7 +61,7 @@ class MigrationTest {
         c.ai.knowledge.importDocument("apostila.txt", "O motor de indução gira por causa do campo magnético girante.".toByteArray(), "arquivo", null, null)
         prefs.edit().putBoolean("setup_done", true).putString("voice_wake", "Jarvis, IT").putString("voice_profile", "TITAN").putFloat("voice_speed", 1.2f).putLong("voice_last", 5L)
             .putString("voice_speaker_gate_sealed", "Y2FkYXN0cm8=").putBoolean("nexus_joined", true).putBoolean("nexus_on", true).putBoolean("nexus_images", true)
-            .remove(Core.PACKS_SEEN).remove(Core.PACKS_MOVED).commit()
+            .commit()
         File(app.noBackupFilesDir, "nexus.bin").writeBytes(ByteArray(64) { it.toByte() })
         File(app.filesDir, "copias").mkdirs(); File(app.filesDir, "copias/antiga.bin").writeBytes(ByteArray(500) { 7 })
     }
@@ -103,18 +103,17 @@ class MigrationTest {
     }
 
     /** 0.21: reconhecedor e vozes eram lidos de dentro do APK; as partes pequenas estavam extraídas. */
-    @Test fun from021OnlyTheVoiceInsideTheAppLeavesAndItIsSaid() {
+    @Test fun from021NothingIsOfferedToFetch() {
         val old = open(); owner(old)
         listOf(VoiceStack.VAD, "sounds-ced-tiny-int8", "vision-hands-mediapipe").forEach { installed(old, it) }
         prefs.edit().putBoolean(Core.ROOM, true).putStringSet("fabrica_entregue", setOf("silero-vad-v5@v5:643854")).commit()
         val now = update(old)
         for (id in listOf(VoiceStack.VAD, "sounds-ced-tiny-int8", "vision-hands-mediapipe")) assertEquals(id, ModelInstaller.State.INSTALLED, now.installer.state(id))
         assertNull(now.installer.installedPath("parakeet-v3-compacto"))
-        assertTrue(prefs.getBoolean(Core.PACKS_MOVED, false))
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         a.show(tech.elonext.ai.design.Navigation.MODULES); repeat(6) { Thread.sleep(30); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
         val seen = texts(a.window.decorView)
-        assertTrue("$seen", "A voz virou um pacote opcional" in seen)
+        assertTrue("$seen", seen.none { it.contains("pacote", true) || it.contains("baix", true) })
         for (n in tech.elonext.ai.voice.WakeWord.names(prefs.getString("voice_wake", null))) { assertTrue("$n precisaria de pacote", LightNames.isReady(now, n)); assertTrue(n, now.voice().howCalled(n).startsWith("Pronto")) }
         end(now)
     }
