@@ -14,3 +14,5 @@
 - Diga "coloca a janela na esquerda", "abre a pasta Downloads" ou "modo silencioso". Ele só confirma depois de conferir no Windows.
 - Voz por escolha sua: o microfone só abre quando você toca em Falar.
 - Procurar atualização, no menu perto do relógio: confere o arquivo antes de abrir e mantém sua conta e seus dados.
+- Abre qualquer programa que esteja no menu Iniciar, pelo nome. Se houver dois parecidos, pergunta qual.
+- Reconhecimento de voz do Windows, se você quiser: fica desligado até você aceitar no menu perto do relógio, porque o Windows manda o áudio à Microsoft.
