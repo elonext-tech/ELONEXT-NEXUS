@@ -78,7 +78,7 @@ const RECENT = 600;
  */
 export const firebaseUid = async (e: Env, token: string, origin = ''): Promise<string> => (await firebaseUser(e, token, origin)).sub;
 /** Login recusado de quem está entrando ou vinculando: 403. O 401 é só da credencial do aparelho, porque com ele o aplicativo a apaga. */
-export const login = async (e: Env, token: string, origin = ''): Promise<FirebaseUser> => { try { return await firebaseUser(e, token, origin); } catch (x) { if (!(x instanceof ApiError) || x.code !== 'unauthorized') throw x; await count(e, ['firebase.login_refused']); throw new ApiError('forbidden', 'O login do Google não foi confirmado. Tente de novo.'); } };
+export const login = async (e: Env, token: string, origin = ''): Promise<FirebaseUser> => { try { return await firebaseUser(e, token, origin); } catch (x) { if (!(x instanceof ApiError) || x.code !== 'unauthorized') throw x; await count(e, ['firebase.login_refused']); throw new ApiError('forbidden', x.message); } };
 interface FirebaseUser { sub: string; email?: unknown; email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }
 async function firebaseUser(e: Env, token: string, origin: string): Promise<FirebaseUser> {
   const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'A entrada com Google não está disponível agora.');

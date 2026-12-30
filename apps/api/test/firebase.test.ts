@@ -127,7 +127,7 @@ describe('cadastro pelo Google sem convite', () => {
   });
   test('login recusado ao vincular não derruba o aparelho, e o motivo aparece no título que o aplicativo mostra', async () => {
     await start(V); const { token } = await n.device(), bad = login('u').slice(0, -8) + 'AAAAAAAA', link = await n.call('POST', '/v1/account/firebase', { id_token: bad }, { token });
-    expect(link.status).toBe(403); expect(link.json.title).toContain('não foi confirmado'); expect((await n.call('GET', '/v1/account', undefined, { token })).status).toBe(200);
+    expect(link.status).toBe(403); expect(link.json.title).toContain('Login inválido'); expect((await n.call('GET', '/v1/account', undefined, { token })).status).toBe(200);
     const r = await n.call('POST', '/v1/devices/register', { platform: 'android', link_code: 'AAAAA-BBBBB' }); expect([r.status, r.json.title]).toEqual([403, 'Código inválido ou vencido.']);
   });
   test('aparelho que perdeu a credencial volta à mesma conta sem código, e a central sabe que não foi ela que o retirou', async () => {
