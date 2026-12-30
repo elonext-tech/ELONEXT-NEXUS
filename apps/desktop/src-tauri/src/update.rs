@@ -101,16 +101,17 @@ mod win {
         Ok(pick(&feed, code(now), edition::ID, channel))
     }
     /// Registra de onde o arquivo veio e deixa o antivírus olhar: o mesmo serviço que os navegadores usam.
-    fn mark(file: &Path, from: &url::Url) -> bool {
-        use windows::{core::{HSTRING, PCWSTR}, Win32::{System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER}, UI::Shell::{AttachmentServices, IAttachmentExecute}}};
+    fn mark(file: &Path, from: &url::Url) -> windows::core::Result<()> {
+        use windows::{core::{GUID, HSTRING, PCWSTR}, Win32::{System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER}, UI::Shell::{AttachmentServices, IAttachmentExecute}}};
         let _com = crate::audio::hold();
         unsafe {
             CoCreateInstance::<_, IAttachmentExecute>(&AttachmentServices, None, CLSCTX_INPROC_SERVER).and_then(|a| {
                 let (f, u) = (HSTRING::from(file), HSTRING::from(from.as_str()));
+                a.SetClientGuid(&GUID::from_u128(0x6f1b7a52_3c0e_4d19_9b0a_5e2c8d41e7f3))?;
                 a.SetSource(PCWSTR(u.as_ptr()))?;
                 a.SetLocalPath(PCWSTR(f.as_ptr()))?;
                 a.Save()
-            }).is_ok()
+            })
         }
     }
     /// Baixa e confere tudo; devolve o instalador pronto para abrir.
@@ -124,8 +125,9 @@ mod win {
         drop(out);
         fs::rename(&part, &file).map_err(|_| DISK)?;
         signature::follows(own, &signature::of(&file))?;
-        if !mark(&file, from) || !file.is_file() { let _ = fs::remove_dir_all(dir); return Err("O Windows não liberou o instalador. Nada foi aberto.".into()); }
-        Ok(file)
+        let no = match mark(&file, from) { Ok(()) if file.is_file() => return Ok(file), Ok(()) => "removido".into(), Err(e) => format!("{:08X}", e.code().0) };
+        let _ = fs::remove_dir_all(dir);
+        Err(format!("O Windows não liberou o instalador ({no}). Nada foi aberto."))
     }
     /// Abre como um duplo clique abriria, com todos os avisos do Windows. `false`: a pessoa ou o sistema não deixou.
     fn open(file: &Path) -> bool {
