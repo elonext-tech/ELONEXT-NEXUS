@@ -2268,6 +2268,87 @@
     }
    }
   },
+  "/admin/v1/window": {
+   "get": {
+    "summary": "Pedidos, erros e tempos de uma janela: 15m, 1h, 24h ou 7d. O que não foi medido vem nulo",
+    "parameters": [
+     {
+      "name": "span",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 3,
+       "enum": [
+        "15m",
+        "1h",
+        "24h",
+        "7d"
+       ]
+      }
+     }
+    ],
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/admin/v1/voice": {
+   "get": {
+    "summary": "Somas da transcrição, pacotes de voz e papéis da central",
+    "security": [
+     {
+      "admin": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Any"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Erro padronizado",
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/admin/v1/live": {
    "get": {
     "summary": "O que a central está fazendo agora: componentes, trajetos reais sem conteúdo, totais e alertas de cota",
@@ -2364,6 +2445,46 @@
       "schema": {
        "type": "string",
        "maxLength": 64
+      }
+     },
+     {
+      "name": "q",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 64,
+       "description": "Parte do código da conta."
+      }
+     },
+     {
+      "name": "platform",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 10,
+       "enum": [
+        "android",
+        "windows",
+        "linux",
+        "macos",
+        "web"
+       ]
+      }
+     },
+     {
+      "name": "state",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "maxLength": 10,
+       "enum": [
+        "blocked",
+        "open",
+        "idle"
+       ]
       }
      }
     ],

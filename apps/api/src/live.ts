@@ -3,6 +3,7 @@ import { databaseSize, db, now, today, type Env } from './env.ts';
 import { ApiError } from './http.ts';
 import { audit, limitOf, measured, percentile } from './limits.ts';
 import { trail } from './ledger.ts';
+import { judge, serviceOf, type ProviderState } from './panel.ts';
 import { modelOf, usable } from './providers.ts';
 import { pending } from './builds.ts';
 import { PROVIDERS } from './registry.ts';
@@ -63,7 +64,9 @@ const SELECT = 'SELECT seq,id,at,ended,platform,route,state,hops,who FROM traces
 /** Um pedido "em andamento" há mais de um minuto perdeu a execução: é falha, não trabalho. */
 const read = ({ who: _, ...r }: any): TraceRow => { const lost = r.state === 'running' && Date.now() - r.at > 60_000, hops = JSON.parse(r.hops) as Hop[]; return { ...r, state: lost ? 'failed' : r.state, hops: lost ? hops.map((h) => (h.state === 'running' ? { ...h, state: 'failed' } : h)) : hops }; };
 
-type NodeState = 'available' | 'processing' | 'waiting' | 'limit' | 'unavailable' | 'disconnected';
+type NodeState = 'available' | 'processing' | 'waiting' | 'limit' | 'degraded' | 'unavailable' | 'disconnected' | 'unknown';
+/** No mapa, falha é indisponível, e quem não pode ser chamado está desconectado; o motivo vai em detail. */
+const ON_MAP: Record<ProviderState, NodeState> = { blocked: 'disconnected', no_credential: 'disconnected', disabled: 'disconnected', limit: 'limit', failed: 'unavailable', degraded: 'degraded', unknown: 'unknown', available: 'available' };
 interface LiveNode { id: string; kind: 'core' | 'user' | 'provider' | 'service'; label: string; state: NodeState; detail: string | null; ok: number; fail: number; p95_ms: number | null; used: number | null; limit: number | null; running: number; last_at: number | null; tokens: number }
 /** Nome que cabe num cartão do mapa. */
 const SHORT: Record<string, string> = { cloudflare: 'Llama', gemma: 'Gemma', openrouter: 'OpenRouter', gemini: 'Gemini', anthropic: 'Claude', openai: 'OpenAI', xai: 'Grok' };
@@ -87,10 +90,10 @@ async function totalsOf(e: Env): Promise<Slow> {
   counted = { at: Date.now(), for: e, v }; return v;
 }
 async function board(e: Env, f: Record<string, string>) {
-  const t0 = Date.now(), d = today(), [metrics, quota, breakers, recent, counts, lines] = await Promise.all([
+  const t0 = Date.now(), d = today(), [metrics, quota, breakers, recent, counts, lines, checks] = await Promise.all([
     measured(e, d), db.all<{ bucket: string; used: number }>(e, 'SELECT bucket,used FROM quota WHERE bucket IN (SELECT value FROM json_each(?)) AND win=?', BUCKETS, d),
     db.all<{ provider: string; open_until: number; last_error: string }>(e, 'SELECT provider,open_until,last_error FROM breakers WHERE open_until>?', now()),
-    db.all(e, `${SELECT} ORDER BY seq DESC LIMIT ${RECENT}`), totalsOf(e), db.one<{ n: number }>(e, 'SELECT COUNT(*) n FROM turns WHERE until>?', now()),
+    db.all(e, `${SELECT} ORDER BY seq DESC LIMIT ${RECENT}`), totalsOf(e), db.one<{ n: number }>(e, 'SELECT COUNT(*) n FROM turns WHERE until>?', now()), db.all<{ service: string; error: string }>(e, 'SELECT service,error FROM checks WHERE error IS NOT NULL AND at>=?', d * 86_400),
   ]), db_ms = Date.now() - t0;
   const m = new Map(metrics.map((x) => [x.name, x.value])), n = (k: string): number => m.get(k) ?? 0, spent = new Map(quota.map((q) => [q.bucket, q.used])), traces = recent.map(read);
   const running = (id: string): number => traces.reduce((a, t) => a + (t.state === 'running' ? t.hops.filter((h) => h.node === id && h.state === 'running').length : 0), 0);
@@ -103,9 +106,9 @@ async function board(e: Env, f: Record<string, string>) {
   };
   const routes = ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'], asks = routes.reduce((a, r) => a + n('route.' + r), 0), errors = n('error.internal') + n('error.unavailable');
   const providers = PROVIDERS.map((p) => {
-    const id = `p-${p.id}`, b = breakers.find((x) => x.provider === p.id), key = p.edge ? !!e.AI : !!(p.secret && e[p.secret]), t = (k: string): number => n(`provider.${p.id}.${k}`), limit = p.billing === 'free' ? Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests)) : null;
-    const off = p.billing === 'paid' ? 'Bloqueado: pago' : !key ? 'Sem chave configurada' : !usable(e, f, p) ? 'Desligado no painel' : !modelOf(f, p) ? 'Modelo fora da lista' : null;
-    return make(id, 'provider', SHORT[p.id] ?? p.label, { ...(off ? { state: 'disconnected' as const, detail: off } : b ? { state: b.last_error === 'HTTP 429' ? 'limit' as const : 'unavailable' as const, detail: `${b.last_error}. Nova tentativa em ${Math.max(1, Math.ceil((b.open_until - now()) / 60))} min` } : { detail: modelOf(f, p)?.id ?? null }), ok: t('ok'), fail: t('fail'), p95_ms: slow(`provider.${p.id}.ms.`), used: limit == null ? null : spent.get('provider:' + p.id) ?? 0, limit, tokens: t('tokens_in') + t('tokens_out') + t('tokens_undivided') });
+    const id = `p-${p.id}`, t = (k: string): number => n(`provider.${p.id}.${k}`), j = judge(e, f, p, { n, spent: (k) => spent.get(k) ?? 0, breaker: breakers.find((x) => x.provider === p.id), check: checks.find((x) => x.service === serviceOf(p.id))?.error });
+    const x = make(id, 'provider', SHORT[p.id] ?? p.label, { state: ON_MAP[j.state], detail: j.detail ?? modelOf(f, p)?.id ?? null, ok: t('ok'), fail: t('fail'), p95_ms: slow(`provider.${p.id}.ms.`), used: j.used, limit: j.limit, tokens: t('tokens_in') + t('tokens_out') + t('tokens_undivided') });
+    if (x.running && (x.state === 'unknown' || x.state === 'degraded')) x.state = 'processing'; return x;
   });
   const tokens = providers.reduce((a, p) => a + p.tokens, 0), metered = PROVIDERS.reduce((a, p) => a + n(`provider.${p.id}.metered`), 0), cached = n('route.cache') + n('route.semantic_cache');
   const lat = metrics.filter((x) => x.name.startsWith('ms.')).map((x) => ({ le: Number(x.name.slice(3)), n: x.value })), at = (p: number): number | null => percentile(lat, p) || null, used = (b: string): number => spent.get(b) ?? 0;
@@ -145,11 +148,6 @@ export async function liveNode(e: Env, f: Record<string, string>, id: string) {
   return { node, days: [...days.values()], recent: b.traces.filter((t) => id === 'nexus' || id === 'user' || t.hops.some((h) => h.node === id)).slice(0, 12), models };
 }
 
-/** Contas sem nome nem e-mail: o painel administra acesso, não identidade. */
-export async function listAccounts(e: Env, cursor: string) {
-  const rows = await db.all<{ id: string; devices: number; created_at: number; last_seen_day: number | null; blocked_at: number | null; google: number }>(e, 'SELECT a.id,a.created_at,a.blocked_at,a.firebase_uid IS NOT NULL google,COUNT(d.id) devices,MAX(d.last_seen_day) last_seen_day FROM accounts a LEFT JOIN devices d ON d.account_id=a.id WHERE a.id>? GROUP BY a.id ORDER BY a.id LIMIT 50', cursor);
-  return { items: rows.map((r) => ({ id: r.id, devices: r.devices, created_at: r.created_at, last_seen_day: r.last_seen_day == null ? null : new Date(r.last_seen_day * 86_400_000).toISOString().slice(0, 10), blocked: r.blocked_at != null, google: !!r.google })), ...(rows.length === 50 ? { next_cursor: rows.at(-1)!.id } : {}) };
-}
 export async function changeAccount(e: Env, id: string, action: 'block' | 'unblock' | 'revoke') {
   if (!(await db.one(e, 'SELECT 1 FROM accounts WHERE id=?', id))) throw new ApiError('not_found');
   if (action === 'revoke') await e.DB.batch([db.st(e, 'DELETE FROM devices WHERE account_id=?', id), db.st(e, 'DELETE FROM link_codes WHERE account_id=?', id)]); else await db.run(e, 'UPDATE accounts SET blocked_at=? WHERE id=?', action === 'block' ? now() : null, id);

@@ -39,7 +39,7 @@ describe('painel ao vivo', () => {
   });
   test('conta bloqueada perde o acesso na hora, volta ao desbloquear, e desconectar apaga os aparelhos', async () => {
     n = await Nexus.start(); const a = await n.device(), b = await n.device(), h = await n.admin(), act = (action: string) => n.call('POST', '/admin/v1/accounts/' + a.account_id, { action }, { headers: h });
-    const list = (await n.call('GET', '/admin/v1/accounts', undefined, { headers: h })).json; expect(list.items).toHaveLength(2); expect(Object.keys(list.items[0]).sort()).toEqual(['blocked', 'created_at', 'devices', 'google', 'id', 'last_seen_day']);
+    const list = (await n.call('GET', '/admin/v1/accounts', undefined, { headers: h })).json; expect(list.items).toHaveLength(2); expect(Object.keys(list.items[0]).sort()).toEqual(['apps', 'blocked', 'created_at', 'devices', 'google', 'id', 'last_seen_day']);
     expect((await act('block')).status).toBe(200); expect((await n.ask(a.token, 'quanto é 2+2')).status).toBe(403); expect((await n.ask(b.token, 'quanto é 2+2')).status).toBe(200);
     await act('unblock'); expect((await n.ask(a.token, 'quanto é 2+2')).status).toBe(200); await act('revoke'); expect((await n.ask(a.token, 'quanto é 2+2')).status).toBe(401);
     expect((await n.call('GET', '/admin/v1/audit', undefined, { headers: h })).text).toContain('bloquear conta'); expect((await act('apagar')).status).toBe(400);
