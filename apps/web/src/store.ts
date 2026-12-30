@@ -56,5 +56,4 @@ export class Store {
     return out;
   }
 }
-export const agenda = (s: Store, from: number): Item[] => s.list('event').filter((e) => e.data.at >= from).sort((a, b) => a.data.at - b.data.at);
 export const openTasks = (s: Store): Item[] => s.list('task').filter((t) => !t.data.done);

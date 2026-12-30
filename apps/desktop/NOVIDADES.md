@@ -17,3 +17,7 @@
 - Abre qualquer programa que esteja no menu Iniciar, pelo nome. Se houver dois parecidos, pergunta qual.
 - Reconhecimento de voz do Windows, se você quiser: fica desligado até você aceitar no menu perto do relógio, porque o Windows manda o áudio à Microsoft.
 - Notícias do dia da Agência Brasil, com data e link, e "pesquisa receita de pão no Google" abre o Google no seu navegador.
+- Lembretes com hora e repetição: "me lembra de tomar o remédio todo dia às 8". Ele avisa enquanto estiver aberto, mesmo em segundo plano.
+- Pedido novo cancela a resposta antiga. Conversa contínua por voz, se você ligar em Ajustes.
+- Mostrar tela: uma imagem só do que você escolher, enviada apenas quando você tocar em Enviar.
+- Mensagem: abre o WhatsApp com o texto pronto. Quem envia é você.

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import type { Answer, Change, SyncResult } from '@nexus/sdk-js';
 import { NexusError } from '@nexus/sdk-js';
 import { memoryKv } from '../src/kv.ts';
-import { Store, agenda, openTasks } from '../src/store.ts';
+import { coming } from '../src/diary.ts';
+import { Store, openTasks } from '../src/store.ts';
 import { Offline } from '../src/offline.ts';
 /** Servidor de sincronização com a mesma regra da central: base_rev diferente vira conflito. */
 class Server { rows = new Map<string, any>(); rev = 0; down = false;
@@ -29,7 +30,7 @@ test('apagar, item recusado e limpeza', async () => {
   const bad = await a.put('note', { text: 'senha: 123' }); expect((await a.sync()).rejected).toEqual([{ id: bad, reason: 'senha' }]); expect(a.pending).toBe(0); expect(a.get('note', bad)?.local).toBe(true); await a.clear(); expect(a.list('note')).toEqual([]);
 });
 test('agenda e tarefas', async () => {
-  const a = await Store.open(memoryKv(), new Server()); await a.put('event', { text: 'dentista', at: 200 }); await a.put('event', { text: 'reunião', at: 100 }); await a.put('event', { text: 'ontem', at: 10 }); expect(agenda(a, 50).map((e) => e.data.text)).toEqual(['reunião', 'dentista']);
+  const a = await Store.open(memoryKv(), new Server()); await a.put('event', { text: 'dentista', at: 200 }); await a.put('event', { text: 'reunião', at: 100 }); await a.put('event', { text: 'ontem', at: 10 }); expect(coming(a, 50).map((e) => e.i.data.text)).toEqual(['reunião', 'dentista']);
   const t = await a.put('task', { text: 'b', done: false }); await a.put('task', { text: 'c', done: true }); expect(openTasks(a).map((x) => x.id)).toEqual([t]);
 });
 test('sem conexão: conta, conversa, comando e resposta já conferida; nada é inventado', async () => {

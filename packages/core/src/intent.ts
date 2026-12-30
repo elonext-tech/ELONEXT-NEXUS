@@ -1,3 +1,4 @@
+import { readWhen } from './when.ts';
 import { calculate } from './math.ts';
 import { solve } from './logic.ts';
 import { smallTalk } from './conversation.ts';
@@ -59,7 +60,10 @@ function command(raw: string): Intent | null {
   if ((m = text.match(/^(?:anota|anote|anotar|cria uma nota|crie uma nota|nova nota)(?:\s*:|\s+que|\s+a[ií])?\s+(.{2,500})$/i))) return note(m[1]!);
   if ((m = text.match(/^(?:(?:por favor,? |quero que (?:você |vc |voce )?)?(?:guard[ae]|memoriz[ae]|anot[ae]|n[ãa]o (?:se )?esque[cç]a|lembr[ae](?:-se)?|(?:grav|salv)[ae]|registr[ae])(?: isso| a[ií]| na mem[óo]ria)?(?: de)?(?:\s*:\s*|\s+que\s+)|(?:guard[ae]|memoriz[ae])\s+)(.{2,500})$/i))) return note(m[1]!);
   if ((m = text.match(/^(?:apag|exclu|delet|remov|esque[cç])\S*\s+(?:(?:a|as|minha|minhas|essa) )?(?:nota|anota[cç][ãa]o|lembran[cç]a|mem[óo]ria|o que (?:eu )?(?:guardei|anotei|disse|falei|salvei))\s+(?:de que |que |sobre |de |do |da )?(.{2,200})$/i) ?? text.match(/^(?:apag|exclu|delet|remov|tir)\S*\s+(.{2,200}?) da (?:sua |minha )?mem[óo]ria$/i) ?? text.match(/^esque[cç]\S*\s+(?:de\s+)?(?:que\s+|sobre\s+)?(?!(?:isso|isto|tudo|nada|disso)\b)(.{2,200})$/i))) return cmd('forget', { query: m[1]! }, true);
-  if ((m = text.match(/^(?:me lembr[ae]r? (?:de|que)|lembrete[: ]+|cria uma tarefa[: ]+|crie uma tarefa[: ]+|nova tarefa[: ]+|adiciona (?:à|a) (?:minha )?lista[: ]+)\s*(.{2,500})$/i))) return cmd('create_task', { text: m[1]! });
+  if ((m = text.match(/^(?:cancel|desmar[cq]|apag|exclu|delet|remov|tir)\S*\s+(?:(?:o|a|meu|minha|esse|essa) )?(?:lembrete|tarefa|compromisso|evento|alarme) (?:de que |que |de |do |da |das |dos |para )?(.{2,200})$/i))) return cmd('forget', { query: m[1]! }, true);
+  // A hora no começo ("me lembra amanhã às 8 de pagar a luz") vai para o fim: o pedido é um só, e quem o executa lê a hora no próprio relógio.
+  if ((m = text.match(/^(?:me (?:lembr|avis)[ae]r?|(?:cri[ae]|coloc[ae]|coloque|p[oõ]e|bot[ae]|adicion[ae]) um lembrete)\s+(.{4,400})$/i) ?? text.match(/^(.{3,80}?),? me (?:lembr|avis)[ae]r? (?=de |que |para |pra )(.{4,400})$/i))) { const w = readWhen(m[2] ? `${m[2]} ${m[1]}` : m[1]!); if (w?.text && !(m[2] && readWhen(m[1]!)?.text)) return cmd('create_task', { text: `${w.text} ${w.phrase}` }); }
+  if ((m = text.match(/^(?:me lembr[ae]r? (?:de|que)|(?:cri[ae]|coloc[ae]|coloque) um lembrete (?:de|para|pra)|lembrete[: ]+|cria uma tarefa[: ]+|crie uma tarefa[: ]+|nova tarefa[: ]+|adiciona (?:à|a) (?:minha )?lista[: ]+)\s*(.{2,500})$/i))) return cmd('create_task', { text: m[1]! });
   if ((m = text.match(/^(?:marca|marque|agenda|agende|cria um evento|crie um evento)[: ]+(.{3,300})$/i))) return cmd('create_event', { text: m[1]! });
   if ((m = text.match(/^(?:procura|procure|busca|busque|acha|ache) (?:o |os |um |meus? )?(?:arquivos?|documentos?|pdfs?|planilhas?)\s+(?:de |do |da |sobre |chamado )?(.{2,100})$/i))) return cmd('search_files', { query: m[1]! });
   if ((m = text.match(/^(?:manda|mande|envia|envie|enviar|mandar) (?:uma )?mensagem (?:para|pra|pro) (?:o |a )?(.{1,60}?)(?: dizendo| falando|:)(?: que)?\s+(.{1,500})$/i)) && !WHO.test(fold(m[1]!))) return cmd('send_message', { to: m[1]!, text: m[2]! }, true);

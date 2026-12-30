@@ -3,6 +3,7 @@ import type { Skill } from './router.ts';
 export interface Provider {
   id: string; label: string; billing: 'free' | 'paid'; secret?: keyof Env; endpoint?: string; defaultOn: boolean; dailyRequests: number;
   /** O provedor pode usar o conteúdo para treinar: só com autorização da pessoa e nunca com dado privado. */
+  /** Ligado e aceito para o pedido, vem antes dos outros. */ prefer?: true;
   trains: boolean; models: Model[]; terms: string;
   /** Roda na própria Cloudflare, sem chave: divide a mesma cota gratuita de neurônios. */
   edge?: boolean;
@@ -30,7 +31,7 @@ export const PROVIDERS: Provider[] = [
     models: ([['openai/gpt-oss-120b', 0.85], ['openai/gpt-oss-20b', 0.7]] as const).map(([id, quality]): Model => ({ id, caps: ['text'], quality, languages: L, reusable: false, checked: '2026-12-28', evidence: 'https://console.groq.com/docs/rate-limits', good: ['reason', 'code'] })) },
   { id: 'openrouter', label: 'OpenRouter (:free)', billing: 'free', secret: 'OPENROUTER_API_KEY', endpoint: 'https://openrouter.ai/api/v1/chat/completions', defaultOn: true, dailyRequests: 40, trains: true, terms: 'https://openrouter.ai/docs/faq',
     models: ([['nvidia/nemotron-3-ultra-550b-a55b:free', 0.8], ['google/gemma-4-26b-a4b-it:free', 0.65]] as const).map(([id, quality]): Model => ({ id, caps: ['text'], quality, languages: L, reusable: false, checked: '2026-12-28', evidence: 'https://openrouter.ai/openrouter/free' })) },
-  { id: 'gemini', label: 'Google Gemini (cota gratuita)', billing: 'free', secret: 'GEMINI_API_KEY', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', defaultOn: false, dailyRequests: 200, trains: true, terms: 'https://ai.google.dev/gemini-api/terms',
+  { id: 'gemini', label: 'Google Gemini (cota gratuita)', billing: 'free', secret: 'GEMINI_API_KEY', endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', defaultOn: false, prefer: true, dailyRequests: 200, trains: true, terms: 'https://ai.google.dev/gemini-api/terms',
     models: [{ id: 'gemini-3.5-flash-lite', caps: ['text', 'image'], quality: 0.8, languages: L, reusable: false, checked: '2026-12-28', evidence: 'https://ai.google.dev/gemini-api/docs/pricing' }] },
   // Registrados e travados: não há adaptador, então nenhum ajuste consegue chamá-los.
   ...([['anthropic', 'Claude API'], ['openai', 'OpenAI API'], ['xai', 'xAI Grok'], ['deepseek', 'DeepSeek']] as const).map(([id, label]): Provider => ({ id, label, billing: 'paid', defaultOn: false, dailyRequests: 0, trains: false, models: [], terms: '' })),

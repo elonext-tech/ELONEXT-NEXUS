@@ -109,3 +109,8 @@ describe('uma conta nunca alcança a outra, e o que é pessoal não vira conheci
     expect(await n.sql(ASKS)).toMatchObject([{ account_id: b.account_id }]); const keys = (await n.sql('SELECT key FROM replays')).map((x) => x.key).join(); expect(keys).not.toContain(a.account_id); expect(keys).toContain(b.account_id);
   });
 });
+test('Gemini ligado e aceito vem primeiro; falhando, dá a vez', async () => {
+  const { PROVIDERS } = await import('../src/registry.ts'), { rank } = await import('../src/router.ts'), of = (id: string) => { const p = PROVIDERS.find((x) => x.id === id)!; return { p, m: p.models[0]! }; }, list = [of('cloudflare'), of('groq'), of('gemini')];
+  for (const hard of [true, false]) expect(rank(list, hard, null, new Map())[0]!.p.id).toBe('gemini');
+  expect(rank(list, true, null, new Map([['gemini', { calls: 10, fail: 8, ms: 900 }]]))[0]!.p.id).toBe('groq');
+});

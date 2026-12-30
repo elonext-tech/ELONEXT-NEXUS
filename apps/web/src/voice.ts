@@ -79,10 +79,11 @@ export function record(on: On, write: Write): () => void {
 const local = (): SpeechSynthesisVoice | undefined => canSpeak() ? speechSynthesis.getVoices().find((x) => x.lang === 'pt-BR' && x.localService) : undefined;
 let saying = 0;
 /** A voz em português que a janela já tem mexe a boca do robô com cada palavra: ela vem primeiro. Sem ela, a do Windows; por fim, a que houver. */
-export function speak(text: string): void {
-  silence(); const c = native(); if (!c || local()) return utter(text);
+export function speak(text: string, /** Terminou sozinha: não vale para quem foi interrompida. */ done?: () => void): void {
+  silence(); const c = native(); if (!c || local()) return utter(text, done);
   const id = saying = ticket(), signs = new c.Channel!(); signs.onmessage = (m) => { if (saying === id && m === 'open') { talk(true); sound(0.6); } };
-  void c.invoke<boolean>('voice_say', { id, text: plain(text).replace(/\[\d+\]/g, ''), on: signs }).catch(() => false).then((done) => { if (saying !== id) return; saying = 0; talk(false); if (done !== true) utter(text); });
+  void c.invoke<boolean>('voice_say', { id, text: plain(text).replace(/\[\d+\]/g, ''), on: signs }).catch(() => false).then((ok) => { if (saying !== id) return; saying = 0; talk(false); if (ok !== true) utter(text, done); else done?.(); });
 }
-function utter(text: string): void { if (!canSpeak()) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(plain(text).replace(/\[\d+\]/g, '')); u.lang = 'pt-BR'; const v = local(); if (v) u.voice = v; u.onstart = () => talk(true); u.onend = u.onerror = () => talk(false); u.onboundary = (e) => sound(0.5 + (e.charLength || 4) % 6 / 10); speechSynthesis.speak(u); }
-export const silence = (): void => { if (saying) { const id = saying; saying = 0; void native()?.invoke('voice_hush', { id }).catch(() => {}); talk(false); } if (canSpeak()) { speechSynthesis.cancel(); talk(false); } };
+let uttered = 0;
+function utter(text: string, done?: () => void): void { if (!canSpeak()) return; speechSynthesis.cancel(); const mine = ++uttered, u = new SpeechSynthesisUtterance(plain(text).replace(/\[\d+\]/g, '')); u.lang = 'pt-BR'; const v = local(); if (v) u.voice = v; u.onstart = () => talk(true); u.onend = () => { if (mine !== uttered) return; talk(false); done?.(); }; u.onerror = () => { if (mine === uttered) talk(false); }; u.onboundary = (e) => sound(0.5 + (e.charLength || 4) % 6 / 10); speechSynthesis.speak(u); }
+export const silence = (): void => { if (saying) { const id = saying; saying = 0; void native()?.invoke('voice_hush', { id }).catch(() => {}); talk(false); } if (canSpeak()) { uttered++; speechSynthesis.cancel(); talk(false); } };
