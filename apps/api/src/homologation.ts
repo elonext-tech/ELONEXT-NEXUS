@@ -7,7 +7,7 @@ import { appCheck } from './appcheck.ts';
 import { ask, questionKey, tokensOf, type Answer } from './ask.ts';
 import { adminLogin, firebaseUid, register, type Principal } from './auth.ts';
 import { diagnose, real } from './diagnostics.ts';
-import { db, now, type Env } from './env.ts';
+import { db, now, today, type Env } from './env.ts';
 import { firebaseIgnored, firebaseNames, webConfig, withAppId, appIdProblem } from './firebase.ts';
 import { egress } from './http.ts';
 import { feedback } from './feedback.ts';
@@ -199,5 +199,12 @@ export async function homologation(e: Env) {
   const rows = await db.all<{ step: string; at: number; state: string; ms: number; detail: string }>(e, 'SELECT step,at,state,ms,detail FROM homologation WHERE run=? AND at>? ORDER BY rowid', RUN, now() - 7 * 86_400);
   const seen = Object.fromEntries((await db.all<{ name: string; n: number }>(e, "SELECT name,SUM(value) n FROM metric_days WHERE name='firebase.login' OR name LIKE 'appcheck.web.%' GROUP BY name")).map((r) => [r.name, r.n])), check = (k: string) => seen['appcheck.web.' + k] ?? 0;
   const door = Object.fromEntries((await db.all<{ action: string; n: number }>(e, "SELECT action,COUNT(*) n FROM audit WHERE target='google' GROUP BY action")).map((r) => [r.action, r.n]));
-  return { panel: { google_logins: door.login ?? 0, refused: door['login recusado'] ?? 0 }, web: { logins: seen['firebase.login'] ?? 0, appcheck: { ok: check('ok'), missing: check('missing'), invalid: check('invalid') } }, run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map(reviewed).map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
+  // Só somas, para saber se quem perdeu a credencial foi o aparelho ou a central. Nenhuma conta, nome ou modelo sai daqui.
+  const day = now() - 2 * 86_400, one = async (q: string, ...p: (string | number)[]): Promise<number> => (await db.one<{ n: number }>(e, q, ...p))?.n ?? 0;
+  const devices = {
+    google_open: (await flags(e))['registration.google'] === 'open', android: await one("SELECT COUNT(*) n FROM devices WHERE platform='android' AND created_at>?", day), accounts: await one("SELECT COUNT(DISTINCT account_id) n FROM devices WHERE platform='android' AND created_at>?", day),
+    same_phone_again: await one("SELECT COALESCE(SUM(c-1),0) n FROM (SELECT COUNT(*) c FROM devices WHERE platform='android' AND created_at>? GROUP BY account_id,name)", day), revoked_by_panel: await one("SELECT COUNT(*) n FROM audit WHERE action='desconectar aparelhos' AND at>?", day),
+    newest_at: await one("SELECT COALESCE(MAX(created_at),0) n FROM devices WHERE platform='android'"), days: Object.fromEntries((await db.all<{ name: string; n: number }>(e, "SELECT name,SUM(value) n FROM metric_days WHERE day>=? AND (name LIKE 'credential.%' OR name LIKE 'device.android.%' OR name LIKE 'firebase.login%') GROUP BY name", today() - 1)).map((r) => [r.name, r.n])),
+  };
+  return { devices, panel: { google_logins: door.login ?? 0, refused: door['login recusado'] ?? 0 }, web: { logins: seen['firebase.login'] ?? 0, appcheck: { ok: check('ok'), missing: check('missing'), invalid: check('invalid') } }, run: RUN, environment: real(e) ? e.NEXUS_ENV : 'simulado', total: STEPS.length, done: STEPS.every(([s]) => rows.some((r) => r.step === s && r.state !== 'running')), steps: rows.map(reviewed).map((r) => ({ ...r, detail: JSON.parse(r.detail) })) };
 }

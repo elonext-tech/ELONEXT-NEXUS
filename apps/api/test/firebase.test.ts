@@ -62,7 +62,7 @@ describe('entrar com Google', () => {
     expect(referers.every((x) => x === ORIGIN + '/')).toBe(true); expect((await n.sql("SELECT value FROM metric_days WHERE name='firebase.login'"))[0].value).toBe(2);
   });
   test('login falso, de outro projeto ou antigo não entra nem com convite', async () => {
-    await start(); for (const t of [login('u', { aud: 'p2' }), login('u', { auth_time: now - 900 }), login('u').slice(0, -8) + 'AAAAAAAA']) expect((await enter({ id_token: t, invite: SECRETS.INVITE_CODE })).status).toBe(401);
+    await start(); for (const t of [login('u', { aud: 'p2' }), login('u', { auth_time: now - 900 }), login('u').slice(0, -8) + 'AAAAAAAA']) expect((await enter({ id_token: t, invite: SECRETS.INVITE_CODE })).status).toBe(403);
     expect((await n.sql('SELECT COUNT(*) n FROM accounts'))[0].n).toBe(0);
   });
   test('cadastro fechado barra conta nova, não quem já tem conta', async () => {
@@ -124,6 +124,17 @@ describe('cadastro pelo Google sem convite', () => {
     // Um não desliga o aparelho do outro; desligar o próprio encerra o acesso na hora, e entrar de novo devolve tudo.
     const [a, b] = all as [any, any]; expect((await n.call('DELETE', '/v1/devices/' + b.json.device_id, undefined, as(a))).status).toBe(404); expect((await n.call('DELETE', '/v1/devices/' + a.json.device_id, undefined, as(a))).status).toBe(200); expect((await n.call('GET', '/v1/account', undefined, as(a))).status).toBe(401);
     const back = await go('p0'); expect(back.json.account_id).toBe(a.json.account_id); expect((await n.call('POST', '/v1/sync', { since: 0, changes: [] }, as(back))).text).toContain('segredo-0-fim');
+  });
+  test('login recusado ao vincular não derruba o aparelho, e o motivo aparece no título que o aplicativo mostra', async () => {
+    await start(V); const { token } = await n.device(), bad = login('u').slice(0, -8) + 'AAAAAAAA', link = await n.call('POST', '/v1/account/firebase', { id_token: bad }, { token });
+    expect(link.status).toBe(403); expect(link.json.title).toContain('não foi confirmado'); expect((await n.call('GET', '/v1/account', undefined, { token })).status).toBe(200);
+    const r = await n.call('POST', '/v1/devices/register', { platform: 'android', link_code: 'AAAAA-BBBBB' }); expect([r.status, r.json.title]).toEqual([403, 'Código inválido ou vencido.']);
+  });
+  test('aparelho que perdeu a credencial volta à mesma conta sem código, e a central sabe que não foi ela que o retirou', async () => {
+    await start(V); const go = (name: string) => n.call('POST', '/v1/devices/register', { platform: 'android', name, id_token: login('comum', g('comum@exemplo.com')) }), a = await go('POCO'), b = await go('POCO'); await go('Outro');
+    expect(b.json.account_id).toBe(a.json.account_id); for (const r of [a, b]) expect((await n.call('GET', '/v1/operations?since=9007199254740991', undefined, { token: r.json.token })).status).toBe(200);
+    expect((await n.call('DELETE', '/v1/devices/' + a.json.device_id, undefined, { token: b.json.token })).status).toBe(200); expect((await n.call('GET', '/v1/account', undefined, { token: a.json.token })).status).toBe(401); expect((await n.call('GET', '/v1/account', undefined, { token: b.json.token })).status).toBe(200);
+    const seen = Object.fromEntries((await n.sql("SELECT name,value FROM metric_days WHERE name LIKE 'device.%' OR name LIKE 'credential.%'")).map((r: any) => [r.name, r.value])); expect(seen).toEqual({ 'device.android.new': 3, 'device.android.again': 1, 'credential.unknown': 1 });
   });
   test('a conta feita por convite se junta à do Google sem perder memória nem permissões', async () => {
     await start(V); const old = await enter({ invite: SECRETS.INVITE_CODE }), headers = { origin: ORIGIN, cookie: old.headers.get('set-cookie')!.split(';')[0]! };

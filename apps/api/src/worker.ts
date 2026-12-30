@@ -6,7 +6,7 @@ import { firebaseNames, stored, webConfig, withAppId } from './firebase.ts';
 import { transcribe } from './transcribe.ts';
 import { beginPack, changePack, downloadPack, listPacks, ownerPacks, packPieces, packer, putPackPart } from './packs.ts';
 import { ask, checkFiles, instant, type Answer, type AskRequest } from './ask.ts';
-import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, firebaseUid, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings } from './auth.ts';
+import { ADMIN_COOKIE, COOKIE, address, network, DESKTOP_ORIGINS, admin, adminGoogle, adminLogin, confirm, confirmed, cookie, linkCode, linkFirebase, principal, register, setCookie, type Principal, type Register, type Settings, login } from './auth.ts';
 import { randomId, sha256 } from './crypto.ts';
 import { db, metered, now, type Ctx, type Env } from './env.ts';
 import { OLD_REPLAY, admit, flush, note, settle } from './ledger.ts';
@@ -149,7 +149,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
     DELETE: device(async (c, who) => { await deleteAccount(c.e, who); return json({ ok: true }, { 'set-cookie': setCookie(COOKIE, '', 0) }); }),
   },
   '/v1/account/export': { GET: device(async (c, who) => json(await exportAccount(c.e, who), { 'content-disposition': 'attachment; filename="elonext-dados.json"' })) },
-  '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); if (who.platform === 'web') await appCheck(c.e, await flags(c.e), c.r, 'web'); const account_id = await linkFirebase(c.e, who, await firebaseUid(c.e, body.id_token, c.url.origin)); await count(c.e, ['firebase.login']); return json({ account_id }); }) },
+  '/v1/account/firebase': { POST: device(async (c, who) => { const { body } = await readBody<{ id_token: string }>(c.r, 'FirebaseRequest', 8 * KB); if (!(await take(c.e, 'fbl:' + who.deviceId, 20, 1, 3600))) throw new ApiError('rate_limited', '', 3600); if (who.platform === 'web') await appCheck(c.e, await flags(c.e), c.r, 'web'); const account_id = await linkFirebase(c.e, who, (await login(c.e, body.id_token, c.url.origin)).sub); await count(c.e, ['firebase.login']); return json({ account_id }); }) },
 
   '/admin/v1/login': { POST: async (c) => { const { body } = await readBody<{ token: string; totp: string }>(c.r, 'AdminLogin', 2 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminLogin(c.e, c.r, body), 3600) }); } },
   '/admin/v1/google': { POST: async (c) => { const { body } = await readBody<{ id_token: string }>(c.r, 'AdminGoogle', 8 * KB); return json({ ok: true }, { 'set-cookie': setCookie(ADMIN_COOKIE, await adminGoogle(c.e, c.r, body.id_token), 3600) }); } },

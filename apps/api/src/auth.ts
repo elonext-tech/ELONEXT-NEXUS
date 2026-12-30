@@ -28,9 +28,9 @@ export async function principal(e: Env, r: Request): Promise<Principal> {
   const h = r.headers.get('authorization'); let token = h?.startsWith('Bearer ') ? h.slice(7) : '';
   if (!h) { token = cookie(r, COOKIE); if (token) sameOrigin(r); }
   if (!/^nxd_[\w-]{40,60}$/.test(token)) throw new ApiError('unauthorized');
-  const hash = await sha256(token); if (!burst('d' + hash, 120)) throw new ApiError('rate_limited', '', 60);
+  const hash = await sha256(token), gone = async (why: string): Promise<never> => { if (burst('g' + hash, 1) && burst('gone', 20)) await count(e, ['credential.' + why]); throw new ApiError('unauthorized'); }; if (!burst('d' + hash, 120)) throw new ApiError('rate_limited', '', 60);
   const d = await db.one<{ id: string; account_id: string; platform: string; settings: string; last_seen_day: number; google: number; blocked_at: number | null }>(e, 'SELECT d.id,d.account_id,d.platform,d.last_seen_day,a.settings,a.firebase_uid IS NOT NULL google,a.blocked_at FROM devices d JOIN accounts a ON a.id=d.account_id WHERE d.token_hash=?', hash);
-  if (!d || d.last_seen_day < today() - IDLE_DAYS) throw new ApiError('unauthorized');
+  if (!d) return gone('unknown'); if (d.last_seen_day < today() - IDLE_DAYS) return gone('idle');
   // Mesmo suspensa, a pessoa continua podendo ver, levar e apagar o que é dela.
   const own = /^\/v1\/account(?:\/export)?$/.test(new URL(r.url).pathname) && (r.method === 'GET' || r.method === 'DELETE');
   if (d.blocked_at != null && !own) throw new ApiError('forbidden', 'O acesso desta conta está suspenso. Fale com o suporte.');
@@ -43,7 +43,7 @@ export async function register(e: Env, r: Request, b: Register): Promise<{ devic
   if (!(await take(e, 'register:' + await address(r), 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
   await appCheck(e, await flags(e), r, b.platform);   // depois do limite por endereço, porque grava medida
   let account = '', uid: string | null = null, user: FirebaseUser | null = null;
-  if (b.id_token && !b.link_code) { user = await firebaseUser(e, b.id_token, new URL(r.url).origin); uid = user.sub; account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
+  if (b.id_token && !b.link_code) { user = await login(e, b.id_token, new URL(r.url).origin); uid = user.sub; account = (await db.one<{ id: string }>(e, 'SELECT id FROM accounts WHERE firebase_uid=?', uid))?.id ?? ''; }
   if (b.link_code) {
     const c = await db.one<{ account_id: string }>(e, 'DELETE FROM link_codes WHERE code_hash=? AND expires_at>? RETURNING account_id', await sha256(b.link_code.toUpperCase().replace(/[^A-Z0-9]/g, '')), now());
     if (!c) throw new ApiError('forbidden', 'Código inválido ou vencido.'); account = c.account_id;
@@ -57,10 +57,12 @@ export async function register(e: Env, r: Request, b: Register): Promise<{ devic
     }
     if (!(await take(e, 'accounts', limitOf(await flags(e), 'accounts_per_day')))) throw new ApiError('quota_exhausted', 'O limite de contas novas de hoje acabou.', 86_400 - (now() % 86_400));
   }
+  // O mesmo modelo voltando à conta com o cadastro anterior ainda válido: a central não o retirou, quem perdeu a credencial foi o aparelho.
+  const again = !!(account && b.name && await db.one(e, 'SELECT 1 FROM devices WHERE account_id=? AND platform=? AND name=? LIMIT 1', account, b.platform, b.name));
   const token = randomId('nxd_', 32), device = randomId('dv_'), t = now(), st = [];
   if (!account) { account = randomId('ac_'); st.push(db.st(e, 'INSERT INTO accounts(id,created_at,firebase_uid) VALUES(?,?,?)', account, t, uid)); }
   st.push(db.st(e, 'INSERT INTO devices(id,account_id,token_hash,platform,app_version,name,created_at,last_seen_day) VALUES(?,?,?,?,?,?,?,?)', device, account, await sha256(token), b.platform, b.app_version ?? null, b.name ?? null, t, today()));
-  await e.DB.batch(st); if (uid) await count(e, ['firebase.login']); return { device_id: device, account_id: account, token };
+  await e.DB.batch(st); await count(e, [`device.${b.platform}.new`, ...(again ? [`device.${b.platform}.again`] : []), ...(uid ? ['firebase.login', `firebase.login.${b.platform}`] : [])]); return { device_id: device, account_id: account, token };
 }
 export async function linkCode(e: Env, who: Principal): Promise<{ code: string; expires_at: number }> {
   if (!(await take(e, 'link:' + who.accountId, 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);
@@ -75,6 +77,8 @@ const RECENT = 600;
  * token roubado e antigo não serve. Com FIREBASE_WEB_API_KEY (chave pública do projeto), pergunta também ao Firebase se a conta foi desativada ou a sessão revogada.
  */
 export const firebaseUid = async (e: Env, token: string, origin = ''): Promise<string> => (await firebaseUser(e, token, origin)).sub;
+/** Login recusado de quem está entrando ou vinculando: 403. O 401 é só da credencial do aparelho, porque com ele o aplicativo a apaga. */
+export const login = async (e: Env, token: string, origin = ''): Promise<FirebaseUser> => { try { return await firebaseUser(e, token, origin); } catch (x) { if (!(x instanceof ApiError) || x.code !== 'unauthorized') throw x; await count(e, ['firebase.login_refused']); throw new ApiError('forbidden', 'O login do Google não foi confirmado. Tente de novo.'); } };
 interface FirebaseUser { sub: string; email?: unknown; email_verified?: unknown; firebase?: { sign_in_provider?: unknown } }
 async function firebaseUser(e: Env, token: string, origin: string): Promise<FirebaseUser> {
   const p = e.FIREBASE_PROJECT_ID, t = now(), no = () => new ApiError('unauthorized', 'Login inválido ou antigo. Entre de novo.'); if (!p) throw new ApiError('unavailable', 'A entrada com Google não está disponível agora.');
@@ -83,7 +87,7 @@ async function firebaseUser(e: Env, token: string, origin: string): Promise<Fire
   if (e.FIREBASE_WEB_API_KEY) {
     const r = await egress('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(e.FIREBASE_WEB_API_KEY), { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { referer: origin + '/' } : {}) }, body: JSON.stringify({ idToken: token }) }), u = ((await r.json().catch(() => ({}))) as any).users?.[0];
     // 403: a chave da web tem restrição que barra a consulta. O login pode ser bom, mas sem conferir ele não entra.
-    if (r.status >= 500 || r.status === 403) throw new ApiError('unavailable', 'O serviço de login não respondeu.');
+    if (r.status >= 500 || r.status === 403 || r.status === 429) throw new ApiError('unavailable', 'O serviço de login não respondeu.');
     if (!r.ok || u?.localId !== c.sub || u.disabled || Number(u.validSince ?? 0) > c.auth_time) throw no();
   }
   return c as { sub: string };
