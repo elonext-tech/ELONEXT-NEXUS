@@ -179,7 +179,7 @@ final class Nexus {
 
     /** One quiet check each time a screen shows "Verificando conta"; the screen is drawn again with what the central said. */
     private void check(MainActivity a) {
-        if (asking || link() != NexusLink.CHECKING) return;
+        if (asking || !client.registered() || link() != NexusLink.CHECKING) return;   // while entering there is no credential yet: asking would only be refused
         asking = true;
         core.ioThread.execute(() -> {
             try { confirm(); } catch (IOException | RuntimeException e) { failed(e); }

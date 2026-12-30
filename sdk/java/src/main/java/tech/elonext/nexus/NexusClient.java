@@ -29,6 +29,8 @@ public final class NexusClient {
     private volatile long restUntil, voiceRestUntil;
     private int failures;
     private volatile java.util.function.Supplier<String> proof;
+    /** A credencial que foi no pedido desta linha de execução: a recusa só vale para ela. */
+    private final ThreadLocal<String> sent = new ThreadLocal<>();
 
     public NexusClient(String baseUrl, TokenStore tokens, AnswerCache cache, LongSupplier clock) {
         URI u = URI.create(baseUrl);
@@ -66,7 +68,7 @@ public final class NexusClient {
     private void enter(Map<String, Object> m) throws IOException {
         String token = MiniJson.text(json("POST", "/v1/devices/register", m, null, null).get("token"));
         if (token.isEmpty()) throw new IOException("a central não enviou a credencial");
-        tokens.save(token); restUntil = 0;
+        synchronized (tokens) { tokens.save(token); } restUntil = 0;
     }
 
     /** Pergunta. Com {@code listener}, as partes chegam enquanto são escritas. Sem conexão, devolve o que o aparelho guardou. */
@@ -218,7 +220,7 @@ public final class NexusClient {
         // HttpURLConnection não conhece PATCH; a central aceita o método pelo cabeçalho.
         if ("PATCH".equals(method)) { c.setRequestMethod("POST"); c.setRequestProperty("X-HTTP-Method-Override", "PATCH"); } else c.setRequestMethod(method);
         c.setRequestProperty("Accept", accept);
-        String token = tokens.load(); if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
+        String token = tokens.load(); sent.set(token); if (token != null) c.setRequestProperty("Authorization", "Bearer " + token);
         if (key != null) c.setRequestProperty("Idempotency-Key", key);
         java.util.function.Supplier<String> p = proof;
         if (p != null && (path.equals("/v1/devices/register") || path.startsWith("/v1/ask") || path.equals("/v1/transcribe"))) {   // só onde a central confere
@@ -269,7 +271,8 @@ public final class NexusClient {
         try (InputStream in = c.getErrorStream()) { if (in != null) m = MiniJson.object(all(in)); } catch (IOException e) { /* erro sem corpo legível */ }
         int retry = 0; try { String h = c.getHeaderField("Retry-After"); if (h != null) retry = Integer.parseInt(h.trim()); } catch (NumberFormatException e) { /* data: ignorada */ }
         String code = MiniJson.text(m.get("code")), title = MiniJson.text(m.get("title"));
-        if (s == 401) tokens.save(null);
+        // Um 401 atrasado, de um pedido sem credencial ou com a anterior, não apaga a que chegou enquanto ele esperava.
+        if (s == 401) synchronized (tokens) { String used = sent.get(); if (used != null && used.equals(tokens.load())) tokens.save(null); }
         throw new NexusException(s, code.isEmpty() ? "http_" + s : code, title.isEmpty() ? "a central respondeu " + s : title, retry);
     }
     private static String all(InputStream in) throws IOException {

@@ -52,6 +52,23 @@ class NexusClientTest {
         handler = x -> send(x, 200, "application/json", fixture("ask-unavailable"));
         assertFalse(client().ask(new NexusQuestion("xyz"), null).answered());
     }
+    /** Um 401 atrasado, de um pedido feito sem credencial ou com a anterior, não apaga a que acabou de chegar. */
+    @Test void aLateRefusalDoesNotEraseTheNewCredential() throws Exception {
+        for (String before : new String[] {null, "nxd_antiga"}) {
+            if (before == null) store.remove("token"); else store.put("token", before);
+            CountDownLatch asked = new CountDownLatch(1), entered = new CountDownLatch(1);
+            handler = x -> {
+                if (x.getRequestURI().getPath().equals("/v1/devices/register")) { send(x, 200, "application/json", "{\"token\":\"nxd_nova\"}"); return; }
+                asked.countDown(); try { entered.await(1, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IOException(e); }
+                send(x, 401, "application/problem+json", "{\"title\":\"Entre novamente.\",\"status\":401,\"code\":\"unauthorized\"}");
+            };
+            NexusClient c = client();
+            Future<?> early = Executors.newSingleThreadExecutor().submit(() -> assertThrows(NexusException.class, () -> c.operations(1)));
+            assertTrue(asked.await(2, TimeUnit.SECONDS));
+            c.registerGoogle("1", "POCO", "login"); entered.countDown(); early.get(3, TimeUnit.SECONDS);
+            assertEquals("nxd_nova", store.get("token"));
+        }
+    }
     @Test void verifiedAnswerIsKeptForOfflineUse() throws Exception {
         handler = x -> send(x, 200, "application/json", fixture("ask-knowledge"));
         client().ask(new NexusQuestion("O que é fotossíntese?"), null);
