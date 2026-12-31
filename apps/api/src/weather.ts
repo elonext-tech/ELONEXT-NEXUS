@@ -20,6 +20,14 @@ export function place(said: string): Place | null {
   if (!cities) { cities = new Map(); for (const l of CITIES.split('\n')) { const [name, uf, lat, lon] = l.split(';') as [string, string, string, string], p = { name, uf, lat, lon }, k = flat(name); if (!cities.has(k)) cities.set(k, p); cities.set(`${k} ${uf.toLowerCase()}`, p); } }
   return cities.get(flat(said)) ?? null;
 }
+/** Uma letra de diferença, como a voz e a pressa escrevem ("itajahi"). Só quando existe uma única cidade assim. */
+export function placeNear(said: string): Place | null {
+  const w = flat(said); if (w.length < 6 || place(said)) return place(said); const found = new Map<string, Place>();
+  for (const [k, p] of cities!) if (Math.abs(k.length - w.length) <= 1 && k === flat(p.name) && oneApart(k, w)) found.set(k, p); return found.size === 1 ? [...found.values()][0]! : null;
+}
+function oneApart(a: string, b: string): boolean {
+  let i = 0; while (i < a.length && a[i] === b[i]) i++; let x = a.length - 1, y = b.length - 1; while (x >= i && y >= i && a[x] === b[y]) { x--; y--; } return x - i < 1 && y - i < 1;
+}
 const ZONE: Record<string, string> = { AC: 'America/Rio_Branco', AM: 'America/Manaus', MT: 'America/Manaus', MS: 'America/Manaus', RO: 'America/Manaus', RR: 'America/Manaus' };
 const zoneOf = (p: Place): string => ZONE[p.uf] ?? 'America/Sao_Paulo';
 const local = (t: number, zone: string): { day: string; hour: number } => { const s = new Date(t).toLocaleString('sv-SE', { timeZone: zone }); return { day: s.slice(0, 10), hour: Number(s.slice(11, 13)) }; };

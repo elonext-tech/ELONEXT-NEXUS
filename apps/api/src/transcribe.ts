@@ -3,6 +3,7 @@ import { normalize } from '@nexus/core';
 import { db, now, type Env } from './env.ts';
 import { ApiError, readBytes } from './http.ts';
 import { appCheck } from './appcheck.ts';
+import { on } from './channels.ts';
 import { note } from './ledger.ts';
 import { latencyBucket, limitOf, takeAll } from './limits.ts';
 import { FREE_NEURONS } from './registry.ts';
@@ -32,9 +33,9 @@ export function pcmOf(b: Uint8Array, wav: boolean): Uint8Array {
   pcm = pcm.subarray(0, pcm.length & ~1); if (pcm.length < RATE / 5) bad('O áudio é curto demais.'); if (pcm.length > MAX_SECONDS * RATE * 2) throw new ApiError('payload_too_large', `O áudio passa de ${MAX_SECONDS} segundos.`); return pcm;
 }
 /** Nem o trecho mais alto tem som de voz. Perguntar ao modelo gastaria cota para ele inventar uma frase. */
-export function silent(pcm: Uint8Array): boolean {
+export function silent(pcm: Uint8Array, floor = 50): boolean {
   const v = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength), n = pcm.length >> 1, step = RATE / 20;
-  for (let at = 0; at < n; at += step) { let sum = 0, k = 0; for (let i = at; i < Math.min(n, at + step); i += 2, k++) { const x = v.getInt16(i * 2, true); sum += x * x; } if (Math.sqrt(sum / k) > 50) return false; } return true;
+  for (let at = 0; at < n; at += step) { let sum = 0, k = 0; for (let i = at; i < Math.min(n, at + step); i += 2, k++) { const x = v.getInt16(i * 2, true); sum += x * x; } if (Math.sqrt(sum / k) > floor) return false; } return true;
 }
 /** O cabeçalho é refeito aqui: o que segue para o modelo é só o som, sem nada que o arquivo trouxesse junto. */
 function wavOf(pcm: Uint8Array): Uint8Array {
@@ -58,7 +59,18 @@ export function spoken(r: { text?: unknown; segments?: unknown }, names: string[
 const untilMidnight = (): number => 86_400 - (now() % 86_400);
 const HINT = 'Nomes que podem aparecer:';
 
+/**
+ * O aplicativo Android usa um cliente só para voz e conversa: qualquer 429 ou 503 daqui põe os dois em descanso pelo tempo do retry-after, até uma hora
+ * (NexusClient.failed). A voz que falha não pode calar a conversa, então para ele a espera é de um segundo; quem segura a insistência são os tetos daqui.
+ */
 export async function transcribe(e: Env, f: Record<string, string>, who: Principal, r: Request): Promise<Transcript> {
+  try { return await hear(e, f, who, r); } catch (x) {
+    if (x instanceof ApiError && who.platform === 'android' && on(f, who, 'voz.1') && /^(?:quota_exhausted|rate_limited|unavailable)$/.test(x.code)) throw new ApiError(x.code, x.message, 1); throw x;
+  }
+}
+/** Voz de longe chega fraca. Medido com fala sintética e ruído: em 25 o modelo ainda entende, e só ruído volta vazio. */
+const FAINT = 20, /** Cerca de 200 frases curtas por dia, dentro do teto da casa. */ ROOM = 600;
+async function hear(e: Env, f: Record<string, string>, who: Principal, r: Request): Promise<Transcript> {
   // Quem guarda a autorização é o aplicativo; aqui ela precisa ser dita em cada envio, para nenhum cliente mandar voz por engano.
   if (r.headers.get('x-elonext-voice-consent') !== '1') throw new ApiError('consent_required', 'Para transcrever pela central, a pessoa precisa autorizar o envio da voz.');
   const t0 = Date.now(), type = (r.headers.get('content-type') ?? '').toLowerCase().replace(/\s/g, ''), wav = /^audio\/(?:wav|x-wav|wave|vnd\.wave)(?:;|$)/.test(type);
@@ -69,18 +81,18 @@ export async function transcribe(e: Env, f: Record<string, string>, who: Princip
   const tries = await takeAll(e, [['voice-try:' + who.accountId, limitOf(f, 'voice_tries_per_account'), 1], ['voice-tries', limitOf(f, 'voice_tries_per_day'), 1], ['voice-min:' + who.accountId, limitOf(f, 'voice_per_minute'), 1, 60]]);
   if (tries < 2) throw new ApiError('quota_exhausted', tries ? ALL : MINE, untilMidnight()); if (tries < 3) throw new ApiError('rate_limited', '', 60 - (now() % 60));
   if (who.platform !== 'web') await appCheck(e, f, r, who.platform);   // a mesma regra das perguntas; depois do teto, porque grava medida
-  const pcm = pcmOf(await readBytes(r, MAX_BYTES), wav), seconds = Math.round(pcm.length / RATE / 2 * 10) / 10, end = who.trace?.hop('voice');
+  const pcm = pcmOf(await readBytes(r, MAX_BYTES), wav), seconds = Math.round(pcm.length / RATE / 2 * 10) / 10, end = who.trace?.hop('voice'), better = on(f, who, 'voz.1');
   const done = (text: string): Transcript => { end?.(); return { text, language: 'pt', seconds, ...(text ? {} : { notice: 'no_speech' as const }), latency_ms: Date.now() - t0 }; };
-  if (silent(pcm)) { note(e, ['voice.silent']); return done(''); }
+  if (silent(pcm, better ? FAINT : 50)) { note(e, ['voice.silent']); return done(''); }
   const cost = Math.max(1, Math.ceil(seconds / 60 * PER_MINUTE)), over = (why: string): never => { end?.(false); throw new ApiError('quota_exhausted', why, untilMidnight()); };
   const rest = await db.one<{ open_until: number }>(e, "SELECT open_until FROM breakers WHERE provider='whisper'"); if (rest && rest.open_until > now()) { note(e, ['voice.quota']); over(ALL); }
-  const passed = await takeAll(e, [['voice:' + who.accountId, limitOf(f, 'voice_neurons_per_account'), cost], ['voice', limitOf(f, 'voice_neurons_per_day'), cost], ['neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), cost]]);
+  const passed = await takeAll(e, [['voice:' + who.accountId, better && f['limits.voice_neurons_per_account'] === '240' ? ROOM : limitOf(f, 'voice_neurons_per_account'), cost], ['voice', limitOf(f, 'voice_neurons_per_day'), cost], ['neurons', Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')), cost]]);
   if (passed < 3) { note(e, ['voice.quota']); over(passed ? ALL : MINE); }
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const input = { audio: base64(wavOf(pcm)), task: 'transcribe', language: 'pt', vad_filter: true, condition_on_previous_text: false, ...(names.length ? { initial_prompt: `${HINT} ${names.join(', ')}.` } : {}) };
     const x = await Promise.race([e.AI.run(MODEL, input), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('tempo')), TIMEOUT); })]);
-    const text = spoken(x, names); note(e, ['voice.ok', 'voice.ms.' + latencyBucket(Date.now() - t0), 'role.voice'], { 'voice.neurons': cost, 'voice.tenths': Math.round(seconds * 10) }); return done(text);
+    const text = spoken(x, names); note(e, ['voice.ok', ...(text ? [] : ['voice.empty']), ...(who.platform === 'android' ? ['voice.android'] : []), 'voice.ms.' + latencyBucket(Date.now() - t0), 'role.voice'], { 'voice.neurons': cost, 'voice.tenths': Math.round(seconds * 10) }); return done(text);
   } catch (x) {
     // O erro do modelo pode repetir parte da entrada: daqui só sai a classe dele.
     note(e, ['voice.fail']); if (edgeError(x).shared) { await db.run(e, "INSERT INTO breakers(provider,failures,open_until,last_error) VALUES('whisper',1,?1,'HTTP 429') ON CONFLICT(provider) DO UPDATE SET open_until=?1,last_error='HTTP 429'", now() + untilMidnight()); over(ALL); }
