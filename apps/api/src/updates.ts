@@ -10,7 +10,7 @@ import { holder, officeAsked } from './offices.ts';
 import { generate } from './providers.ts';
 import { forecast, place } from './weather.ts';
 
-export const UPDATE = { id: '2026-12-31.5', resources: ['Beta: “tô desanimado hoje”, “agora em inglês” e “quanto custa por mês?” seguem a conversa, em vez de virar pesquisa', 'Pergunta em português não é mais respondida em espanhol', 'O Gemini é testado de verdade a cada publicação'] };
+export const UPDATE = { id: '2026-12-31.6', resources: ['Beta: o TITAN conversa de um jeito mais natural e responde direto, com as fontes à parte', 'Beta: cargo público respondido sem anunciar onde foi conferido', 'Beta: quando falta resposta, ele diz isso em uma frase simples'] };
 const ACTION = 'atualização', name = (e: Env): string => UPDATE.id + (e.DEPLOY_COMMIT ? ' ' + e.DEPLOY_COMMIT.slice(0, 7) : '');
 const CHECKS: Array<[string, (e: Env) => Promise<unknown>]> = [['banco', (e) => db.one(e, 'SELECT 1')], ['previsão do tempo', (e) => forecast(e, place('Brasília')!, false)], ['notícias', (e) => news(e, '')], ['cargos públicos', async (e) => { if (!(await holder(e, officeAsked('presidente do Brasil')!))) throw new Error('sem resposta da Wikidata'); }]];
 /** Chamada real e mínima, uma por publicação, pelo mesmo caminho das respostas: chave guardada não é prova de que responde. */

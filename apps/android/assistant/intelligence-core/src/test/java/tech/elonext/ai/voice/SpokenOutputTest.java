@@ -223,7 +223,9 @@ class SpokenOutputTest {
         assertEquals(Collections.singletonList("O Android não deixou abrir."), b.finish("O Android não deixou abrir.", false));
         SpokenAnswer c = new SpokenAnswer();
         c.piece("A água ferve a 100 graus. ");
-        assertEquals(Collections.singletonList("Fonte: seu documento."), c.finish("A água ferve a 100 graus.\n\nFonte: seu documento.", true));
+        assertTrue(c.finish("A água ferve a 100 graus.\n\nFonte: seu documento.", true).isEmpty(), "a fonte fica escrita, não é lida");
+        assertEquals(Collections.singletonList("A água ferve.\n\n(Confira.)"), new SpokenAnswer().finish("A água ferve.\n\nFonte: Wikipédia.\n\n(Confira.)", false));
+        assertEquals(Collections.singletonList("Fonte: Wikipédia."), new SpokenAnswer().finish("Fonte: Wikipédia.", false), "perguntada, é dita");
         assertEquals(Collections.singletonList("São 10 horas."), new SpokenAnswer().finish("São 10 horas.", false));
         assertTrue(new SpokenAnswer().finish("  ", false).isEmpty());
     }

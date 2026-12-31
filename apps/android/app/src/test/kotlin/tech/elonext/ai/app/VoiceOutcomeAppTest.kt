@@ -222,6 +222,18 @@ class VoiceOutcomeAppTest {
         s.onDestroy()
     }
 
+    @Test fun `mandado sair, some mesmo durante a despedida e volta quando chamado`() {
+        ShadowSettings.setCanDrawOverlays(true)
+        core.prefs.edit().putBoolean("voice_speak", false).commit()
+        val s = service(); val see = VoiceService::class.java.getDeclaredField("view").apply { isAccessible = true }.get(s) as VoiceStack.View
+        open(State.THINKING); see.onState("pensando"); until("a cápsula não apareceu") { windows().isNotEmpty() }
+        open(State.IDLE); see.onLeave(); settle(); main.idleFor(Duration.ofSeconds(1))
+        assertEquals("ficou na tela", 0, windows().size)
+        open(State.SPEAKING); see.onState("respondendo"); settle(); assertEquals("a despedida trouxe o robô de volta", 0, windows().size)
+        open(State.THINKING); see.onState("pensando"); until("não voltou ao ser chamado") { windows().isNotEmpty() }
+        s.onDestroy()
+    }
+
     @Test fun `sem a capsula, o problema vai para a notificacao`() {
         ShadowSettings.setCanDrawOverlays(false)
         val s = service()

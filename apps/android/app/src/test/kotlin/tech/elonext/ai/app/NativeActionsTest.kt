@@ -32,7 +32,7 @@ class NativeActionsTest {
         val i = opened()!!
         assertEquals("com.instagram.android", i.`package`)
         assertTrue(i.dataString!!.startsWith("https://www.instagram.com/explore/search/keyword/?q=receitas"))
-        assertTrue(r.text, r.ok && !r.verified && r.text.startsWith("Pedi para abrir a busca por receitas no Instagram"))
+        assertTrue(r.text, r.ok && !r.verified && r.text.startsWith("Abrindo a busca por receitas no Instagram"))
     }
 
     @Test fun `configuracoes sem dizer de quem sao as do celular com outro aplicativo na frente e as do ELONEXT dentro dele`() {
@@ -65,7 +65,7 @@ class NativeActionsTest {
             val r = run("procura receitas no instagram")
             assertNotNull("também tenta abrir", opened())
             assertEquals("Não abriu? Toque aqui", shadowOf(nm).allNotifications.single().extras.getString(android.app.Notification.EXTRA_TITLE))
-            assertTrue(r.text, r.ok && !r.verified && r.text.startsWith("Pedi para ") && !r.text.contains("Abri ") && r.text.contains("toque no aviso") && r.text.contains("segundo plano"))
+            assertTrue(r.text, r.ok && !r.verified && r.text.startsWith("Abrindo ") && !r.text.contains("Abri ") && r.text.contains("toque no aviso") && r.text.contains("segundo plano"))
             assertFalse(run("procura receitas no instagram").text.contains("segundo plano"))
             shadowOf(nm).setNotificationsEnabled(false); assertFalse(run("procura receitas no instagram").text.contains("toque no aviso"))
             nm.cancelAll(); MainActivity.visible = true

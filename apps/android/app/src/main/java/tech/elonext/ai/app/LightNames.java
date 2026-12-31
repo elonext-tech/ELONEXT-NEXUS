@@ -19,7 +19,7 @@ import tech.elonext.ai.voice.WakeWord;
  */
 final class LightNames {
     /** The digit changes when names.bin is trained again: numbers of one do not serve the other. */
-    static final String NUMBERS = "voice_wake_numbers1:";
+    static final String NUMBERS = "voice_wake_numbers2:";
 
     /** Turns three recordings of a name into its numbers. The unit tests, without the native runtime, put their own. */
     interface Learner { WakeExamples learn(Core core, String name, List<float[]> takes) throws IOException; }

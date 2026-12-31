@@ -379,6 +379,26 @@ class VoiceStatesTest {
         assertEquals("Jarvis, Amora Boreal", voice.callableNames())
     }
 
+    /** "Amora, pode descansar" tira o robô da tela e o microfone segue esperando o nome; só "desliga o microfone" o fecha. */
+    @Test fun sairDaTelaNaoDesligaOMicrofone() {
+        install(PACK); rename("Amora"); level = 50
+        voice.control { voice.start(true) }; until("não ficou à espera") { core.background.state() == State.IDLE }
+        val left = java.util.concurrent.atomic.AtomicInteger()
+        val w = object : VoiceStack.View { override fun onLeave() { left.incrementAndGet() } }
+        fun say(t: String) { heard = t; level = 9000; Thread.sleep(80); level = 50 }
+        voice.addView(w)
+        try {
+            say("Amora, acorda"); until("não abriu a conversa") { voice.sessionOpen() && core.background.state() == State.LISTENING }
+            say("pode descansar"); until("não saiu") { left.get() == 1 && core.background.state() == State.IDLE }
+            assertTrue("fechou o microfone", voice.listening()); assertFalse("a conversa ficou aberta", voice.sessionOpen())
+            assertTrue("virou pedido: $said", said.isEmpty())
+            say("que horas são"); Thread.sleep(400); idle(); assertTrue("respondeu sem o nome: $said", said.isEmpty())
+            say("Amora, que horas são"); until("não voltou a atender") { said.isNotEmpty() }
+            until("não terminou") { core.background.state() == State.LISTENING }
+            say("Amora, desliga o microfone"); until("não desligou") { left.get() == 2 && core.background.state() == State.PAUSED && !voice.listening() }
+        } finally { voice.removeView(w) }
+    }
+
     /** O aviso só manda dizer nome que desperta. */
     @Test fun oAvisoNaoPrometeUmNomeQueNaoDesperta() {
         light(); rename("Jarvis, Amora Boreal"); waitForName()
@@ -398,7 +418,7 @@ class VoiceStatesTest {
     @Test fun leituraTravadaDepoisDeOuvirReabreOMicrofone() {
         faultyMicrophone(); light(); waitForName()
         val field = VoiceStack::class.java.getDeclaredField("capture").apply { isAccessible = true }; val before = field.get(voice)
-        stuck = true
+        stuck = true; Thread.sleep(200)     // the read under way ends before the clock jumps, or it would count as a fresh one
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(6))
         until("a leitura travada não foi notada") { field.get(voice) !== before }
         stuck = false

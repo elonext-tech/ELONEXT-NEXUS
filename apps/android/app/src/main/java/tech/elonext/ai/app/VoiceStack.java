@@ -54,6 +54,8 @@ final class VoiceStack {
         default void onTouchNeeded(String why, tech.elonext.ai.core.Asked waiting, long leftMs) { onError(why); }
         /** The answer is ready and was not heard (sound off or refused, taken by another app, no voice): it has to be read. */
         default void onUnheard(Response r) {}
+        /** The owner told the assistant to leave the screen. The microphone may still be waiting for the name. */
+        default void onLeave() {}
         /** What the assistant is doing while it thinks, as {@link Intelligence.Sink#stage} reports it; "" when done. */
         default void onStage(String stage) {}
     }
@@ -122,6 +124,7 @@ final class VoiceStack {
         @Override public void onError(String message) { all(v -> v.onError(message)); }
         @Override public void onTouchNeeded(String why, tech.elonext.ai.core.Asked r, long left) { all(v -> v.onTouchNeeded(why, r, left)); }
         @Override public void onUnheard(Response r) { all(v -> v.onUnheard(r)); }
+        @Override public void onLeave() { all(View::onLeave); }
         @Override public void onStage(String stage) { all(v -> v.onStage(stage)); }
     };
 
@@ -1422,6 +1425,33 @@ final class VoiceStack {
     /** After this long the owner is already speaking, or gave up: a late "fala, senhor" would only get in the way. */
     private static final long GREET_MS = 2500;
 
+    /** "Bruno, acorda", "Bruno, pode descansar", "Bruno, desliga o microfone": about the assistant itself, without a request to anybody. */
+    private void present(tech.elonext.ai.voice.Presence what, VoiceDiagnostics.Turn d) {
+        if (busy || speaking()) interrupt();
+        d.intent = "presence"; d.result = what.name();
+        String told;
+        switch (what) {
+            case COME:
+                states.to(State.LISTENING, "chamado"); view.onState("conversa aberta");
+                told = replies.called(core.ai.personality());
+                break;
+            case DEAFEN:
+                if (handsFree) pause(); else endSession();
+                told = handsFree ? "Microfone desligado. Para eu voltar a ouvir, toque em Retomar no aviso." : "Microfone desligado.";
+                break;
+            default:
+                endSession();
+                told = replies.leaving(core.ai.personality(), handsFree);
+        }
+        // Twice in the queue: after the microphone did what was asked and every screen knows it. Closing it also silences the voice.
+        control(() -> control(() -> {
+            if (what != tech.elonext.ai.voice.Presence.COME) view.onLeave();
+            if (!spokenAnswers()) return;
+            SpokenOutput out = mouthSoon();
+            synchronized (speechLock) { if (busy) return; long gen = begin(out); for (SpeechPlanner.Chunk c : planner().plan(told)) out.enqueue(gen, c); }
+        }));
+    }
+
     /** "IT." → "Fala, senhor.", in the owner's voice of choice. The conversation is already open and goes on listening. */
     private void greet(long at) {
         if (!spokenAnswers() || busy || speaking() || dictation != null || !sessionOpen()) return;
@@ -1488,6 +1518,9 @@ final class VoiceStack {
     /** @param touched the words came from a button: whose voice it is does not matter */
     private void answer(String text, VoiceDiagnostics.Turn d, boolean touched) {
         askedAgain = fell = false; missed = 0;
+        // "Fecha" with a question open is a no to the question first: the core answers it, as before.
+        tech.elonext.ai.voice.Presence about = touched || core.ai.asked() != null ? null : tech.elonext.ai.voice.Presence.of(text, WakeWord.fromList(wakeNames()));
+        if (about != null) { present(about, d); return; }
         final long turn;
         synchronized (speechLock) {
             turn = turns.incrementAndGet();
