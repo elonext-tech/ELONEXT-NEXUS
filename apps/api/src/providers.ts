@@ -7,7 +7,7 @@ import { rank, signals, windowOf, type Skill } from './router.ts';
 import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
 
 export interface Message { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
-export interface Job { /** De quem é o pedido: vale o teto de chamadas por conta. */ account?: string; messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
+export interface Job { /** De quem é o pedido: vale o teto de chamadas por conta. */ account?: string; /** Só este provedor: para conferir se ele responde. */ only?: string; messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
 export interface Generated { text: string; provider: string; model: string; reusable: boolean; /** Informado pelo provedor; zero quando ele não informa. */ tokens: number }
 export type NoModel = 'no_provider' | 'quota_exhausted' | 'provider_failed';
 class ProviderError extends Error { readonly status: number; readonly retryAfter: number; /** A cota é de todos os modelos da borda, não só deste. */ readonly shared: boolean; constructor(status: number, retryAfter = 0, shared = false) { super('provedor ' + status); this.status = status; this.retryAfter = retryAfter; this.shared = shared; } }
@@ -64,7 +64,7 @@ async function reserve(e: Env, p: Provider, costs: Array<[bucket: string, amount
 /** Provider Router + Recovery Agent: um provedor por vez, no máximo três tentativas, sempre dentro da cota gratuita. Falhou, passa ao seguinte; só repete o mesmo se não houver outro. */
 export async function generate(e: Env, f: Record<string, string>, job: Job): Promise<Generated | NoModel> {
   const can = PROVIDERS.flatMap((p) => { const m = usable(e, f, p) ? modelOf(f, p) : null; return m && m.caps.includes(job.needs) ? [{ p, m }] : []; })
-    .filter(({ p, m }) => (!p.trains || job.allowTraining && !job.privateData) && (!job.reusable || m.reusable));
+    .filter(({ p, m }) => (!job.only || p.id === job.only) && (!p.trains || job.allowTraining && !job.privateData) && (!job.reusable || m.reusable));
   // Pergunta fácil fica no modelo barato da própria borda; difícil começa pelo melhor. O que se mediu hoje muda a ordem.
   const line = (can.length < 2 ? can : rank(can, job.hard, job.skill ?? null, await signals(e, PROVIDERS.map((p) => p.id)))).map((x) => ({ ...x, again: false }));
   if (!line.length) return 'no_provider';

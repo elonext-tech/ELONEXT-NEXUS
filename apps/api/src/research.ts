@@ -1,7 +1,7 @@
 import { fold, normalize, tokens, ttlSeconds, volatility, type Volatility } from '@nexus/core';
 import type { Env, Statement } from './env.ts';
 import { db, now } from './env.ts';
-import { egress, readText } from './http.ts';
+import { AGENT, egress, readText } from './http.ts';
 import { ingest, type Item, type NewItem } from './knowledge.ts';
 
 /** Propriedades do Wikidata que respondem sozinhas a "X de Y". */
@@ -26,7 +26,7 @@ export function relation(question: string): Relation | null {
 /** Knowledge Graph Agent: a relação já conhecida responde direto, qualquer que seja a frase. */
 export const graphOf = (e: Env, r: Relation): Statement => db.st(e, "SELECT k.* FROM edges g JOIN knowledge k ON k.id=g.knowledge_id WHERE g.subject=? AND g.predicate=? AND k.status='active' AND (k.expires_at IS NULL OR k.expires_at>?)", fold(r.subject), r.predicate, now());
 
-const headers = (e: Env): Record<string, string> => ({ 'user-agent': e.HTTP_USER_AGENT ?? 'NexusKnowledge/1.0 (assistant; cached lookups)', accept: 'application/json' });
+const headers = (e: Env): Record<string, string> => ({ 'user-agent': e.HTTP_USER_AGENT ?? AGENT, accept: 'application/json' });
 async function get(e: Env, url: string, signal?: AbortSignal): Promise<any> {
   const r = await egress(url, { headers: headers(e), timeoutMs: 5000, ...(signal ? { signal } : {}) });
   if (!r.ok) { await r.body?.cancel(); throw new Error('fonte respondeu ' + r.status); }

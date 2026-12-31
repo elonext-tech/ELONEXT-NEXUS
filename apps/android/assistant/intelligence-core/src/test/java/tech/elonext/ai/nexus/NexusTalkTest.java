@@ -208,4 +208,14 @@ class NexusTalkTest {
         assertEquals("Uma caneca azul sobre a mesa.", a.text); assertEquals("free", a.doubt);
         assertTrue(bodies.get(0).contains("\"attachments\":[{\"type\":\"image\",\"mime\":\"image/jpeg\",\"data\":\"/9j/AAAA\"}]"), bodies.get(0));
     }
+
+    /** Vídeo de 30/12/2026: "quem é o atual presidente" era respondida pelo texto do aplicativo, "funciono sem internet". */
+    @Test void whatChangesWithTimeIsAskedToTheCentralFirst() {
+        reply = model("Fulana de Tal ocupa hoje o cargo de presidente (Brasil).", "");
+        for (String q : new String[] {"Quem é o atual presidente do Brasil?", "qual o presidente do brasil"}) assertTrue(say(q).text.startsWith("Fulana de Tal"), q);
+        int asked = bodies.size(); say("Quem é o atual presidente do Brasil?");
+        assertEquals(asked + 1, bodies.size(), "o que muda é perguntado de novo");
+        on = false; String alone = say("Quem é o atual presidente do Brasil?").text;
+        assertFalse(alone.contains("Fulana"), alone);
+    }
 }

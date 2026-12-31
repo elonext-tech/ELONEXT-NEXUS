@@ -6,11 +6,12 @@ import { db, now, type Env } from './env.ts';
 import { autoBeta } from './channels.ts';
 import { audit } from './limits.ts';
 import { news } from './news.ts';
+import { holder, officeAsked } from './offices.ts';
 import { forecast, place } from './weather.ts';
 
-export const UPDATE = { id: '2026-12-30.1', resources: ['Beta: previsão do tempo das cidades do Brasil', 'Painel: canais Beta e Estável, com promoção e volta', 'Painel: interruptores de Notícias e Previsão do tempo', 'Painel: registro das atualizações'] };
+export const UPDATE = { id: '2026-12-31.1', resources: ['Beta: cargos públicos de hoje pela Wikidata', 'Beta: pesquisa sem trecho que não responde', 'Beta: Gemini nas respostas com fonte e teste dele pela conversa', 'Beta: a previsão do tempo entende a cidade dita depois'] };
 const ACTION = 'atualização', name = (e: Env): string => UPDATE.id + (e.DEPLOY_COMMIT ? ' ' + e.DEPLOY_COMMIT.slice(0, 7) : '');
-const CHECKS: Array<[string, (e: Env) => Promise<unknown>]> = [['banco', (e) => db.one(e, 'SELECT 1')], ['previsão do tempo', (e) => forecast(e, place('Brasília')!, false)], ['notícias', (e) => news(e, '')]];
+const CHECKS: Array<[string, (e: Env) => Promise<unknown>]> = [['banco', (e) => db.one(e, 'SELECT 1')], ['previsão do tempo', (e) => forecast(e, place('Brasília')!, false)], ['notícias', (e) => news(e, '')], ['cargos públicos', async (e) => { if (!(await holder(e, officeAsked('presidente do Brasil')!))) throw new Error('sem resposta da Wikidata'); }]];
 export interface Update { version: string; at: number; ok: boolean; back: boolean; resources: string[]; checks: Array<{ name: string; ok: boolean; error?: string }> }
 
 /** Uma vez por publicação; nas outras, uma leitura. Voltar a uma versão anterior também é registrado. */

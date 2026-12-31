@@ -42,7 +42,7 @@ public final class PhoneWords {
 
     private static final Pattern INFO = Pattern.compile("^(?:(?:qual|que)(?: e)?(?: o)?(?: modelo d[oe])? ?(?:o )?(?:meu )?(celular|aparelho|telefone)(?: (?:e esse|eu (?:uso|tenho)))?|(?:qual|que)(?: e)?(?: a)? (versao do android|android)(?: (?:eu )?(?:uso|tenho|do celular|desse celular))?"
         + "|(?:informacoes|dados|detalhes|ficha) d[oe] (?:meu )?(celular|aparelho|telefone))$");
-    private static final Pattern APPS = Pattern.compile("^(?:(?:quais|que|quantos|lista|liste|mostra|mostre)(?: sao)?(?: os)?(?: meus)? (aplicativos|apps|jogos)(?: (?:que )?(?:eu )?(?:tenho|instalados|estao instalados|tem))*(?: (?:n[oe]sse|no) celular)?)$");
+    private static final Pattern APPS = Pattern.compile("^(?:(?:quais|qual|que|quantos?|lista|liste|mostra|mostre|numero de)(?: sao)?(?: os?)?(?: meus?)? (aplicativos?|apps?|jogos?)(?: (?:que )?(?:eu |estao |tem )?(?:tenho|instalados?|tem|ha|existem?|baixados?))*(?: (?:n[oe]sse|nest[ea]|no)(?: meu)? (?:celular|telefone|aparelho))?(?: instalados?)?)$");
 
     private static final String GO = "^(?:(?:agora|ai|ei) )?";
     private static final Pattern CLICK = Pattern.compile(GO + "(?:clic[ae]|clique|clicar|toqu[ae]|toca|tocar|apert[ae]|apertar|pression[ae]|selecion[ae])(?: ai| la)? (?:em|no|na|nesse|nessa)(?: (?:botao|opcao|item|icone|menu|campo|aba))?(?: (?:de|do|da))? (.{1,60})$");
@@ -83,7 +83,7 @@ public final class PhoneWords {
         if (SUM_UP.matcher(t).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "read", "messages", String.valueOf(t.endsWith("mensagens")));
         if (WATCH.matcher(t).matches()) return DeviceCommands.of(Kind.EXPLAIN, "text", NO_WATCH);
         if ((m = NOTICES.matcher(t)).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "read", "app", firstOf(m), "messages", String.valueOf(t.contains("mensage") || t.contains("sms") || t.startsWith("quem")));
-        if ((m = APPS.matcher(t)).matches()) return DeviceCommands.of(Kind.PHONE, "what", m.group(1).equals("jogos") ? "games" : "apps");
+        if ((m = APPS.matcher(t)).matches()) return DeviceCommands.of(Kind.PHONE, "what", m.group(1).startsWith("jogo") ? "games" : "apps");
         if ((m = INFO.matcher(t)).matches()) return DeviceCommands.of(Kind.PHONE, "what", m.group(2) != null ? "android" : "model");
         if ((m = EMAIL.matcher(t)).matches()) return DeviceCommands.of(Kind.EMAIL, "to", asSaid(raw, m.group(1)), "text", asSaid(raw, m.group(2)));
         Command chat = chat(raw);

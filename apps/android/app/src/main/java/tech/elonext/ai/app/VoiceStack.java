@@ -1014,7 +1014,8 @@ final class VoiceStack {
         d.failedAt = trouble == null ? VoiceDiagnostics.Stage.DETECTION : VoiceDiagnostics.Stage.RECOGNITION;
         d.reason = trouble == null ? "não ouvi nada" : "sem reconhecimento: " + trouble;
         diagnostics.add(d); keepTurns();
-        if (trouble != null && nextEar(onDevice, session, follow)) return;
+        if (spoke) missed++;
+        if ((trouble != null || spoke) && nextEar(onDevice, session, follow)) return;
         view.onState("não respondi: " + d.reason);
         if (trouble != null) unheardBy(trouble);
         else if (spoke) view.onError("Não entendi. Toque e fale de novo.");
@@ -1403,11 +1404,17 @@ final class VoiceStack {
     /** Voice long enough to have been a request, not a cough. */
     private static final int SPOKE_MS = 400;
     private volatile boolean askedAgain;
+    /** Requests in a row in which there was speech and no word came out of it. */
+    private volatile int missed;
+    private static final String HELP = " O reconhecimento deste celular não está entendendo: em Ajustes, ligue \"Transcrever minha voz pela NEXUS\".";
+    /** The recognizers of the phone keep understanding nothing: the owner is offered the other one. */
+    boolean notUnderstood() { return missed >= 2; }
 
     /** Called by name or by a tap, and nothing was understood: silence would look broken. By voice once in each conversation; after that, or without sound, on the screen. */
     private void askAgain() {
         if (busy || speaking() || dictation != null) return;
-        if (askedAgain || !spokenAnswers()) { view.onError(again()); return; }
+        missed++;
+        if (askedAgain || !spokenAnswers()) { view.onError(again() + (notUnderstood() && !Nexus.voiceAllowed(core.prefs) ? HELP : "")); return; }
         final long at = android.os.SystemClock.elapsedRealtime();
         SpokenOutput out = mouthSoon();
         State now = states.state();
@@ -1424,7 +1431,7 @@ final class VoiceStack {
 
     /** @param touched the words came from a button: whose voice it is does not matter */
     private void answer(String text, VoiceDiagnostics.Turn d, boolean touched) {
-        askedAgain = fell = false;
+        askedAgain = fell = false; missed = 0;
         final long turn;
         synchronized (speechLock) {
             turn = turns.incrementAndGet();

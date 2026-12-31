@@ -73,11 +73,23 @@ class EarLadderTest {
         assertNull(ladder.trouble());
     }
 
-    @Test void silenceIsAnAnswerAndGoesNoFurther() {
-        pack.says = "";
+    /** Vídeos de 30/12/2026: o reconhecimento do celular devolvia vazio e a NEXUS nunca recebia o pedido. */
+    @Test void whoUnderstandsNothingPassesTheSoundOn() {
+        pack.missing = "não há"; phone.says = ""; nexus.says = "que horas são";
+        assertEquals("que horas são", hear()); assertEquals("nexus", ladder.id());
+        hear(); hear();
+        assertEquals(2, phone.calls, "duas vezes surdo: descansa e o pedido vai direto a quem entende"); assertEquals(3, nexus.calls);
+        nexus.missing = "sem internet"; phone.says = "oi";
+        assertEquals("oi", hear(), "sozinho, volta a tentar");
+    }
+
+    @Test void nothingFromEveryoneIsNotAFault() {
+        pack.says = phone.says = nexus.says = "";
         assertEquals("", hear());
-        assertNull(ladder.trouble(), "ouviu e não entendeu: não é defeito");
-        assertEquals(0, phone.calls + nexus.calls);
+        assertNull(ladder.trouble(), "ouviram e não entenderam: não é defeito");
+        assertEquals(3, pack.calls + phone.calls + nexus.calls);
+        toUs = false; hear();
+        assertEquals(1, nexus.calls, "o som do ambiente não sai do celular");
     }
 
     @Test void onlyWhatWasSaidToTheAssistantLeavesThePhone() {
@@ -158,5 +170,6 @@ class EarLadderTest {
         ladder.cancel();
         t.join(2_000);
         assertFalse(t.isAlive());
+        assertEquals(0, phone.calls + nexus.calls, "parar é parar: ninguém mais recebe o som");
     }
 }

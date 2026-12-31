@@ -58,6 +58,7 @@ class PhoneWordsTest {
         assertEquals("NOTICES {action=read, app=instagram, messages=false}", ran("lê as notificações do Instagram"));
         assertEquals("PHONE {what=model}", ran("qual é o meu celular"));
         assertEquals("PHONE {what=games}", ran("quais jogos eu tenho"));
+        for (String q : new String[] {"quantos app tenho no celular", "Quantos aplicativos eu tenho no meu celular?", "quais apps estão instalados", "quantos apps tem nesse celular"}) assertEquals("PHONE {what=apps}", ran(q), q);
     }
 
     @Test void whatWasReadFromThePhoneIsNotKeptInTheHistory() {

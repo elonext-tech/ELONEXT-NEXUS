@@ -526,13 +526,16 @@ public final class MainActivity extends Activity {
         if (!Navigation.HOME.equals(current) || home == null) return;
         if (s == tech.elonext.ai.design.RobotState.ERROR) { home.status(s, problem == null ? s.detail : problem); return; }
         if (s != tech.elonext.ai.design.RobotState.IDLE && s != tech.elonext.ai.design.RobotState.SILENT) { home.status(s, s.oneShot() ? s.detail : st.text); return; }
-        String lead = st == tech.elonext.ai.design.AssistantState.AGUARDANDO ? "Pronto. É só chamar" : st == tech.elonext.ai.design.AssistantState.PAUSADO ? "Escuta em pausa" : "";
+        String lead = st == tech.elonext.ai.design.AssistantState.AGUARDANDO ? called() : st == tech.elonext.ai.design.AssistantState.PAUSADO ? "Escuta em pausa" : "";
         if (home.idle()) home.status(s, join(lead, muted ? "som desligado" : ""));
         core.ioThread.execute(() -> {   // measured off the main thread
             String m = tech.elonext.ai.design.AssistantState.mode(core.ai.budget().effective, core.ai.onlineSearch() && core.online());
             runOnUiThread(() -> { if (home != null && robot.state() == s) home.status(s, join(lead, m, muted ? "som desligado" : "")); });
         });
     }
+
+    /** Waiting for the name is only "ready" when that name can really be heard. */
+    private String called() { String n = core.assistantName(); return core.voice().howCalled(n).isEmpty() ? "Ainda não ouço \"" + n + "\". Grave em Voz e fala" : "Pronto. É só chamar"; }
 
     /** The capsule says the same fact in two words. The network and the game are read off the main thread, and only at rest. */
     private void capsule(tech.elonext.ai.design.RobotState s, boolean muted) {
@@ -683,6 +686,7 @@ public final class MainActivity extends Activity {
         problem = null; director.clear();
         if (!hasMic()) { withMic(() -> talk(false)); face(); return; }
         words("", "");
+        if (core.voice().notUnderstood() && core.nexus.voiceUndecided()) { core.nexus.consentVoice(this, () -> talk(false)); return; }
         if (core.voice().canHear()) VoiceService.start(this, true);
         else needEars();
         face();
