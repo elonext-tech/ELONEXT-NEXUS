@@ -8,7 +8,7 @@
 - Com "Ignorar outras vozes" ligado, o "sim" curto vale na mesma conversa em que a sua voz já foi conferida. Se não deu para conferir, ele pede uma frase inteira ou o toque.
 - "Sai da tela", "fecha", "desaparece", "pode descansar" ou "fica em silêncio": o robô some na hora, para de falar e larga o que estava perguntando. Lembrete, aviso ou resposta atrasada não o trazem de volta.
 - "Desliga o microfone" continua valendo depois de o Android reiniciar a escuta, até você tocar em Retomar.
-- WhatsApp pela voz, opcional, em Ajustes › Integrações: abre a conversa da pessoa certa, aceita apelidos e favoritos, pessoal ou Business. Dois nomes iguais: pergunta uma vez e guarda a sua escolha.
+- WhatsApp pela voz, opcional, em Ajustes › Privacidade e permissões › Aplicativos conectados: abre a conversa da pessoa certa, aceita apelidos e favoritos, pessoal ou Business. Dois nomes iguais: pergunta uma vez e guarda a sua escolha.
 - Contatos, números e apelidos ficam no celular. A permissão de contatos só é pedida se você ligar, e desligar apaga os apelidos.
 - A mensagem fica escrita na conversa certa e o toque em enviar é seu: o WhatsApp não permite que outro aplicativo envie. O assistente diz "preparada", nunca "enviada".
 

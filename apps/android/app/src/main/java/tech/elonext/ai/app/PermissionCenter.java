@@ -72,7 +72,7 @@ final class PermissionCenter {
             if (!ScreenTouch.PRESENT) col.addView(Ui.listRow(a, R.drawable.ic_hand, "Toques em outros apps", "No lugar: abro a busca, o perfil ou a conversa dentro do aplicativo, e volto para a tela inicial", Ui.muted(a, RESTRICTED), null));
         }
         col.addView(Ui.section(a, "O que eu não peço"));
-        Ui.add(col, Ui.muted(a, "Contatos: só se você ligar o WhatsApp em Integrações; sem isso, você escolhe a pessoa na lista do Android.\nChamadas: eu abro o discador; quem liga é você.\nArquivos: você escolhe cada arquivo.\nSMS: abro a mensagem pronta; quem envia é você."));
+        Ui.add(col, Ui.muted(a, "Contatos: só se você ligar o WhatsApp em Aplicativos conectados; sem isso, você escolhe a pessoa na lista do Android.\nChamadas: eu abro o discador; quem liga é você.\nArquivos: você escolhe cada arquivo.\nSMS: abro a mensagem pronta; quem envia é você."));
         Ui.add(col, Ui.muted(a, "Nenhuma permissão será concedida sem ação sua. O Play Protect permanece ativo."));
         if (NoticeReader.PRESENT && Build.VERSION.SDK_INT >= 33) Ui.add(col, Ui.card(a, Ui.label(a, "O Android bloqueou a chave?"), Ui.body(a, "Em aplicativo instalado por arquivo, o Android protege notificações e acessibilidade. Se você confia nesta instalação: tela do aplicativo › menu ⋮ › \"Permitir configurações restritas\". Depois volte aqui."),
             Ui.actions(a, Ui.button(a, "Abrir a tela do aplicativo", false, v -> open(a, app(a))))));

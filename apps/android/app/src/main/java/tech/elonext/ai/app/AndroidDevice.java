@@ -389,7 +389,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
                     return new DeviceCommands.Result(true, "Abri a lista de contatos do Android: escolha " + c.arg("name") + ". Depois " + ("whatsapp".equals(c.arg("action"))
                         ? "a conversa abre no WhatsApp" + (c.arg("text") == null ? "." : " com o texto pronto; confira e toque em enviar.") : "sms".equals(c.arg("action"))
                         ? (c.arg("text") == null ? "a mensagem abre com o número; escreva e toque em enviar." : "a mensagem abre com o número e o texto; confira e toque em enviar.") : "o discador abre com o número; a ligação só começa quando você tocar em ligar.")
-                        + ("whatsapp".equals(c.arg("action")) ? " Para eu abrir a conversa sozinho, ligue o WhatsApp em Configurações, Integrações." : " O ELONEXT não lê nem guarda seus contatos."));
+                        + ("whatsapp".equals(c.arg("action")) ? " Para eu abrir a conversa sozinho, ligue o WhatsApp em Ajustes › Privacidade e permissões › Aplicativos conectados." : " O ELONEXT não lê nem guarda seus contatos."));
                 } catch (ActivityNotFoundException | SecurityException e) {
                     return new DeviceCommands.Result(false, "O Android não abriu a lista de contatos (" + e.getClass().getSimpleName() + ").");
                 }

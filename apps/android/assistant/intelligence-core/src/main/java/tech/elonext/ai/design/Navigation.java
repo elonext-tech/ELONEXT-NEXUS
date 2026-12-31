@@ -86,7 +86,7 @@ public final class Navigation {
             item("Privacidade", "Microfone e dados", "Desligar sensores e apagar dados"),
             locked("Proteção", "Bloqueio", "Biometria ou senha do celular"),
             locked("Meu rosto", "Meu rosto", "Cadastro opcional para eu reconhecer você"),
-            locked("Integrações", "Aplicativos conectados", "Quem pode usar o ELONEXT")),
+            locked("Integrações", "Aplicativos conectados", "WhatsApp pela voz e quem pode usar o ELONEXT")),
         new Section(DEVICE, "",
             item("Atualizações", "Atualizações", "Versões novas do ELONEXT"),
             item(STORAGE, "Armazenamento", "Espaço usado e limpeza"),
