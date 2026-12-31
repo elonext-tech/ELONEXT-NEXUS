@@ -222,6 +222,9 @@ def pedidos(a):
             problema = []
             if not r["capsula"]: problema.append("sem cápsula")
             if not r["som"]: problema.append("sem som (o aplicativo marcou o som em %s ms; respondeu %r; %s)" % (r["som_ms"], r["resposta"][:60], a.estado()["etapa"]))
+            if not r["som"]:     # calado de vez ou só atrasado? o registro diz
+                print("    MUDA", json.dumps(a.estado(), ensure_ascii=False), a.sh("uptime").strip(), flush=True); time.sleep(12); ev = a.eventos(r["id"]); print("    12 s depois:", json.dumps(ev.get("som"), ensure_ascii=False), json.dumps(a.estado(), ensure_ascii=False))
+                print("\n".join("    | " + l[:230] for l in a.registro("-t", "6000").splitlines() if re.search(r"ELX|elonext|elx|AudioTrack|MediaFocus|AudioManager|requestAudioFocus", l))[-14000:], flush=True)
             if r["via"] in ("ERROR", "REFUSE"): problema.append("recusou")
             if isinstance(quer, tuple) and na_frente not in quer: problema.append("na frente ficou " + na_frente)
             if quer == "tela" and not r["telas"]:

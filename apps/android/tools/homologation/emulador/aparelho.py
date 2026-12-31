@@ -95,7 +95,7 @@ class Aparelho:
         while time.monotonic() < fim and not (visto["som"] and visto["capsula"]): olhar(); time.sleep(0.2)
         ev = self.eventos(id_)
         via, intencao, resposta = ev["resposta"]["texto"].split("|", 2)
-        r = {"pedido": texto, "ms": ev["resposta"]["ms"], "som_ms": ev.get("som", {}).get("ms"), "via": via, "intencao": intencao, "resposta": resposta, "erro": ev.get("erro", {}).get("texto"),
+        r = {"id": id_, "pedido": texto, "ms": ev["resposta"]["ms"], "som_ms": ev.get("som", {}).get("ms"), "via": via, "intencao": intencao, "resposta": resposta, "erro": ev.get("erro", {}).get("texto"),
              "telas": [a["intent"] for a in L.aberturas(self.registro("-s", "ActivityTaskManager:I", "ActivityManager:I")) if a["hora"] >= int(desde)], **visto}
         self.anotar("pedidos.jsonl", json.dumps(r, ensure_ascii=False) + "\n", "a")
         return r
