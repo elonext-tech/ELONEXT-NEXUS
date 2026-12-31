@@ -5464,7 +5464,7 @@
      "size": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 104857600
+      "maximum": 262144000
      },
      "sha256": {
       "type": "string",
@@ -5478,7 +5478,7 @@
        "maxLength": 64,
        "pattern": "^[0-9a-f]{64}$"
       },
-      "maxItems": 50
+      "maxItems": 125
      },
      "notes": {
       "type": "string",

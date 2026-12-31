@@ -2,6 +2,7 @@
 
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.3
 
+- "Quinze para as oito" marca 7h45; antes marcava 15h. "Meio-dia e meia" marca 12h30.
 - GHOST ONE ganhou 24 movimentos novos na cápsula sobre os outros aplicativos: pisca, comemora a resposta com fonte, avisa lembrete e volta da rede, descansa depois de uma hora sem uso. Cada um segue algo que aconteceu; microfone, fala, confirmação e erro continuam aparecendo na hora.
 - "Ver todas as animações" mostra os estados e os movimentos novos.
 - Voz: quando o reconhecimento do celular ouve e não entende nada, o mesmo pedido passa ao próximo, até a NEXUS (se você permitiu). Antes parava em "Não entendi. Pode repetir?".

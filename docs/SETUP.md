@@ -17,6 +17,8 @@ Gere num terminal:
 | `INVITE_CODE` | Convite que cada aparelho usa para se cadastrar. | `openssl rand -hex 12` |
 | `ADMIN_TOKEN` | Segredo de entrada do painel. Guarde também no seu gerenciador de senhas. | `openssl rand -hex 32` |
 | `ADMIN_TOTP_SECRET` | Semente do código de 6 dígitos. Abra no aplicativo autenticador antes de gravar. | `openssl rand 20 \| base32` |
+| `ADMIN_EMAIL` | Conta Google que abre o painel. Sem ele, a publicação para antes de trocar a central. | o seu endereço |
+| `BETA_EMAIL` | Conta Google de teste, a que recebe o Beta. Também é obrigatório para publicar. | o endereço da conta de teste |
 
 ## 2. Obrigatório
 

@@ -27,3 +27,10 @@ test('a frase com a hora no começo vira o mesmo pedido', () => {
   expect(text('me avisa em 10 minutos para tirar o bolo')).toEqual(['create_task', 'tirar o bolo em 10 minutos']); expect(text('cria um lembrete para sair às 18h')).toEqual(['create_task', 'sair às 18h']); expect(text('me lembre de pagar a luz')).toEqual(['create_task', 'pagar a luz']);
   expect(detectIntent('cancela o lembrete do dentista').command).toMatchObject({ name: 'forget', args: { query: 'dentista' }, confirm: true }); expect(detectIntent('me avisa quem descobriu o Brasil').command).toBeUndefined();
 });
+test('fala do dia a dia: "quinze para as oito", meses, fim do mês; o que ele não sabe repetir volta para a pessoa', () => {
+  const now = new Date(2026, 11, 3, 10).getTime(), w = (q: string) => { const r = readWhen(q, now); return r && [r.text, show(r.at)]; };
+  expect(w('ligar às quinze para as oito da noite')).toEqual(['ligar', '3/12/26 19:45']); expect(w('sair amanhã às dez pras sete')).toEqual(w('sair amanhã às dez para as sete')); expect(w('sair amanhã às 10 para as 7 da manhã')).toEqual(['sair', '4/12/26 6:50']);
+  expect(w('reunião hoje 5 para o meio-dia')).toEqual(['reunião', '3/12/26 11:55']); expect(w('remédio daqui a uma hora e quinze')).toEqual(['remédio', '3/12/26 11:15']);
+  expect(w('pagar conta daqui a um mês')).toEqual(['pagar conta', '3/1/27 10:00']); expect(w('consulta em 2 anos')).toEqual(['consulta', '3/12/28 10:00']); expect(w('boleto dia 5 do mês que vem')).toEqual(['boleto', '5/1/27 9:00']); expect(w('fechar o caixa no último dia do mês')).toEqual(['fechar o caixa', '31/12/26 9:00']);
+  expect(w('comprar pão amanhã cedo')).toEqual(['comprar pão', '4/12/26 9:00']); expect(w('remédio de 8 em 8 horas')).toBeNull(); expect(w('academia toda segunda e quarta às 7')).toBeNull(); expect(w('comprar 15 para o time às 8')).toEqual(['comprar 15 para o time', expect.stringContaining(' 8:00')]);
+});

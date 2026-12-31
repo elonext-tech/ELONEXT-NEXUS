@@ -140,6 +140,15 @@ describe('teste separado do oficial', () => {
     expect((await n.call('POST', '/v1/publisher/releases/' + id, { action: 'promote' }, { token })).status, 'quem assina não libera').toBe(400);
     await toAll(h, id); expect(await q(other.token)).toMatchObject({ id, channel: 'stable' }); expect(sha((await get('', '/v1/downloads/' + id)).body)).toBe(sha(f));
   });
+  test('o APK completo, com os modelos dentro, faz o caminho inteiro: GitHub, assinador e conta de teste', async () => {
+    await start(); const { token } = await paired(), size = 196 * 1024 * 1024, whole = Buffer.alloc(size), auth = { authorization: 'Bearer ' + oidc() }; for (let i = 0; i < size; i += PART) whole.writeUInt32LE(i + 1, i);
+    for (const p of cut(whole)) expect((await raw('PUT', '/v1/builds/' + sha(p), p, auth)).status).toBe(200);
+    const r = await n.call('POST', '/v1/builds', build(whole, { notes: 'ção '.repeat(870), proof: 'a'.repeat(3000) }), { token: oidc() }); expect(r.status, r.text).toBe(200);
+    const [b] = (await n.call('GET', '/v1/publisher', undefined, { token })).json.builds; expect(b.hashes).toHaveLength(98); expect((await raw('GET', '/v1/publisher/builds/' + b.hashes[97], undefined, { authorization: 'Bearer ' + token })).status).toBe(200);
+    const f = signed({ code: 1802, padding: size }), out = await send(token, f), mine = await n.device(); expect(out.r.status, out.r.text).toBe(200);
+    await n.sql("UPDATE accounts SET firebase_uid='dono' WHERE id=(SELECT account_id FROM devices WHERE id=?)", mine.device_id); await n.sql("INSERT INTO flags(key,value) VALUES('beta.uid',?)", 'a'.repeat(16) + ':dono');
+    expect(sha((await raw('GET', '/v1/updates/' + out.r.json.release.id, undefined, { authorization: 'Bearer ' + mine.token })).body)).toBe(sha(f));
+  }, 120_000);
   test('last_codes lembra o número de versão retirada, para ninguém repeti-lo', async () => {
     await start(); const { h, token } = await paired(), id = (await send(token, signed({ code: 1802 }))).r.json.release.id; await n.call('POST', '/admin/v1/releases/' + id, { action: 'withdraw' }, { headers: h }); expect((await n.call('GET', '/v1/downloads')).json).toEqual({ items: [], last_codes: { [MAIN]: 1802 } });
   });
