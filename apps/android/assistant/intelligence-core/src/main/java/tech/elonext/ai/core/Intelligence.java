@@ -177,6 +177,9 @@ public final class Intelligence implements AutoCloseable {
         ContextEngine.Frame previous;
         Long reminderId, memoryId;
         boolean memoryCreated;
+        boolean privateMessage;
+        /** The messages this request may point to ("e da Ana?"), left by the one before it. */
+        tech.elonext.ai.agent.MessageOrders.Focus messages;
         /** The team's dispatch of this turn's plan, if the turn ran one (agent/Team.Dispatch). */
         tech.elonext.ai.agent.Team.Dispatch dispatch;
         String result;
@@ -482,6 +485,9 @@ public final class Intelligence implements AutoCloseable {
         synchronized (lock) {
             long t0 = clock.getAsLong();
             turn = new TurnState();
+            // Taken, not only read: any other subject in between ends it.
+            turn.messages = messageFocus.remove(req.client);
+            if (turn.messages != null && (!req.owner() || !turn.messages.fresh(clock.getAsLong()))) turn.messages = null;
             if (sink != null) turn.sink = sink;
             List<Asked> before = req.owner() ? questions(req.client, "") : Collections.<Asked>emptyList();
             Response r;
@@ -542,12 +548,14 @@ public final class Intelligence implements AutoCloseable {
         List<Asked> last = asked, old = new ArrayList<>(), fresh = new ArrayList<>();
         for (Object[] f : found) {
             Asked q = kept(last, f[1]);
-            if (q != null) old.add(q); else fresh.add(new Asked((Asked.Kind) f[0], text, (Long) f[2], f[1]));
+            if (q != null) old.add(q); else fresh.add(new Asked((Asked.Kind) f[0], text, (Long) f[2], f[1], f[0] == Asked.Kind.DEVICE ? draft((DeviceCommands.Command) ((Object[]) f[1])[0]) : null));
         }
         old.sort(Comparator.comparingInt(last::indexOf));
         old.addAll(fresh);
         return old;
     }
+
+    private static String[] draft(DeviceCommands.Command c) { return c.kind != DeviceCommands.Kind.REPLY ? null : new String[] {c.arg("name") == null ? "" : c.arg("name"), c.arg("app") == null ? "" : c.arg("app"), c.arg("text")}; }
 
     /** The request being handled, or the one that led to it, came from a voice nobody checked. */
     private boolean unchecked;
@@ -1013,6 +1021,8 @@ public final class Intelligence implements AutoCloseable {
             if (profileCmd != null && profileCmd.kind == DeviceCommands.Kind.PROFILE) return runDevice(req, t0, deviceExec, profileCmd);
             Response pc = planConfirm(req, t0, norm, now, sink);
             if (pc != null) return pc;
+            Response messagePlan = messagePlan(req, t0, norm, now);
+            if (messagePlan != null) return messagePlan;
             Response ga = goalAnswer(req, t0, norm, original, now);
             if (ga != null) return ga;
             Response au = automation(req, t0, norm);
@@ -1519,20 +1529,33 @@ public final class Intelligence implements AutoCloseable {
     }
 
     Response deviceRequest(Request req, long t0, DeviceCommands.Executor dx, DeviceCommands.Command c) {
+        if (c.kind == DeviceCommands.Kind.NOTICES || c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT)
+            turn.privateMessage = true;
+        if (c.kind == DeviceCommands.Kind.REPLY && turn.messages != null) {   // "responde ela dizendo …" after reading hers
+            String who = tech.elonext.ai.agent.MessageOrders.person(c.arg("name"), turn.messages);
+            if (who != null && !who.equals(c.arg("name"))) {
+                c = c.with("name", who);
+                if (c.arg("app") == null && turn.messages.app != null) c = c.with("app", turn.messages.app);
+            }
+        }
         // Without the special access, the request takes the ordinary way Android offers every app; the last touch is the owner's.
-        if (dx != null && c.kind == DeviceCommands.Kind.REPLY && dx.unavailable(c) != null)
+        if (dx != null && c.kind == DeviceCommands.Kind.REPLY && dx.unavailable(c) != null) {
+            if (c.arg("app") != null && !"whatsapp".equals(c.arg("app")))
+                return reply(req, t0, Response.Route.CLARIFY, "Não consigo responder pela notificação nesta versão. Abra o aplicativo certo e envie por lá.", Intents.DEVICE, 1, null, null);
             c = DeviceCommands.chat(c.arg("name"), c.arg("text"));
+        }
         if (dx != null && c.kind == DeviceCommands.Kind.TOUCH && c.arg("app") != null && dx.unavailable(c) != null) {
             Response r = runDevice(req, t0, dx, DeviceCommands.openApp(c.arg("app")));
             return r.route == Response.Route.TOOL ? r.withText(r.text + " O toque dentro dele fica com você: esta versão não toca em outros aplicativos.") : r;
         }
-        if (c.kind == DeviceCommands.Kind.REPLY && dx.missing(c.kind) == null) {   // the confirmation names who gets it; that conversation, and no other, is answered
-            String[] who = dx.replyTarget(c.arg("name"));
-            if (who == null) return reply(req, t0, Response.Route.CLARIFY, c.arg("name") == null ? "Não há mensagem na barra de notificações para eu responder." : "Não achei mensagem de " + c.arg("name") + " na barra de notificações para responder.", Intents.DEVICE, 1, null, null);
+        if (dx != null && c.kind == DeviceCommands.Kind.REPLY && dx.missing(c.kind) == null) {   // the confirmation names who gets it; that conversation, and no other, is answered
+            String[] who = dx.replyTarget(c.arg("name"), c.arg("app"));
+            if (who == null) return reply(req, t0, Response.Route.CLARIFY, c.arg("name") == null ? "Não há mensagem na barra de notificações para eu responder." : "Não achei mensagem de " + c.arg("name") + " que eu possa identificar com segurança na barra de notificações para responder. Se houver nomes iguais, diga o nome completo e o aplicativo.", Intents.DEVICE, 1, null, null);
             c = c.with("key", who[0]).with("name", who[1]).with("app", who[2]);
         }
         if (!c.sensitive || dx != null && dx.missing(c.kind) != null) return runDevice(req, t0, dx, c);
-        pendingDevice.put(req.client, new Object[] {c, clock.getAsLong() + 120_000L});
+        // A message to a person waits less: who is on the other side of that notification may change.
+        pendingDevice.put(req.client, new Object[] {c, clock.getAsLong() + (c.kind == DeviceCommands.Kind.REPLY ? MESSAGE_YES_MS : 120_000L)});
         return reply(req, t0, Response.Route.CLARIFY, "Confirma " + c.describe() + "? Diga \"confirmo\" para seguir.", Intents.DEVICE, 1, null, null);
     }
 
@@ -1545,6 +1568,99 @@ public final class Intelligence implements AutoCloseable {
         if (c != null && (c.kind != DeviceCommands.Kind.OPEN_APP || DeviceCommands.matchApp(c.arg("app"), apps).found())) return null;   // the exact path has it
         DeviceCommands.Command l = tech.elonext.ai.agent.LooseCommands.parse(original, normalizer::normalize, apps, now.toLocalTime());
         return l == null || l.sensitive ? null : deviceRequest(req, t0, dx, DeviceCommands.asTyped(l, original));
+    }
+
+    /** A narrow, on-demand workflow for a direct owner request. No notification text is a task instruction. */
+    private Response messagePlan(Request req, long t0, String norm, ZonedDateTime now) {
+        DeviceCommands.Executor dx = deviceExec;
+        tech.elonext.ai.agent.MessageOrders.Plan plan = tech.elonext.ai.agent.MessageOrders.plan(norm);
+        if (dx == null) return null;
+        if (plan == null) return messagesAgain(req, t0, dx, norm, now);
+        turn.privateMessage = true;
+        final boolean[] waits = new boolean[1];
+        final List<String> answers = new ArrayList<>();
+        final List<String> tools = new ArrayList<>();
+        final tech.elonext.ai.agent.Team.Dispatch team = turn.dispatch = new tech.elonext.ai.agent.Team.Dispatch();
+        List<Workflow.Step> flow = new ArrayList<>();
+        // Snapshot before opening: WhatsApp may dismiss its notification as soon as it opens.
+        flow.add(new Workflow.Step("read", "ler mensagens", Collections.emptyList(), team.assign(
+            tech.elonext.ai.agent.Team.Role.MENSAGENS, "ler mensagens", ignored -> {
+                if (stopped()) return Outcome.of(Outcome.Status.FAILED, "cancelado");
+                Response r = runDevice(req, t0, dx, DeviceCommands.readMessages(plan.read));
+                answers.add(r.text); tools.addAll(r.tools);
+                return Outcome.of(r.route == Response.Route.TOOL ? Outcome.Status.COMPLETED : Outcome.Status.FAILED,
+                    r.route == Response.Route.TOOL ? "consulta local concluída" : "consulta indisponível");
+            })));
+        if (plan.reminder != null) {
+            flow.add(new Workflow.Step("reminder", "criar lembrete", Collections.emptyList(), team.assign(
+                tech.elonext.ai.agent.Team.Role.ORGANIZADOR, "criar lembrete", ignored -> {
+                    if (stopped()) return Outcome.of(Outcome.Status.FAILED, "cancelado");
+                    ZonedDateTime when = Entities.ahead(plan.reminder, now);
+                    if (when == null || !when.isAfter(now)) {
+                        waits[0] = true;
+                        return Outcome.of(Outcome.Status.FAILED, "horário pendente");
+                    }
+                    boolean[] made = new boolean[1];
+                    answers.add(messageReminder(req, plan.app, when, made));
+                    if (made[0]) tools.add("reminder.create");
+                    return Outcome.of(made[0] ? Outcome.Status.COMPLETED : Outcome.Status.FAILED, made[0] ? "lembrete criado" : "lembrete não criado");
+                })));
+        }
+        // Opening is independent: even if notification access is unavailable, honor the explicit open request.
+        flow.add(new Workflow.Step("open", "abrir aplicativo", Collections.emptyList(), team.assign(
+            tech.elonext.ai.agent.Team.Role.ANDROID, "abrir aplicativo", ignored -> {
+                if (stopped()) return Outcome.of(Outcome.Status.FAILED, "cancelado");
+                Response r = runDevice(req, t0, dx, DeviceCommands.openApp(plan.app));
+                answers.add(r.text); tools.addAll(r.tools);
+                return Outcome.of(r.route == Response.Route.TOOL ? Outcome.Status.REQUESTED : Outcome.Status.FAILED,
+                    r.route == Response.Route.TOOL ? "abertura solicitada" : "abertura indisponível");
+            })));
+        Workflow.Report report = new Workflow(flow, clock, 20_000).run();
+        if (report.state == Workflow.State.CANCELLED || stopped()) answers.add("Parei as etapas que ainda não tinham sido executadas.");
+        else if (waits[0]) answers.add("Falta o horário do lembrete. Quando?");   // last, so the answer is about it
+        follow(req, plan.read, waits[0]);
+        return reply(req, t0, report.done() ? Response.Route.TOOL : waits[0] ? Response.Route.CLARIFY : Response.Route.PLAN,
+            String.join(" ", answers), Intents.DEVICE, 1, null, tools);
+    }
+
+    /** Asked on the phone and answered there; never written down. See {@link tech.elonext.ai.agent.MessageOrders.Focus}. */
+    private final Map<String, tech.elonext.ai.agent.MessageOrders.Focus> messageFocus = new java.util.concurrent.ConcurrentHashMap<>();
+    static final long MESSAGE_YES_MS = 60_000;
+
+    private void follow(Request req, tech.elonext.ai.agent.MessageOrders.Read r, boolean reminder) {
+        if (req.owner()) messageFocus.put(req.client, new tech.elonext.ai.agent.MessageOrders.Focus(r.app, r.person, r.mode, reminder, clock.getAsLong() + tech.elonext.ai.agent.MessageOrders.FOLLOW_MS));
+    }
+
+    /** What comes right after messages were read: the time of the reminder, another person, the whole text. */
+    private Response messagesAgain(Request req, long t0, DeviceCommands.Executor dx, String norm, ZonedDateTime now) {
+        tech.elonext.ai.agent.MessageOrders.Focus f = turn.messages;
+        if (f == null) return null;
+        if (f.reminder && norm.split(" ").length <= 8) {
+            ZonedDateTime when = Entities.ahead(norm, now);
+            if (when != null && when.isAfter(now)) {
+                turn.privateMessage = true;
+                boolean[] made = new boolean[1];
+                String said = messageReminder(req, f.app, when, made);
+                follow(req, new tech.elonext.ai.agent.MessageOrders.Read(f.app, f.person, f.mode), false);
+                return reply(req, t0, made[0] ? Response.Route.TOOL : Response.Route.REFUSE, said, Intents.REMINDER, 1, null, made[0] ? Collections.singletonList("reminder.create") : null);
+            }
+        }
+        tech.elonext.ai.agent.MessageOrders.Read r = tech.elonext.ai.agent.MessageOrders.follow(norm, f);
+        return r == null ? null : runDevice(req, t0, dx, DeviceCommands.readMessages(r));
+    }
+
+    /** Only a general reminder is kept: neither who wrote nor what was written. The same one is never made twice. */
+    private String messageReminder(Request req, String app, ZonedDateTime when, boolean[] made) {
+        if (!req.can(Request.REMINDERS)) return "Não tenho permissão para criar lembretes.";
+        long due = when.toInstant().toEpochMilli();
+        String title = "Responder mensagens no " + (app != null && app.contains("business") ? "WhatsApp Business" : "WhatsApp");
+        if (reminders.same(title, due) != null) { made[0] = true; return "Esse lembrete já existe para " + fmt(due) + "."; }
+        Map<String, String> args = new LinkedHashMap<>();
+        args.put("title", title);
+        args.put("due_epoch_ms", Long.toString(due));
+        Outcome o = executor.execute(new ToolCall("reminder.create", args, req.id + ":message-reminder", ToolCall.Origin.USER_RULE), (spec, values) -> false);
+        made[0] = o.ok();
+        return o.ok() ? "Criei o lembrete para " + fmt(due) + "." : "Não consegui criar o lembrete.";
     }
 
     private Response twoCommands(Request req, long t0, String norm) {
@@ -1588,10 +1704,13 @@ public final class Intelligence implements AutoCloseable {
         DeviceCommands.Executor dx = deviceExec;
         if (pending == null) return null;
         DeviceCommands.Command c = (DeviceCommands.Command) pending[0];
+        if (c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT) turn.privateMessage = true;
         if (dx == null && c.kind != DeviceCommands.Kind.HOME) return null;
         if (clock.getAsLong() > (Long) pending[1]) return null;   // expired: the utterance is handled normally
+        String changed = c.kind == DeviceCommands.Kind.REPLY ? tech.elonext.ai.agent.MessageOrders.edited(req.text) : null;
+        if (changed != null) return deviceRequest(req, t0, dx, c.with("text", changed));   // another text is another question
         if (!CONFIRM_DEVICE.matcher(norm).matches()) {
-            audit.record("device", req.client, "não confirmado: " + c.describe());
+            audit.record("device", req.client, "não confirmado: " + (c.kind == DeviceCommands.Kind.REPLY ? "resposta de mensagem" : c.describe()));
             return null;   // anything else (including "cancela") drops it
         }
         yesTo(pending);
@@ -2044,6 +2163,8 @@ public final class Intelligence implements AutoCloseable {
 
     /** Runs a device command and reports only what the system accepted (never claims success before it). */
     Response runDevice(Request req, long t0, DeviceCommands.Executor dx, DeviceCommands.Command c) {
+        if (c.kind == DeviceCommands.Kind.NOTICES || c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT)
+            turn.privateMessage = true;
         if (c.kind == DeviceCommands.Kind.PROFILE) {   // T40: the ELONEXT's own resource profile, not an Android action
             if (!req.owner()) return reply(req, t0, Response.Route.REFUSE, "Só quem usa este celular muda o modo de uso.", Intents.DEVICE, 1, null, null);
             ResourceGovernor.Profile p = ResourceGovernor.Profile.valueOf(c.arg("profile"));
@@ -2085,8 +2206,12 @@ public final class Intelligence implements AutoCloseable {
             pkg = role == null ? m.pkg : "role:" + role;
         }
         if (stopped()) return stopped(req, t0, Intents.DEVICE);
+        if (c.kind == DeviceCommands.Kind.NOTICES && "read".equals(c.arg("action")) && ("true".equals(c.arg("messages")) || c.arg("person") != null))
+            follow(req, new tech.elonext.ai.agent.MessageOrders.Read(c.arg("app"), c.arg("person"), c.arg("mode") == null ? "short" : c.arg("mode")), false);
         DeviceCommands.Result r = tech.elonext.ai.agent.DeviceTools.run(dx, c, pkg);   // arguments checked, time limit, cancelled when it passes
-        audit.record("device", req.client, c.describe() + (r.verified ? ": feito e conferido" : r.ok ? ": aceito pelo sistema" : ": falhou"));
+        audit.record("device", req.client,
+            (c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.NOTICES || c.kind == DeviceCommands.Kind.CHAT
+                ? c.kind.name() : c.describe()) + (r.verified ? ": feito e conferido" : r.ok ? ": aceito pelo sistema" : ": falhou"));
         return reply(req, t0, r.ok ? Response.Route.TOOL : Response.Route.ERROR, r.ok ? (label == null ? r.text : r.text.replace("abrir " + c.arg("app") + ".", "abrir " + label + ".")) + more : r.text, Intents.DEVICE, 1, null, Collections.singletonList("device:" + c.kind.name().toLowerCase(Locale.ROOT)));
     }
 
@@ -2879,7 +3004,7 @@ public final class Intelligence implements AutoCloseable {
         synchronized (talked) { talked.addLast(new Object[] {Text.clip(question, 1200), Text.clip(text, 1200), clock.getAsLong()}); while (talked.size() > 6) talked.removeFirst(); }
     }
 
-    private void forgetTalk() { synchronized (talked) { talked.clear(); } pendingSend = null; }
+    private void forgetTalk() { synchronized (talked) { talked.clear(); } pendingSend = null; messageFocus.clear(); }
 
     /** Conversation, translation or writing by the central; null when it is not the case or it did not work. */
     private Response talk(Request req, Sink sink, long t0, String original, String norm, String intent, double conf) {
@@ -3817,6 +3942,17 @@ public final class Intelligence implements AutoCloseable {
         try {
             String sent = sentUserTurn;
             sentUserTurn = null;
+            if (turn.privateMessage) {
+                // No notification/draft text, recipient or prompt fragments in conversational memory or experiences.
+                if (req.owner()) {
+                    long at = clock.getAsLong();
+                    long conv = conversations.forTurn(at);
+                    conversations.append(conv, "Pedido envolvendo mensagens", "Li na hora ou processei o pedido. O conteúdo não fica guardado no histórico.",
+                        r.route.name(), null, at);
+                    conversations.expire(at, HISTORY_DAYS);
+                }
+                return;
+            }
             ContextEngine context = contextFor(req);
             long at = clock.getAsLong();
             context.add("user", req.text, sent, at);

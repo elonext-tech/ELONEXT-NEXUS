@@ -180,6 +180,8 @@ public final class DeviceCommands {
         default String missing(Kind k) { return null; }
         /** The conversation waiting for an answer: {key, person, app}; {@code name} null for the newest. Null when there is none. */
         default String[] replyTarget(String name) { return null; }
+        /** Explicit app scope must be supported by the native executor, never silently ignored. */
+        default String[] replyTarget(String name, String app) { return app == null ? replyTarget(name) : null; }
     }
 
     static final Pattern OPEN = Pattern.compile("^(?:por favor )?(?:abr[ae]|abrir|abre|inici[ae]|iniciar|execut[ae]|executar|entr[ae] n[oa]|entrar n[oa])(?: o| a)?(?: (?:app|aplicativo))?(?: d[oa])? ([a-z0-9][a-z0-9 .+&-]{0,40})$");
@@ -286,6 +288,11 @@ public final class DeviceCommands {
         if (!m.matches()) return null;
         String app = m.group(1).trim();
         return app.isEmpty() || NOT_APPS.contains(app) ? null : new Command(Kind.OPEN_APP, Collections.singletonMap("app", app), false);
+    }
+
+    public static Command readMessages(MessageOrders.Read read) {
+        return of(Kind.NOTICES, "action", "read", "app", read.app == null || read.app.isEmpty() ? null : read.app, "person", read.person,
+            "mode", read.mode, "messages", "true");
     }
 
     /** A text for Android's own list of who receives it. */

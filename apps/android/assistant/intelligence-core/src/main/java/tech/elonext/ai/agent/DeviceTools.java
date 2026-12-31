@@ -91,9 +91,9 @@ public final class DeviceTools {
             ArgSpec.text("name", false, 60), ArgSpec.bool("all", false), ArgSpec.integer("value", false, 10, 35));
         add(Kind.CALENDAR, "Ler a agenda", Risk.READ_ONLY, "Diz os compromissos de hoje, de amanhã ou da semana", "o que eu tenho na agenda hoje", "Agenda, pedida só na hora", true, ArgSpec.oneOf("range", true, "today", "tomorrow", "week"));
         add(Kind.NOTICES, "Ler notificações", Risk.READ_ONLY, "Lê os avisos da barra e a música que está tocando; esconde códigos e bancos", "lê minhas notificações", "Acesso às notificações", false,
-            ArgSpec.oneOf("action", true, "read", "playing", "count", "important", "last", "open"), ArgSpec.text("app", false, 30), ArgSpec.bool("messages", false));
+            ArgSpec.oneOf("action", true, "read", "playing", "count", "important", "last", "open"), ArgSpec.text("app", false, 30), ArgSpec.bool("messages", false), ArgSpec.text("person", false, 60), ArgSpec.oneOf("mode", false, "senders", "short", "full"));
         add(Kind.REPLY, "Responder mensagem", Risk.SENSITIVE, "Responde pela própria notificação, depois da sua confirmação", "responde a Ana dizendo já estou indo", "Acesso às notificações", false,
-            ArgSpec.text("name", false, 60), ArgSpec.text("text", true, 300), ArgSpec.text("key", false, 400), ArgSpec.text("app", false, 60));
+            ArgSpec.text("name", false, 60), ArgSpec.text("text", true, 1000), ArgSpec.text("key", false, 400), ArgSpec.text("app", false, 60));
         add(Kind.CHAT, "WhatsApp e Telegram", Risk.REVERSIBLE, "Abre o aplicativo com o texto pronto; você escolhe a conversa e envia", "manda no whatsapp dizendo cheguei", "", false,
             ArgSpec.oneOf("app", true, "whatsapp", "telegram"), ArgSpec.text("name", false, 60), ArgSpec.text("text", true, 1000));
         add(Kind.EMAIL, "E-mail", Risk.REVERSIBLE, "Abre o e-mail preenchido; o envio é seu", "escreve um email dizendo segue o relatório", "", false, ArgSpec.text("to", false, 60), ArgSpec.text("text", false, 1000));

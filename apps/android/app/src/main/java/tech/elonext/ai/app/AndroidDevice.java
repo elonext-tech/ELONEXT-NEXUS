@@ -84,9 +84,11 @@ final class AndroidDevice implements DeviceCommands.Executor {
         }
     }
 
-    @Override public String[] replyTarget(String name) {
+    @Override public String[] replyTarget(String name) { return replyTarget(name, null); }
+
+    @Override public String[] replyTarget(String name, String app) {
         java.util.List<tech.elonext.ai.agent.Notices.Item> all = NoticeReader.items(context);
-        tech.elonext.ai.agent.Notices.Item i = all == null ? null : tech.elonext.ai.agent.Notices.toReply(all, name);
+        tech.elonext.ai.agent.Notices.Item i = all == null ? null : tech.elonext.ai.agent.Notices.toReply(all, name, app);
         return i == null ? null : new String[] {i.key, tech.elonext.ai.util.Text.clip(i.who, 60), tech.elonext.ai.util.Text.clip(i.app, 60)};
     }
 
@@ -105,6 +107,8 @@ final class AndroidDevice implements DeviceCommands.Executor {
         java.util.List<tech.elonext.ai.agent.Notices.Item> all = NoticeReader.items(context);
         if (all == null) return new DeviceCommands.Result(false, "O Android está ligando a leitura das notificações. Peça de novo em alguns segundos.");
         String app = c.arg("app"), action = c.arg("action");
+        if ("read".equals(action) && (c.arg("mode") != null || c.arg("person") != null))
+            return new DeviceCommands.Result(true, tech.elonext.ai.agent.Notices.scoped(all, app, c.arg("person"), c.arg("mode")), true);
         if ("count".equals(action)) return new DeviceCommands.Result(true, tech.elonext.ai.agent.Notices.count(all, app), true);
         if ("important".equals(action)) return new DeviceCommands.Result(true, tech.elonext.ai.agent.Notices.important(all), true);
         if ("last".equals(action) || "open".equals(action)) {
