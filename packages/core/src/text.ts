@@ -73,9 +73,9 @@ export function signature(text: string): string {
 }
 
 const LANGS: Record<string, Set<string>> = {
-  pt: new Set('o a os as e do da em um uma que qual quem nao para com por voce mais como onde quando sao dos das foi isso meu minha'.split(' ')),
+  pt: new Set('o a os as e do da em um uma que qual quem nao para com por voce mais como onde quando sao dos das foi isso meu minha no na nos nas eu ele ela seu sua tem pra pro ate ou se'.split(' ')),
   en: new Set('the is are what who how when where why of in and to a an do does you my it this that with for'.split(' ')),
-  es: new Set('el la los las es y del en un una que cual quien no para con por usted mas como donde cuando son fue mi muy ciudad'.split(' ')),
+  es: new Set('el la los las es y del en un una que cual quien no para con por usted mas como donde cuando son fue mi muy ciudad yo si pero esta tiene hay'.split(' ')),
 };
 export function detectLanguage(text: string): 'pt' | 'en' | 'es' {
   if (/[ãõç]/i.test(text)) return 'pt';

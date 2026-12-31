@@ -4,20 +4,23 @@
  */
 import { db, now, type Env } from './env.ts';
 import { autoBeta } from './channels.ts';
-import { audit } from './limits.ts';
+import { audit, flags } from './limits.ts';
 import { news } from './news.ts';
 import { holder, officeAsked } from './offices.ts';
+import { generate } from './providers.ts';
 import { forecast, place } from './weather.ts';
 
-export const UPDATE = { id: '2026-12-31.4', resources: ['Senha, chave e cartão são retirados antes de ir a um modelo ou a um relatório, mesmo quando chegam partidos na resposta', 'A central recebe o aplicativo oficial completo, com as vozes dentro', 'Lembrete entende “quinze para as oito”, “daqui a um mês” e “último dia do mês”', 'O aplicativo oficial novo chega só à conta de teste até ser liberado para todos', 'Beta: entende gíria, abreviação e jeitos diferentes de pedir clima, cargo, notícia e Gemini', 'Beta: voz fraca também é transcrita, com mais frases por dia', 'Beta: uma falha da voz não para mais a conversa no celular'] };
+export const UPDATE = { id: '2026-12-31.5', resources: ['Beta: “tô desanimado hoje”, “agora em inglês” e “quanto custa por mês?” seguem a conversa, em vez de virar pesquisa', 'Pergunta em português não é mais respondida em espanhol', 'O Gemini é testado de verdade a cada publicação'] };
 const ACTION = 'atualização', name = (e: Env): string => UPDATE.id + (e.DEPLOY_COMMIT ? ' ' + e.DEPLOY_COMMIT.slice(0, 7) : '');
 const CHECKS: Array<[string, (e: Env) => Promise<unknown>]> = [['banco', (e) => db.one(e, 'SELECT 1')], ['previsão do tempo', (e) => forecast(e, place('Brasília')!, false)], ['notícias', (e) => news(e, '')], ['cargos públicos', async (e) => { if (!(await holder(e, officeAsked('presidente do Brasil')!))) throw new Error('sem resposta da Wikidata'); }]];
+/** Chamada real e mínima, uma por publicação, pelo mesmo caminho das respostas: chave guardada não é prova de que responde. */
+const gemini = async (e: Env): Promise<void> => { const g = await generate(e, await flags(e), { only: 'gemini', messages: [{ role: 'user', content: 'Responda só com o número: quanto é 6 vezes 7?' }], maxTokens: 200, needs: 'text', privateData: false, allowTraining: true, hard: false }); if (typeof g === 'string' || !/\b42\b/.test(g.text)) throw new Error(typeof g === 'string' ? g : 'errou a conta'); };
 export interface Update { version: string; at: number; ok: boolean; back: boolean; resources: string[]; checks: Array<{ name: string; ok: boolean; error?: string }> }
 
 /** Uma vez por publicação; nas outras, uma leitura. Voltar a uma versão anterior também é registrado. */
 export async function recordUpdate(e: Env): Promise<void> {
   const version = name(e), seen = await db.all<{ target: string }>(e, 'SELECT target FROM audit WHERE action=? ORDER BY id DESC LIMIT 50', ACTION); if (seen[0]?.target === version) return;
-  const checks = await Promise.all(CHECKS.map(async ([n, run]) => { try { await run(e); return { name: n, ok: true }; } catch (x) { return { name: n, ok: false, error: (x instanceof Error ? x.message : 'falhou').slice(0, 80) }; } }));
+  const checks = await Promise.all([...CHECKS, ...(e.GEMINI_API_KEY ? [['Gemini', gemini] as typeof CHECKS[number]] : [])].map(async ([n, run]) => { try { await run(e); return { name: n, ok: true }; } catch (x) { return { name: n, ok: false, error: (x instanceof Error ? x.message : 'falhou').slice(0, 80) }; } }));
   await audit(e, 'central', ACTION, version, JSON.stringify({ resources: UPDATE.resources, checks, back: seen.some((s) => s.target === version) }));
   await autoBeta(e, UPDATE.id, checks);
 }
