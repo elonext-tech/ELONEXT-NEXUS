@@ -111,6 +111,16 @@ class Assinador(unittest.TestCase):
         for x in (SENHA, TOKEN): s.assertNotIn(x, r.stderr + r.stdout + registro)
         s.tem, s.envios = set(p["hashes"]), {}; r = s.roda(); s.assertEqual(r.returncode, 0, r.stderr); s.assertEqual(s.envios, {})
 
+    def test_assina_o_apk_inteiro_como_ele_e(s):
+        """Sem trocar o catálogo: a voz TITAN de dentro do APK já foi recusada como se fosse pacote opcional, e só o APK de verdade mostra isso."""
+        with zipfile.ZipFile(APK) as z: dentro = {i.filename: i.CRC for i in z.infolist() if i.filename.startswith("assets/modelos/")}
+        if not dentro: s.skipTest("esta compilação ainda não recebeu os modelos")
+        with open(APK, "rb") as f: s.poe(f.read())
+        os.makedirs(s.pasta, exist_ok=True); r = s.roda(); s.assertEqual(r.returncode, 0, r.stderr); f = s.d.name + "/inteiro.apk"
+        with open(f, "wb") as w: w.writelines(s.envios[i] for i in sorted(s.envios))
+        with zipfile.ZipFile(f) as z: s.assertEqual({i.filename: i.CRC for i in z.infolist() if i.filename.startswith("assets/modelos/")}, dentro)
+        v = subprocess.run(["java", "-jar", JAR, "verify", "--print-certs", f], capture_output=True, text=True); s.assertEqual(v.returncode, 0, v.stderr); s.assertIn(s.esperado, v.stdout)
+
     def recusa(s, motivo, **o): r = s.roda(**o); s.assertEqual(r.returncode, 1, r.stderr); s.assertIn(motivo, r.stderr); s.assertEqual((s.publicadas, s.envios), ([], {})); s.assertFalse([f for f in os.listdir(s.pasta) if f.endswith(".tmp")])
 
     def test_recusa_o_que_nao_veio_do_fluxo_oficial(s):

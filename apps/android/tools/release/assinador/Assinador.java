@@ -188,7 +188,7 @@ public final class Assinador {
         try (Escreve w = new Escreve(novo)) { List<Entrada> l = new ArrayList<>(z.entradas); l.sort(Comparator.comparing(e -> e.nome)); for (Entrada e : l) if (e.nome.startsWith(MODELOS)) { w.copia(z, e); n++; } }
         if (n == 0) { Files.delete(novo); throw new Recusa("este APK não traz os modelos. Use o último APK completo."); } Zip g = new Zip(novo); confere(g, g.entradas, catalogo(z)); Files.move(novo, pasta.resolve("modelos.zip"), StandardCopyOption.REPLACE_EXISTING); diz(n + " modelos guardados e conferidos.");
     }
-    /** Desde a 0.22.0 a compilação já traz as partes de dentro do aplicativo, conferidas aqui com o catálogo dela. Uma compilação mais antiga ainda recebe as guardadas. Pacote opcional nunca entra no APK. */
+    /** Desde a 0.22.0 a compilação já traz as partes de dentro do aplicativo, conferidas aqui com o catálogo dela. Uma compilação mais antiga ainda recebe as guardadas. Pacote opcional nunca entra no APK; a voz TITAN já foi um e hoje vem dentro ("direct"). */
     static void juntar(Path leve, Path pasta, Path saida) throws Exception {
         Zip a = new Zip(leve); if (a.entradas.stream().anyMatch(e -> e.nome.startsWith("META-INF/") && e.nome.matches(".*\\.(RSA|DSA|EC|SF)"))) throw new Recusa("a compilação já veio assinada.");
         List<Entrada> dela = new ArrayList<>(); for (Entrada e : a.entradas) if (e.nome.startsWith(MODELOS)) dela.add(e);
@@ -197,7 +197,7 @@ public final class Assinador {
         confere(modelos, dela, catalogo(a)); try (Escreve w = new Escreve(saida)) { for (Entrada e : dela) w.copia(modelos, e); for (Entrada e : a.entradas) if (!e.nome.startsWith(MODELOS)) w.copia(a, e); }
     }
     static Map<String, Map<?, ?>> catalogo(Zip z) throws IOException {
-        Map<String, Map<?, ?>> r = new HashMap<>(); for (Object o : (List<?>) objeto(new String(z.tudo("assets/models.json"), StandardCharsets.UTF_8)).get("models")) { Map<?, ?> m = (Map<?, ?>) o; if (m.get("pack") != null) continue; List<?> fs = (List<?>) m.get("files"); if (fs == null || fs.isEmpty()) r.put(MODELOS + m.get("id") + ".bin", m); else for (Object f : fs) r.put(MODELOS + m.get("id") + ".d/" + ((Map<?, ?>) f).get("path"), (Map<?, ?>) f); } return r;
+        Map<String, Map<?, ?>> r = new HashMap<>(); for (Object o : (List<?>) objeto(new String(z.tudo("assets/models.json"), StandardCharsets.UTF_8)).get("models")) { Map<?, ?> m = (Map<?, ?>) o; if (m.get("pack") != null && !Boolean.TRUE.equals(m.get("direct"))) continue; List<?> fs = (List<?>) m.get("files"); if (fs == null || fs.isEmpty()) r.put(MODELOS + m.get("id") + ".bin", m); else for (Object f : fs) r.put(MODELOS + m.get("id") + ".d/" + ((Map<?, ?>) f).get("path"), (Map<?, ?>) f); } return r;
     }
     static void confere(Zip modelos, List<Entrada> quais, Map<String, Map<?, ?>> catalogo) throws Exception {
         for (Entrada e : quais) { Map<?, ?> f = catalogo.get(e.nome); MessageDigest d = MessageDigest.getInstance("SHA-256"); long n = 0; try (InputStream in = modelos.abre(e)) { byte[] b = new byte[1 << 16]; for (int k; (k = in.read(b)) > 0; n += k) d.update(b, 0, k); }
