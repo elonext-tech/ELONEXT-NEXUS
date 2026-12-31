@@ -56,6 +56,8 @@ final class VoiceStack {
         default void onUnheard(Response r) {}
         /** The owner told the assistant to leave the screen. The microphone may still be waiting for the name. */
         default void onLeave() {}
+        /** The owner called: by name or by a touch. Only this brings back an assistant that was told to leave. */
+        default void onSummoned() {}
         /** What the assistant is doing while it thinks, as {@link Intelligence.Sink#stage} reports it; "" when done. */
         default void onStage(String stage) {}
     }
@@ -125,6 +127,7 @@ final class VoiceStack {
         @Override public void onTouchNeeded(String why, tech.elonext.ai.core.Asked r, long left) { all(v -> v.onTouchNeeded(why, r, left)); }
         @Override public void onUnheard(Response r) { all(v -> v.onUnheard(r)); }
         @Override public void onLeave() { all(View::onLeave); }
+        @Override public void onSummoned() { all(View::onSummoned); }
         @Override public void onStage(String stage) { all(v -> v.onStage(stage)); }
     };
 
@@ -634,9 +637,12 @@ final class VoiceStack {
     private long begin(SpokenOutput out) {
         SpokenOutput p = phone;
         if (p != null && p != out) p.cancel();
-        told = null; lost = false;
+        told = null; lost = false; saying = "";
         return out.begin();
     }
+    /** The words of the answer being spoken: heard back through the microphone they are nobody's request. */
+    private volatile String saying = "";
+    private void put(SpokenOutput out, long gen, SpeechPlanner.Chunk c) { saying += " " + c.text; out.enqueue(gen, c); }
 
     /** Part of the answer was not heard. Said now if it is complete, or as soon as it is. */
     private void unread() {
@@ -824,7 +830,7 @@ final class VoiceStack {
     /** Starts the microphone: hands-free (wake word) or a single push-to-talk turn. A tap never ends hands-free listening. */
     synchronized void start(boolean handsFree) { yieldDictation(); open(handsFree, handsFree ? null : Listener.Mode.PUSH_TO_TALK); }
 
-    /** Opens a conversation right away (assistant gesture): several turns without the name, then it closes by itself. */
+    /** Hears one request right away (assistant gesture), without the name; then it closes by itself. */
     synchronized void openSession() { yieldDictation(); open(false, Listener.Mode.SESSION); }
 
     /** What the owner says to the assistant never goes to the app that had asked for dictation, nor the other way round. */
@@ -846,7 +852,9 @@ final class VoiceStack {
         if (first != null && (busy || speaking())) interrupt();
         if (!(listening() && handsFree)) handsFree = hands;
         if (hands) pauseAfterTurn = false;
-        fell = false;
+        fell = following = follow = false; follows = 0; single = first == Listener.Mode.PUSH_TO_TALK;
+        prefs.edit().remove(DEAFENED).apply();
+        if (first != null) view.onSummoned();
         if (states.state() == State.STOPPED) states.to(State.STARTING, handsFree ? "escuta contínua" : "aperte para falar");
         try {
             if (first == null && !canBeCalled()) { handsFree = false; throw new IllegalStateException(CALL_NEEDS_PACK); }
@@ -937,7 +945,7 @@ final class VoiceStack {
             ep.restoreAdaptiveSilenceMs(prefs.getInt("voice_silence_ms", cfg.baseSilenceMs));
             FrontEnd fe = new FrontEnd(prefs.getFloat(gainKey(), cal == null ? 0 : (float) cal.initialGainDb));
             listener = new Listener(vad, ears, fe, ep, WakeWord.fromList(prefs.getString("voice_wake", null)), diagnostics, sink, System::currentTimeMillis, cfg);
-            listener.setSessionMs(prefs.getInt("voice_session_s", 25) * 1000L);
+            listener.setSaying(() -> saying);
             listener.setWholeOrder(core.ai::wholeOrder);
             listener.setNames(this::spokenNames);
         }
@@ -1017,7 +1025,7 @@ final class VoiceStack {
     /** How long a question on the screen lasts when the assistant did not say. */
     static final long WAITS_MS = 120_000;
 
-    private static final String TOUCH = "Para confirmar, toque em Confirmar na tela do ELONEXT. Você ligou \"Ignorar outras vozes\" e não deu para conferir se a voz é a sua.";
+    private static final String TOUCH = "Não deu para conferir se a voz é a sua. Diga a frase inteira: \"confirmo, pode fazer isso agora por favor\". Ou toque em Confirmar.";
 
     /** The one that was hearing failed: the next hears the same request, now. False when there is no other. */
     private boolean nextEar(boolean onDevice, boolean session, boolean follow) {
@@ -1056,7 +1064,8 @@ final class VoiceStack {
         live = null;
         VoiceDiagnostics.Turn d = new VoiceDiagnostics.Turn();
         d.at = System.currentTimeMillis(); d.text = text; d.addressed = true; d.recognizer = onDevice ? "android-no-aparelho" : "android"; d.capture = "microfone: reconhecimento do celular";
-        if (!text.isEmpty()) { diagnostics.add(d); keepTurns(); states.to(State.LISTENING, "ouvindo"); answer(text, d); return; }
+        if (follow && !text.isEmpty() && !core.ai.answers(text)) { d.reason = "não responde ao que perguntei"; diagnostics.add(d); keepTurns(); liveSession = false; afterLive("não era resposta"); return; }
+        if (!text.isEmpty()) { liveSession = false; single = false; diagnostics.add(d); keepTurns(); states.to(State.LISTENING, "ouvindo"); answer(text, d); return; }
         boolean session = liveSession;
         liveSession = false;
         d.failedAt = trouble == null ? VoiceDiagnostics.Stage.DETECTION : VoiceDiagnostics.Stage.RECOGNITION;
@@ -1073,13 +1082,11 @@ final class VoiceStack {
 
     private synchronized void endLive() { PhoneEars.Turn t = live; live = null; if (t != null) t.cancel(); }
 
-    /** Back to waiting for the name, to the next turn of the conversation, or closed. */
+    /** Back to waiting for the name, or closed. */
     private synchronized void afterLive(String why) {
         if (live != null || busy || speaking()) return;
         State s = states.state();
         if (s == State.STOPPED || s == State.PAUSED) return;
-        Boolean by = liveSession ? liveBy() : null;
-        if (by != null) { startLive(by, true, true); return; }
         liveSession = false;
         if (handsFree) try { loadRecognizer(); openMicrophone(null); return; } catch (RuntimeException | UnsatisfiedLinkError e) { core.ai.audit.record("voice", "app", "o microfone não voltou: " + e.getMessage()); }
         stopped("pronto");
@@ -1132,6 +1139,7 @@ final class VoiceStack {
         // No sound from the microphone yet: the state stays, and the capsule still has to know that the answer is over.
         if (!busy && !speaking() && (now == State.STARTING || now == State.RECOVERING)) view.onStage(stage);
         if (busy || speaking() || live != null || now == State.STOPPED || now == State.PAUSED || now == State.RECOVERING || now == State.STARTING) return;
+        if (follow) { follow = false; if (listenOn(core.ai::answers)) return; }
         if (liveSession || handsFree && !capturing() && !pauseAfterTurn) { afterLive(why); return; }
         if (capturing()) {
             states.to(restingState(), why);
@@ -1143,6 +1151,30 @@ final class VoiceStack {
             states.to(State.IDLE, why);
             pauseFor(PauseReason.OWNER);
         } else stopped("pronto");
+    }
+
+    /** The answer in progress ends in a question; {@code following}: its reply is being waited for. */
+    private volatile boolean follow, following;
+    /** Questions in a row answered without the name; a tap to talk ({@code single}) does not open the microphone again. */
+    private volatile int follows;
+    private volatile boolean single;
+    /** The voice of this conversation was compared with the owner's, or he touched the screen. */
+    private volatile boolean sure;
+    private static final int MOST_FOLLOWS = 8;
+
+    /** A few seconds for the owner to speak without the name. {@code answers}: what replies to the question that waits; null right after a call. */
+    private boolean listenOn(java.util.function.Predicate<String> answers) {
+        try {
+            Boolean by = liveBy();
+            if (by != null) startLive(by, true, answers != null);
+            else {
+                if (!capturing()) { loadRecognizer(); openMicrophone(Listener.Mode.SESSION); }
+                else { states.to(State.LISTENING, "esperando a resposta"); view.onState("ouvindo"); }
+                listener.startSession(answers);
+            }
+            following = answers != null;
+            return true;
+        } catch (RuntimeException | UnsatisfiedLinkError e) { core.ai.audit.record("voice", "app", "não abri a escuta da resposta: " + e.getMessage()); return false; }
     }
 
     private boolean capturing() { AudioCapture c = capture; return c != null && c.running(); }
@@ -1246,6 +1278,7 @@ final class VoiceStack {
 
     /** Closes the microphone and stops speaking; the state machine remembers how to come back. */
     synchronized void pauseFor(PauseReason reason) {
+        if (reason == PauseReason.OWNER && handsFree) prefs.edit().putBoolean(DEAFENED, true).apply();
         if (!states.pause(reason)) return;
         core.ai.events.publish(tech.elonext.ai.core.EventBus.VOICE_PAUSED, "voz", "reason", reason.name().toLowerCase(java.util.Locale.ROOT));
         closeMicrophone();
@@ -1255,7 +1288,11 @@ final class VoiceStack {
         if (reason == PauseReason.CALL && Build.VERSION.SDK_INT < 31) timer.postDelayed(callRecheck, 10_000);
     }
 
+    /** The owner closed the microphone: it stays closed, also after Android ends the app, until he opens it. */
+    static final String DEAFENED = "voice_deafened";
+
     synchronized void resumeFrom(PauseReason reason) {
+        if (reason == PauseReason.OWNER) prefs.edit().remove(DEAFENED).apply();
         if (states.state() != State.PAUSED || !states.paused(reason)) return;
         if (states.resume(reason, State.RECOVERING) == State.PAUSED) return;
         core.ai.events.publish(tech.elonext.ai.core.EventBus.VOICE_RESUMED, "voz", "reason", reason.name().toLowerCase(java.util.Locale.ROOT));
@@ -1376,13 +1413,14 @@ final class VoiceStack {
         @Override public void onModeChanged(Listener.Mode m) {
             boolean expired = last == Listener.Mode.SESSION && m != Listener.Mode.SESSION;
             last = m;
-            if (expired) control(() -> { closeAfterTurn(); settleNow("fim da conversa"); });
+            Listener l = listener;
+            if (expired && (l == null || !l.handing())) control(() -> { closeAfterTurn(); settleNow("fim da conversa"); });
         }
         @Override public void onRecognizing() { if (addressed()) states.to(State.RECOGNIZING, "reconhecendo"); Dictation t = dictation; if (t != null) t.recognizing(); }
         @Override public void onSpeechStart() { spokeUp = android.os.SystemClock.elapsedRealtime(); if (greeting) { greeting = false; silence(); } Dictation t = dictation; if (t != null) t.speech(); if (!asr.loaded()) asr.preload(); if (addressed()) { states.to(State.LISTENING, "voz detectada"); view.onState("ouvindo"); } }
         /** Waiting for the name, "ouvindo" at every voice in the room looked like a request that got no answer. */
         private boolean addressed() { Listener l = listener; return l != null && l.addressed(); }
-        @Override public void onWake() { askedAgain = false; states.to(State.LISTENING, "palavra de ativação"); view.onState("conversa aberta"); }
+        @Override public void onWake() { askedAgain = follow = following = single = false; follows = 0; view.onSummoned(); states.to(State.LISTENING, "palavra de ativação"); view.onState("conversa aberta"); }
         @Override public void onCalled() {
             if (spotter != null && !canHear()) { control(VoiceStack.this::calledAndDeaf); return; }
             // The phone's recognizer has its own microphone: it opens now, or the request said next would be lost.
@@ -1401,7 +1439,7 @@ final class VoiceStack {
             if (!working) states.to(restingState(), "fala ignorada");
             boolean nothing = asked == null && d.addressed && d.speechMs == 0 && d.trouble.isEmpty();
             if (asked == null && d.addressed && !d.trouble.isEmpty()) unrecognized(d.trouble);
-            else if (asked == null && d.addressed && d.voicedMs >= SPOKE_MS && d.text != null && d.text.isEmpty()) control(VoiceStack.this::askAgain);
+            else if (asked == null && d.addressed && d.voicedMs >= SPOKE_MS && d.text != null && d.text.isEmpty() && !following) control(VoiceStack.this::askAgain);
             if (!d.addressed && !d.trouble.isEmpty() && handsFree) control(() -> { if (handsFree() && !canBeCalled()) { stop(); view.onError("Parei de esperar o meu nome: " + d.trouble + ". " + CALL_NEEDS_PACK); } });
             if (nothing) view.onError(d.muted ? "O microfone está mudo: outro aplicativo está gravando ou o acesso está desligado." : "Não ouvi nada. Toque e fale de novo.");
             String heard = d.text == null || d.text.isEmpty() ? "" : " (ouvi: \u201c" + (d.text.length() > 40 ? d.text.substring(0, 40) + "…" : d.text) + "\u201d)";
@@ -1427,28 +1465,23 @@ final class VoiceStack {
 
     /** "Bruno, acorda", "Bruno, pode descansar", "Bruno, desliga o microfone": about the assistant itself, without a request to anybody. */
     private void present(tech.elonext.ai.voice.Presence what, VoiceDiagnostics.Turn d) {
-        if (busy || speaking()) interrupt();
+        interrupt();
         d.intent = "presence"; d.result = what.name();
-        String told;
-        switch (what) {
-            case COME:
-                states.to(State.LISTENING, "chamado"); view.onState("conversa aberta");
-                told = replies.called(core.ai.personality());
-                break;
-            case DEAFEN:
-                if (handsFree) pause(); else endSession();
-                told = handsFree ? "Microfone desligado. Para eu voltar a ouvir, toque em Retomar no aviso." : "Microfone desligado.";
-                break;
-            default:
-                endSession();
-                told = replies.leaving(core.ai.personality(), handsFree);
+        if (what != tech.elonext.ai.voice.Presence.COME) {
+            // Out at once and without a word: the answer still being made, the question that waited and the open conversation go too.
+            view.onLeave();
+            follow = following = false;
+            core.aiThread.execute(core.ai::dropQuestions);
+            if (what == tech.elonext.ai.voice.Presence.DEAFEN && handsFree) pause(); else endSession();
+            return;
         }
-        // Twice in the queue: after the microphone did what was asked and every screen knows it. Closing it also silences the voice.
+        states.to(State.LISTENING, "chamado"); view.onState("conversa aberta");
+        // Twice in the queue: after the turn that brought this one is closed.
         control(() -> control(() -> {
-            if (what != tech.elonext.ai.voice.Presence.COME) view.onLeave();
-            if (!spokenAnswers()) return;
+            synchronized (VoiceStack.this) { if (busy || states.state() == State.PAUSED || !listenOn(null)) return; }
+            if (!spokenAnswers() || live != null) return;
             SpokenOutput out = mouthSoon();
-            synchronized (speechLock) { if (busy) return; long gen = begin(out); for (SpeechPlanner.Chunk c : planner().plan(told)) out.enqueue(gen, c); }
+            synchronized (speechLock) { if (busy) return; long gen = begin(out); greeting = true; for (SpeechPlanner.Chunk c : planner().plan(replies.called(core.ai.personality()))) put(out, gen, c); }
         }));
     }
 
@@ -1460,7 +1493,7 @@ final class VoiceStack {
             if (spokeUp > at || busy || !sessionOpen() || android.os.SystemClock.elapsedRealtime() - at > GREET_MS) return;
             long gen = begin(out);
             greeting = true;
-            for (SpeechPlanner.Chunk c : planner().plan(replies.called(core.ai.personality()))) out.enqueue(gen, c);
+            for (SpeechPlanner.Chunk c : planner().plan(replies.called(core.ai.personality()))) put(out, gen, c);
         }
     }
 
@@ -1484,7 +1517,7 @@ final class VoiceStack {
         view.onError(why);
         if (!spokenAnswers() || busy || speaking()) return;
         SpokenOutput out = mouthSoon();
-        synchronized (speechLock) { if (busy) return; long gen = begin(out); for (SpeechPlanner.Chunk c : planner().plan(why.replace(" ›", ","))) out.enqueue(gen, c); }
+        synchronized (speechLock) { if (busy) return; long gen = begin(out); for (SpeechPlanner.Chunk c : planner().plan(why.replace(" ›", ","))) put(out, gen, c); }
     }
 
     /** Voice long enough to have been a request, not a cough. */
@@ -1508,7 +1541,7 @@ final class VoiceStack {
             if (spokeUp > at || busy || now == State.PAUSED || now == State.STOPPED) return;
             askedAgain = true;
             long gen = begin(out);
-            for (SpeechPlanner.Chunk c : planner().plan(again())) out.enqueue(gen, c);
+            for (SpeechPlanner.Chunk c : planner().plan(again())) put(out, gen, c);
         }
     }
     private String again() { return sessionOpen() ? "Não entendi. Pode repetir?" : "Não entendi. Toque e fale de novo."; }
@@ -1518,8 +1551,12 @@ final class VoiceStack {
     /** @param touched the words came from a button: whose voice it is does not matter */
     private void answer(String text, VoiceDiagnostics.Turn d, boolean touched) {
         askedAgain = fell = false; missed = 0;
-        // "Fecha" with a question open is a no to the question first: the core answers it, as before.
-        tech.elonext.ai.voice.Presence about = touched || core.ai.asked() != null ? null : tech.elonext.ai.voice.Presence.of(text, WakeWord.fromList(wakeNames()));
+        // A short "sim" cannot be compared with the owner's voice: it counts when it answers, in the same conversation, what a checked voice asked.
+        final boolean known = touched || d.ownerChecked || following && sure && Double.isNaN(d.speakerScore);
+        sure = known;
+        follow = following = false;
+        tech.elonext.ai.voice.Presence about = touched ? null : tech.elonext.ai.voice.Presence.of(text, WakeWord.fromList(wakeNames()));
+        if (about == tech.elonext.ai.voice.Presence.COME && core.ai.asked() != null) about = null;     // "volta": one step back in what is being done
         if (about != null) { present(about, d); return; }
         final long turn;
         synchronized (speechLock) {
@@ -1548,13 +1585,13 @@ final class VoiceStack {
                 String p = over(turn) ? null : backchannel.due(System.currentTimeMillis());
                 if (p == null) return;
                 d.backchannel = true;
-                for (SpeechPlanner.Chunk c : planner.plan(p)) out.enqueue(gen, c);
+                for (SpeechPlanner.Chunk c : planner.plan(p)) put(out, gen, c);
             }
         };
         Runnable still = () -> {
             synchronized (speechLock) {
                 String p = !over(turn) ? backchannel.late(System.currentTimeMillis()) : null;
-                if (p != null) for (SpeechPlanner.Chunk c : planner.plan(p)) out.enqueue(gen, c);
+                if (p != null) for (SpeechPlanner.Chunk c : planner.plan(p)) put(out, gen, c);
             }
         };
         if (out != null) { timer.postDelayed(ack, backchannel.delayMs()); timer.postDelayed(still, backchannel.lateMs()); }
@@ -1567,7 +1604,7 @@ final class VoiceStack {
                 final long began = android.os.SystemClock.elapsedRealtime();
                 // With "only my voice" on, the core is told of a voice that was not compared: its yes does not act, erase or send.
                 Request heard = Request.spoken(text);
-                r = over(turn) ? enough("") : core.ai.handle(!touched && !d.ownerChecked && speakerFilterOn() ? heard.withVoiceUnchecked() : heard, new Intelligence.Sink() {
+                r = over(turn) ? enough("") : core.ai.handle(!known && speakerFilterOn() ? heard.withVoiceUnchecked() : heard, new Intelligence.Sink() {
                     private boolean accepted;
                     @Override public boolean cancelled() { return over(turn); }
                     @Override public void stage(String s) {
@@ -1599,7 +1636,8 @@ final class VoiceStack {
                 // T35: the grounding note (or correction) came after the streamed sentences; it is said too.
                 boolean grounded = false;
                 for (String t : r.tools) grounded |= t.startsWith("grounding:");
-                if (!r.needsTouch()) for (String t : spoken.finish(r.text, grounded)) say(turn, out, gen, planner.plan(t));
+                if (r.needsTouch()) say(turn, out, gen, planner.plan(TOUCH));
+                else for (String t : spoken.finish(r.text, grounded)) say(turn, out, gen, planner.plan(t));
             } catch (RuntimeException | UnsatisfiedLinkError e) {
                 d.failedAt = VoiceDiagnostics.Stage.EXECUTION; d.reason = "erro: " + e.getMessage();
                 if (ended == turn) r = enough("");
@@ -1611,14 +1649,16 @@ final class VoiceStack {
             if (r != null && r.needsTouch()) {     // the question stays, with its buttons
                 synchronized (speechLock) { if (turns.get() != turn) return; busy = false; }
                 stage = ""; liveSession = false;
+                follow = !single && ++follows <= MOST_FOLLOWS;     // the whole sentence, long enough to be compared, answers it too
                 view.onStage("");
                 view.onTouchNeeded(TOUCH, r.asked, core.ai.left(r.asked));
-                settle("confirmação pede toque");
+                if (!speaking()) settle("confirmação pede toque");
                 return;
             }
             if (listening() && !asr.loaded()) asr.preload();   // it gave its place to the model: back before the next sentence
             if (turns.get() != turn) return;      // the newer turn owns the state and the screens
             stage = "";
+            follow = r != null && ended != turn && !single && (!touched || handsFree) && core.ai.expects() && ++follows <= MOST_FOLLOWS;
             try {
                 view.onStage("");
                 if (r == null) view.onError(FAILED);
@@ -1641,7 +1681,7 @@ final class VoiceStack {
     private void say(long turn, SpokenOutput out, long gen, List<SpeechPlanner.Chunk> chunks) {
         synchronized (speechLock) {
             backchannel.answerStarted();
-            if (out != null && !over(turn)) for (SpeechPlanner.Chunk c : chunks) out.enqueue(gen, c);
+            if (out != null && !over(turn)) for (SpeechPlanner.Chunk c : chunks) put(out, gen, c);
         }
     }
 
@@ -1671,7 +1711,7 @@ final class VoiceStack {
         if (speechInstalled()) try { loadVoice(); } catch (RuntimeException | UnsatisfiedLinkError e) { core.ai.audit.record("voice", "app", "voz própria não abriu: " + e.getMessage()); }
         SpokenOutput out = mouth();
         long gen = begin(out);
-        for (SpeechPlanner.Chunk c : planner().plan(text)) out.enqueue(gen, c);
+        for (SpeechPlanner.Chunk c : planner().plan(text)) put(out, gen, c);
         return true;
     }
 

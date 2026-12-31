@@ -16,6 +16,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -133,14 +134,15 @@ class VoiceStatesTest {
             until("o pedido não chegou") { "clima em Itajaí" in said }
             assertEquals("uma vez só, sem repetir a fala", 1, got.size); assertTrue("foi som de verdade: $got", got[0] > 16000)
             assertNull("o microfone não foi entregue ao Android", ShadowSpeechRecognizer.getLatestSpeechRecognizer())
-            // Conversa contínua: depois de cada resposta a próxima fala é ouvida sem toque e sem o nome.
-            until("o turno não terminou") { core.background.state() == State.STOPPED }
-            voice.control { voice.openSession() }
+            // Um chamado, um pedido: depois da resposta a sala não é ouvida, e cada pedido novo vem de um chamado novo.
             for (turn in 2..4) {
-                until("a conversa não voltou a ouvir no turno $turn: ${core.background.state()}") { core.background.state() == State.LISTENING }
+                until("o turno não terminou") { core.background.state() == State.STOPPED }
+                voice.control { voice.openSession() }
+                until("não voltou a ouvir no turno $turn: ${core.background.state()}") { core.background.state() == State.LISTENING }
                 speak(); until("o turno $turn não chegou: $said") { got.size == turn && said.count { it == "clima em Itajaí" } == turn }
             }
-            assertTrue("a conversa continua aberta", voice.sessionOpen())
+            until("a conversa ficou aberta sem ninguém chamar") { core.background.state() == State.STOPPED }
+            assertFalse(voice.sessionOpen())
         } finally { fields.forEach { (n, v) -> put(n, v) }; server.stop(0) }
     }
 
@@ -183,7 +185,7 @@ class VoiceStatesTest {
         voice.control { voice.openSession() }
         until("não ouviu") { core.background.state() == State.LISTENING }
         level = 9000; Thread.sleep(80); level = 50
-        until("não respondeu") { said.isNotEmpty() && core.background.state() == State.LISTENING }
+        until("não respondeu e voltou ao silêncio") { said.isNotEmpty() && core.background.state() == State.STOPPED }
         assertEquals("que horas são", said[0])
         val states = core.background.history().map { it.to }
         assertTrue("$states", states.containsAll(listOf(State.STARTING, State.LISTENING, State.RECOGNIZING, State.THINKING)))
@@ -206,6 +208,39 @@ class VoiceStatesTest {
         until("a ligação não pausou") { core.background.state() == State.PAUSED }
     }
 
+    @Test fun aMicrophoneClosedByTheOwnerStaysClosedUntilHeOpensIt() {
+        install(PACK); level = 50
+        voice.control { voice.start(true) }
+        until("não ficou à espera") { core.background.state() == State.IDLE }
+        voice.pause(); until("não pausou") { core.background.state() == State.PAUSED }
+        assertTrue(core.prefs.getBoolean(VoiceStack.DEAFENED, false))
+        voice.resume(); until("não voltou") { core.background.state() == State.IDLE }
+        assertFalse(core.prefs.getBoolean(VoiceStack.DEAFENED, false))
+    }
+
+    @Test fun aQuestionIsAnsweredWithoutTheNameAndTheRoomIsNot() {
+        phone(); core.ai.handle(tech.elonext.ai.core.Request.text("lembra que minha vó se chama Rosa"), null)
+        voice.control { voice.openSession() }
+        fun hears(r: ShadowSpeechRecognizer, t: String) { r.triggerOnReadyForSpeech(Bundle()); r.triggerOnResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(t)) }) }
+        val r = recognizer(); hears(r, "esquece tudo sobre a minha vó")
+        var second = r; until("não esperou a resposta: $said") { second = Shadow.extract(ShadowSpeechRecognizer.getLatestSpeechRecognizer()!!); second !== r && second.lastRecognizerIntent != null }
+        hears(second, "sim")
+        until("o sim sem o nome não valeu: $said") { core.ai.asked() == null && core.background.state() == State.STOPPED }
+        assertEquals(listOf("esquece tudo sobre a minha vó", "sim"), said.toList())
+    }
+
+    @Test fun whatDoesNotAnswerTheQuestionIsIgnored() {
+        phone(); core.ai.handle(tech.elonext.ai.core.Request.text("lembra que minha vó se chama Rosa"), null)
+        voice.control { voice.openSession() }
+        fun hears(r: ShadowSpeechRecognizer, t: String) { r.triggerOnReadyForSpeech(Bundle()); r.triggerOnResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(t)) }) }
+        val r = recognizer(); hears(r, "esquece tudo sobre a minha vó")
+        var second = r; until("não esperou a resposta: $said") { second = Shadow.extract(ShadowSpeechRecognizer.getLatestSpeechRecognizer()!!); second !== r && second.lastRecognizerIntent != null }
+        hears(second, "o jogo de hoje começa às nove")
+        until("não fechou") { core.background.state() == State.STOPPED }
+        assertEquals(listOf("esquece tudo sobre a minha vó"), said.toList()); assertEquals(tech.elonext.ai.core.Asked.Kind.FORGET, core.ai.asked()?.kind)
+        core.ai.dropQuestions()
+    }
+
     @Test fun withoutAnybodyToRecognizeItRefusesWithTheReason() {
         assertFalse(voice.canBeCalled()); assertFalse(voice.canHear())
         var why = ""
@@ -215,7 +250,7 @@ class VoiceStatesTest {
         assertFalse(voice.listening())
     }
 
-    @Test fun withoutThePackThePhoneHearsWithItsOwnMicrophoneAndTheConversationGoesOn() {
+    @Test fun withoutThePackThePhoneHearsWithItsOwnMicrophoneOneRequestAtATime() {
         phone(); level = 50
         assertTrue(voice.canHear()); assertFalse("fora do celular ninguém ouve o ambiente", voice.canBeCalled())
         voice.control { voice.openSession() }
@@ -225,10 +260,8 @@ class VoiceStatesTest {
         r.triggerOnReadyForSpeech(Bundle()); until("não ouviu") { core.background.state() == State.LISTENING }
         r.triggerOnResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("que horas são")) })
         until("não respondeu") { said.isNotEmpty() }
-        var second = r; until("a conversa não continuou") { second = Shadow.extract(ShadowSpeechRecognizer.getLatestSpeechRecognizer()); second !== r }
-        until("o segundo turno não abriu") { second.lastRecognizerIntent != null }
-        second.triggerOnError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
         until("não fechou") { core.background.state() == State.STOPPED }
+        assertSame("abriu o microfone sem ninguém chamar", r, Shadow.extract<ShadowSpeechRecognizer>(ShadowSpeechRecognizer.getLatestSpeechRecognizer()!!))
     }
 
     @Test fun aTapWithNothingSaidIsAnswered() {
@@ -293,7 +326,8 @@ class VoiceStatesTest {
             r.triggerOnResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(yes)) })
             until("$yes: sem pedir o toque") { problems.any { it.contains("toque em Confirmar") } }
             assertEquals("agiu sem o toque", tech.elonext.ai.core.Asked.Kind.FORGET, core.ai.asked()?.kind)
-            until("não fechou") { core.background.state() == State.STOPPED }
+            until("não ficou ouvindo a frase inteira") { Shadow.extract<ShadowSpeechRecognizer>(ShadowSpeechRecognizer.getLatestSpeechRecognizer()!!) !== r }
+            voice.stop(); until("não fechou") { core.background.state() == State.STOPPED }
         }
         core.prefs.edit().remove("voice_speaker_filter").commit(); core.installer.remove(core.catalog.first { it.id == VoiceStack.SPEAKER })
     }
@@ -394,7 +428,7 @@ class VoiceStatesTest {
             assertTrue("virou pedido: $said", said.isEmpty())
             say("que horas são"); Thread.sleep(400); idle(); assertTrue("respondeu sem o nome: $said", said.isEmpty())
             say("Amora, que horas são"); until("não voltou a atender") { said.isNotEmpty() }
-            until("não terminou") { core.background.state() == State.LISTENING }
+            until("não terminou") { core.background.state() == State.IDLE }
             say("Amora, desliga o microfone"); until("não desligou") { left.get() == 2 && core.background.state() == State.PAUSED && !voice.listening() }
         } finally { voice.removeView(w) }
     }
@@ -408,7 +442,7 @@ class VoiceStatesTest {
             ElxApp.visible = false; idle(); assertTrue("minimizar fechou o microfone", voice.listening())
             lock.setKeyguardLocked(true); app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); idle()
             assertTrue("a tela apagada fechou o microfone", voice.listening()); assertTrue(voice.handsFree())
-            heard = "Amora, que horas são"; speak(); until("não respondeu com a tela bloqueada") { said.isNotEmpty() && core.background.state() == State.LISTENING }
+            heard = "Amora, que horas são"; speak(); until("não respondeu com a tela bloqueada") { said.isNotEmpty() && core.background.state() == State.IDLE }
             assertEquals("que horas são", said[0]); assertTrue(voice.listening())
             val r = AndroidDevice(app).execute(tech.elonext.ai.agent.DeviceCommands.parse("pesquisa receitas no google"), null)
             assertFalse("abriu com o celular bloqueado: ${r.text}", r.ok); assertTrue(r.text, r.text.startsWith("Desbloqueie"))

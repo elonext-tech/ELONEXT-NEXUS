@@ -105,6 +105,7 @@ class VoiceIT {
             int n = Math.min(1600, audio.length - i);
             System.arraycopy(audio, i, chunk, 0, n);
             l.feed(chunk, 0, n);
+            if (l.mode() == Listener.Mode.WAKE) l.startSession();     // each turn ends the conversation
             clock[0] += 100;
         }
         // Flush: two seconds of near silence so the last turn ends.

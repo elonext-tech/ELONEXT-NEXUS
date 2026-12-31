@@ -124,10 +124,9 @@ class TaughtCommandsTest {
             r = say("emergência familiar");
             is(Response.Route.CLARIFY, r); has(r, "Confirma abrir o discador");
             assertEquals(Collections.singletonList("aumentar o volume"), ran, "a ligação espera");
-            is(Response.Route.CLARIFY, say("sim")); assertTrue(ran.isEmpty(), "\"sim\" solto não liga");
-            is(Response.Route.PLAN, say("confirmo")); assertEquals(1, ran.size()); assertTrue(ran.get(0).contains("discador"), ran.toString());
+            is(Response.Route.PLAN, say(i == 0 ? "sim" : "confirmo"));     // ordem do dono, 30/12/2026: o sim falado vale como o botão assertEquals(1, ran.size()); assertTrue(ran.get(0).contains("discador"), ran.toString());
         }
-        say("emergência familiar"); has(say("não"), "não vou");
+        say("emergência familiar"); has(say("não"), "Não fiz");
         say("confirmo"); assertTrue(ran.isEmpty(), "a recusa encerra a confirmação");
     }
 

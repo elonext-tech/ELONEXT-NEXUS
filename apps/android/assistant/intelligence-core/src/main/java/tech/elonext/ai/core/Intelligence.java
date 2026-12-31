@@ -490,6 +490,11 @@ public final class Intelligence implements AutoCloseable {
             if (turn.messages != null && (!req.owner() || !turn.messages.fresh(clock.getAsLong()))) turn.messages = null;
             if (sink != null) turn.sink = sink;
             List<Asked> before = req.owner() ? questions(req.client, "") : Collections.<Asked>emptyList();
+            Asked waits = req.owner() ? asked() : null;
+            if (waits != null) {     // the yes and the no said aloud are the two buttons
+                String named = withoutName(names, req.text.trim()), pressed = waits.button(named == null ? req.text : named);
+                if (pressed != null) req = req.saying(pressed);
+            }
             Response r;
             boolean outer = unchecked;
             unchecked = outer || req.unchecked;
@@ -528,6 +533,35 @@ public final class Intelligence implements AutoCloseable {
     /** The question that waits now, or null: nothing asked, already answered, or its time is over. */
     public Asked asked() { List<Asked> l = asked; for (int i = l.size() - 1; i >= 0; i--) if (left(l.get(i)) > 0) return l.get(i); return null; }
 
+    /** The last answer ended in a question to the owner: the next words, without the name, may be the reply. */
+    public boolean expects() { return askedBack || asked() != null || chat.open(); }
+
+    private static final Pattern ANSWERS = Pattern.compile("^(?:sim|nao|isso|esse|essa|exato|claro|certo|ok|ta|aham|confirm[aeo]|confirmado|pode|manda|mande|envia|envie|liga|ligue|faz|faca|pula|apaga|apague|cancela|cancelar|deixa|esquece|para|nada|negativo|positivo|quero)\\b.*");
+    /**
+     * Whether what was heard replies to the question that waits. A yes or no question takes only that, a correction of its
+     * text or the order to leave; anything else said in the room meanwhile is not for the assistant.
+     */
+    public boolean answers(String heard) {
+        String t = Text.fold(heard).replaceAll("[^a-z0-9 ]+", " ").replaceAll("\\s+", " ").trim();
+        int words = t.split(" ").length;
+        tech.elonext.ai.voice.Presence about = tech.elonext.ai.voice.Presence.of(heard, names);
+        if (about != null && about != tech.elonext.ai.voice.Presence.COME || chat.takes(heard)) return true;
+        Asked q = asked();
+        if (q == null) return askedBack && !chat.asks() && words <= 12;
+        if (q.button(heard) != null) return true;
+        return ANSWERS.matcher(t).matches() && words <= 3 || q.draft != null && tech.elonext.ai.agent.MessageOrders.edited(heard) != null;
+    }
+
+    /** The owner sent the assistant away: nothing it had asked waits any more. */
+    public void dropQuestions() {
+        asked = Collections.emptyList(); askedBack = false;
+        synchronized (lock) {
+            asked = Collections.emptyList(); askedBack = false; pendingHeard = null;
+            dropPending(Request.spoken("").client);
+            chat.drop(); owner.drop(); owner.runner.drop();
+        }
+    }
+
     /** How long, in milliseconds, the answer to this question still counts. */
     public long left(Asked q) { return q == null || kept(asked, q.held) == null ? 0 : Math.max(0, q.until - clock.getAsLong()); }
 
@@ -555,7 +589,23 @@ public final class Intelligence implements AutoCloseable {
         return old;
     }
 
-    private static String[] draft(DeviceCommands.Command c) { return c.kind != DeviceCommands.Kind.REPLY ? null : new String[] {c.arg("name") == null ? "" : c.arg("name"), c.arg("app") == null ? "" : c.arg("app"), c.arg("text")}; }
+    private static String[] draft(DeviceCommands.Command c) {
+        if (c.kind != DeviceCommands.Kind.REPLY && c.kind != DeviceCommands.Kind.CHAT) return null;
+        String name = c.arg("name") == null ? "" : c.arg("name"), app = c.arg("app") == null ? "" : c.arg("app");
+        return c.kind == DeviceCommands.Kind.REPLY ? new String[] {name, app, c.arg("text")} : new String[] {name, app, c.arg("text"), ""};
+    }
+
+    final ChatFlow chat = new ChatFlow(this);
+    DeviceCommands.Executor executor() { return deviceExec; }
+    void privately() { turn.privateMessage = true; }
+    /** The command that waits for the owner's yes, or null. */
+    DeviceCommands.Command waitingCommand() { Object[] p = pendingDevice.get("app"); return p == null || clock.getAsLong() > (Long) p[1] ? null : (DeviceCommands.Command) p[0]; }
+    void dropCommand() { pendingDevice.remove("app"); }
+    Response confirmLater(Request req, long t0, DeviceCommands.Command c, String question) {
+        turn.privateMessage = true;
+        pendingDevice.put(req.client, new Object[] {c, clock.getAsLong() + MESSAGE_YES_MS});
+        return reply(req, t0, Response.Route.CLARIFY, question, Intents.DEVICE, 1, null, null);
+    }
 
     /** The request being handled, or the one that led to it, came from a voice nobody checked. */
     private boolean unchecked;
@@ -623,7 +673,7 @@ public final class Intelligence implements AutoCloseable {
     /** "Você quis dizer …?": {what was heard, the order, expiry}. */
     private Object[] pendingHeard;
     /** The last answer was a question back: whatever comes next may answer it, so it is not doubted. */
-    private boolean askedBack;
+    private volatile boolean askedBack;
     /** The last sentence not understood and when: said again right after in a way that is, it is how this voice sounds. */
     private String missed; private long missedAt;
     /** When a sentence in another language was doubted: insisting means it was really said in that language. */
@@ -803,6 +853,7 @@ public final class Intelligence implements AutoCloseable {
         String called = withoutName(names, original);
         if (called != null) original = called;
         Response again = redraft(req, t0, original);
+        if (again == null && req.owner()) again = chat.handle(req, t0, original);
         if (again != null) return again;
         if (req.owner()) {
             Response doubt = heardWrong(req, t0, original);
@@ -865,7 +916,8 @@ public final class Intelligence implements AutoCloseable {
             if (near != null) return near;
         }
         if (req.owner() && deviceExec != null) {   // IA PRO: the camera, the screen and free-text phone actions, before the text is split or completed
-            Response dr = directDevice(req, t0, original);
+            Response dr = chat.whole(req, t0, original);
+            if (dr == null) dr = directDevice(req, t0, original);
             if (dr != null) return dr;
         }
         Object[] send = req.owner() ? pendingSend : null;
@@ -1264,9 +1316,12 @@ public final class Intelligence implements AutoCloseable {
 
     /** Another question was answered or asked: an older confirmation does not stay behind it. */
     private void dropPending(String client, Response r) {
+        dropPending(client);
+        if (r.route != Response.Route.CLARIFY) contextFor(Request.text("")).setPending(null);
+    }
+    private void dropPending(String client) {
         pendingDevice.remove(client); pendingForget.remove(client); pendingAsk.remove(client); pendingOnline = null; pendingSend = null; pendingGoal.remove(client);
         synchronized (pendingPlan) { pendingPlan.remove(client); }
-        if (r.route != Response.Route.CLARIFY) contextFor(Request.text("")).setPending(null);
     }
 
     /** Some question of the core still waits for this client's answer. */
@@ -1533,6 +1588,8 @@ public final class Intelligence implements AutoCloseable {
     Response deviceRequest(Request req, long t0, DeviceCommands.Executor dx, DeviceCommands.Command c) {
         if (c.kind == DeviceCommands.Kind.NOTICES || c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT)
             turn.privateMessage = true;
+        Response known = dx == null ? null : chat.request(req, t0, dx, c);
+        if (known != null) return known;
         if (c.kind == DeviceCommands.Kind.REPLY && turn.messages != null) {   // "responde ela dizendo …" after reading hers
             String who = tech.elonext.ai.agent.MessageOrders.person(c.arg("name"), turn.messages);
             if (who != null && !who.equals(c.arg("name"))) {
@@ -1704,11 +1761,13 @@ public final class Intelligence implements AutoCloseable {
     /** "muda para amanhã te ligo" while a message waits for the yes is its new text, never a time or another request. Asks again. */
     private Response redraft(Request req, long t0, String original) {
         Object[] p = pendingDevice.get(req.client);
-        if (p == null || ((DeviceCommands.Command) p[0]).kind != DeviceCommands.Kind.REPLY || deviceExec == null || clock.getAsLong() > (Long) p[1]) return null;
+        if (p == null || ((DeviceCommands.Command) p[0]).kind != DeviceCommands.Kind.REPLY && ((DeviceCommands.Command) p[0]).kind != DeviceCommands.Kind.CHAT || deviceExec == null || clock.getAsLong() > (Long) p[1]) return null;
         String text = tech.elonext.ai.agent.MessageOrders.edited(original);
         if (text == null) return null;
         pendingDevice.remove(req.client); turn.privateMessage = true;
-        return deviceRequest(req, t0, deviceExec, ((DeviceCommands.Command) p[0]).with("text", text));
+        DeviceCommands.Command changed = ((DeviceCommands.Command) p[0]).with("text", text);
+        if (changed.kind == DeviceCommands.Kind.CHAT) return confirmLater(req, t0, changed, "Troquei para \u201c" + text + "\u201d. Posso colocar na conversa?");
+        return deviceRequest(req, t0, deviceExec, changed);
     }
 
     private Response deviceConfirm(Request req, long t0, String norm) {
@@ -1720,7 +1779,7 @@ public final class Intelligence implements AutoCloseable {
         if (dx == null && c.kind != DeviceCommands.Kind.HOME) return null;
         if (clock.getAsLong() > (Long) pending[1]) return null;   // expired: the utterance is handled normally
         if (!CONFIRM_DEVICE.matcher(norm).matches()) {
-            audit.record("device", req.client, "não confirmado: " + (c.kind == DeviceCommands.Kind.REPLY ? "resposta de mensagem" : c.describe()));
+            audit.record("device", req.client, "não confirmado: " + (c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT ? "resposta de mensagem" : c.describe()));
             return null;   // anything else (including "cancela") drops it
         }
         yesTo(pending);
@@ -2219,6 +2278,7 @@ public final class Intelligence implements AutoCloseable {
         if (c.kind == DeviceCommands.Kind.NOTICES && "read".equals(c.arg("action")) && ("true".equals(c.arg("messages")) || c.arg("person") != null))
             follow(req, new tech.elonext.ai.agent.MessageOrders.Read(c.arg("app"), c.arg("person"), c.arg("mode") == null ? "short" : c.arg("mode")), false);
         DeviceCommands.Result r = tech.elonext.ai.agent.DeviceTools.run(dx, c, pkg);   // arguments checked, time limit, cancelled when it passes
+        if (r.ok && c.kind == DeviceCommands.Kind.OPEN_APP && tech.elonext.ai.agent.InsideApps.packages("WhatsApp").contains(pkg)) chat.opened(pkg);
         audit.record("device", req.client,
             (c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.NOTICES || c.kind == DeviceCommands.Kind.CHAT
                 ? c.kind.name() : c.describe()) + (r.verified ? ": feito e conferido" : r.ok ? ": aceito pelo sistema" : ": falhou"));

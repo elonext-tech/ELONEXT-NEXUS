@@ -146,7 +146,7 @@ public final class DeviceCommands {
                 case NOTICES: return "playing".equals(arg("action")) ? "ver que música está tocando" : "open".equals(arg("action")) ? "abrir a notificação" + (arg("app") == null ? " mais recente" : " de " + arg("app")) : "ler as suas notificações" + (arg("app") == null ? "" : " de " + arg("app"));
                 case PHONE: return "ver os dados do celular";
                 case REPLY: return "responder " + (arg("name") == null ? "a última mensagem" : arg("name")) + (arg("app") == null ? "" : " no " + arg("app")) + " com o texto \"" + arg("text") + "\"";
-                case CHAT: return "abrir o " + ("telegram".equals(arg("app")) ? "Telegram" : "WhatsApp") + " com o texto \"" + arg("text") + "\"";
+                case CHAT: return "abrir o " + ("telegram".equals(arg("app")) ? "Telegram" : "WhatsApp") + (arg("text") == null ? " na conversa com " + arg("name") : " com o texto \"" + arg("text") + "\"");
                 case EMAIL: return "abrir um e-mail" + (arg("to") == null ? "" : " para " + arg("to"));
                 case TOUCH: return ScreenAgent.describe(arg("app"), arg("steps"));
                 case HOME: return tech.elonext.ai.home.HomePhrases.describe(args);
@@ -180,6 +180,11 @@ public final class DeviceCommands {
         default String missing(Kind k) { return null; }
         /** The conversation waiting for an answer: {key, person, app}; {@code name} null for the newest. Null when there is none. */
         default String[] replyTarget(String name) { return null; }
+        /** The contacts the owner authorized for WhatsApp; null when he did not, or took it back. Read when asked, never kept by the core. */
+        default List<ChatPeople.Person> people() { return null; }
+        /** What the owner calls somebody → that person. */
+        default Map<String, ChatPeople.Person> nicknames() { return Collections.emptyMap(); }
+        default void nickname(String said, ChatPeople.Person who) {}
         /** Explicit app scope must be supported by the native executor, never silently ignored. */
         default String[] replyTarget(String name, String app) { return app == null ? replyTarget(name) : null; }
     }
@@ -299,6 +304,15 @@ public final class DeviceCommands {
     public static Command share(String text) { return of(Kind.SHARE, "text", text); }
 
     /** A message ready to send in WhatsApp; the owner picks the conversation and sends. */
+    /** A WhatsApp conversation with one person; {@code text} null only opens it. */
+    public static Command conversation(String app, String name, String text) { return of(Kind.CHAT, "app", app, "name", name, "text", text); }
+    public static Command contact(String name, String text) {
+        Map<String, String> a = new LinkedHashMap<>();
+        a.put("action", "whatsapp"); a.put("name", name);
+        if (text != null) a.put("text", text);
+        return new Command(Kind.CONTACT, a, true);
+    }
+    public static Command reply(String key, String name, String app, String text) { return new Command(Kind.REPLY, of(Kind.REPLY, "key", key, "name", name, "app", app, "text", text).args, true); }
     public static Command chat(String name, String text) { return of(Kind.CHAT, "app", "whatsapp", "name", name, "text", text); }
 
     /** An address this app itself found, like the page of a headline. */

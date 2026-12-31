@@ -22,11 +22,9 @@ public final class WakeReply {
     private static final String[] ACCEPT_FORMAL = {"Pois não{t}.", "Agora mesmo{t}.", "Pode deixar{t}."};
     private static final String[] ACCEPT_FUNNY = {"Missão aceita{t}.", "Deixa comigo{t}.", "É pra já{t}.", "Pode deixar{t}."};
 
-    private static final String[] LEAVE = {"Tô por aqui{t}. É só chamar.", "Beleza{t}. Precisou, chama.", "Falou{t}. Fico na escuta.", "Fechado{t}. Qualquer coisa, me chama."};
-    private static final String[] LEAVE_FORMAL = {"Certo{t}. É só me chamar.", "Fico à disposição{t}."};
 
     private final Random random;
-    private String lastCall = "", lastAccept = "", lastLeave = "";
+    private String lastCall = "", lastAccept = "";
     private boolean treated;
 
     public WakeReply(Random random) { this.random = random; }
@@ -46,12 +44,6 @@ public final class WakeReply {
             case HUMOR: case GAMER: return lastAccept = pick(ACCEPT_FUNNY, p, lastAccept);
             default: return lastAccept = pick(ACCEPT, p, lastAccept);
         }
-    }
-
-    /** Said when told to leave the screen; {@code waits} when the microphone goes on waiting for the name. */
-    public synchronized String leaving(Personality p, boolean waits) {
-        if (!waits) return "Até mais.";
-        return lastLeave = p.profile == Personality.Profile.MINIMAL ? "Certo." : pick(p.profile == Personality.Profile.EXECUTIVE ? LEAVE_FORMAL : LEAVE, p, lastLeave);
     }
 
     private static String[] ready(Personality.Profile f) {

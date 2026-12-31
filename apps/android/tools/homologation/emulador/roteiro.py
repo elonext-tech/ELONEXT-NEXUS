@@ -141,7 +141,7 @@ def configuracao(a):
     exigir(a.esperar(lambda: a.estado()["configurado"], 15), "chegou ao fim e não guardou")
     a.foto("fim")
     exigir("granted=true" in "".join(l for l in a.sh("dumpsys", "package", PACOTE).splitlines() if "RECORD_AUDIO: granted" in l), "o microfone não ficou permitido")
-    return "6 passos, microfone permitido na pergunta do Android"
+    return "3 passos, microfone permitido na pergunta do Android"
 
 
 # -------------------------------------------------------------------- escuta

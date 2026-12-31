@@ -68,7 +68,7 @@ class WakeSpotterTest {
         feed(l, 0.3, 0); feed(l, 0.2, 0.99); feed(l, 0.1, 0); word(l, 0); feed(l, 0.1, 0); word(l, 2); feed(l, 1.4, 0);
         assertEquals(List.of("liga lanterna"), turns);
         assertEquals(1, woke);
-        assertEquals(Listener.Mode.SESSION, l.mode());
+        assertEquals(Listener.Mode.WAKE, l.mode(), "um chamado, um pedido");
     }
 
     @Test void theNameAloneOpensTheConversationWithoutRecognizing() {
@@ -103,7 +103,7 @@ class WakeSpotterTest {
         feed(l, 0.3, 0); feed(l, 0.2, 0.99); feed(l, 0.1, 0); word(l, 0);
         assertEquals(0, woke, "abriu antes de conferir"); assertFalse(l.addressed(), "sem certeza, só um ouvido deste celular pode escutar");
         feed(l, 1.4, 0);
-        assertEquals(List.of("liga a lanterna"), turns); assertEquals(1, woke); assertEquals(Listener.Mode.SESSION, l.mode());
+        assertEquals(List.of("liga a lanterna"), turns); assertEquals(1, woke); assertEquals(Listener.Mode.WAKE, l.mode());
 
         turns.clear(); woke = 0; written = "já vi isso na lanterna";
         l = listener("Jarvis");

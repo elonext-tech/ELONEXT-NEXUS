@@ -100,7 +100,8 @@ public final class Listener {
     private volatile long lastActivity;
     /** Asked by another thread and done by the feeding one, which alone touches the audio of the turn. */
     private volatile boolean discard, endNow, closed;
-    private long sessionMs = 25000;
+    /** How long the owner has to speak after the name, a tap or a question of the assistant. One request ends it. */
+    private long sessionMs = 10_000;
     private int partialEveryMs = 0;
     private int sinceSpeechStartMs, lastPartialAtMs;
     public static final int COMMIT_PAUSE_MS = 240, COMMIT_MIN_MS = 1200;
@@ -282,13 +283,35 @@ public final class Listener {
         if (s == null || named >= 0 || mode != Mode.WAKE) return;
         WakeSpotter.Hit h = s.feed(pcm, n);
         if (h == null) return;
-        if (!h.sure) { maybeNamed = true; return; }
+        // A call comes at the start of what is said: in the middle of a film or of somebody's talk it is one more word.
+        if (!h.sure || h.endSample > NAME_BY_SAMPLES) { maybeNamed = true; return; }
+        if (itsOwnName()) return;
         named = (int) Math.max(0, Math.min(segmentLen, h.endSample));
         namedScore = h.score;
         voicedAfterName = (segmentLen - named) * 1000 / SpeechEngines.SAMPLE_RATE;   // a detector that answers late does not swallow a short order
         headChecked = true; forgetAhead();
+        overAnswer();
         sink.onWake();
     }
+    static final int NAME_BY_SAMPLES = SpeechEngines.SAMPLE_RATE * 6;
+
+    private volatile java.util.function.Supplier<String> saying = () -> "";
+    /** What the assistant is saying, or has just said: its own voice coming back through the microphone calls nobody. */
+    public void setSaying(java.util.function.Supplier<String> s) { saying = s == null ? () -> "" : s; }
+    /** The turn being heard began while the assistant spoke, or a moment after. */
+    private boolean overVoice, duringVoice;
+    private volatile long spokeUntil = Long.MIN_VALUE / 2;
+    private static final long ECHO_MS = 800;
+    private boolean itsOwnName() { return (overVoice || speaking) && wake.within(saying.get()); }
+    /** Three words or more of its own speech, heard while it spoke. */
+    private boolean itsOwnWords(String text) {
+        java.util.List<String> w = tech.elonext.ai.util.Text.words(text);
+        return duringVoice && w.size() >= 3 && String.join(" ", tech.elonext.ai.util.Text.words(saying.get())).contains(String.join(" ", w));
+    }
+    /** Called by name while it speaks: only then, or in the short time open for the owner, does a voice stop the answer. */
+    private void overAnswer() { if (speaking) { setSpeaking(false); sink.onBargeIn(); } }
+
+    private volatile java.util.function.Predicate<String> expected;
     private double namedScore;
 
     private volatile SpeechEngines.SpeakerEmbedder speakerEmbedder;
@@ -321,14 +344,16 @@ public final class Listener {
     private volatile boolean speaking;
 
     /** The assistant's voice is playing: turns need stronger evidence and a new turn is a barge-in. */
-    public void setSpeaking(boolean on) { speaking = on; endpointer.setStrict(on); }
+    public void setSpeaking(boolean on) { if (speaking && !on) spokeUntil = clock.now(); speaking = on; endpointer.setStrict(on); }
 
     /** By a tap: what the room said before it was not said to the assistant. The mark comes before the mode, so nothing heard until then is ever taken as addressed. */
     private void fromTheTap() { if (mode == Mode.WAKE) discard = true; }
     /** The sound being recognized right now was said to the assistant; false for what was already being heard when the owner tapped. */
     public boolean forUs() { return !discard && addressed(); }
 
-    public void startSession() { fromTheTap(); lastActivity = clock.now(); setMode(Mode.SESSION); }
+    public void startSession() { expected = null; fromTheTap(); lastActivity = clock.now(); setMode(Mode.SESSION); }
+    /** The assistant asked something: for a short time what answers it, and nothing else, counts without the name. */
+    public void startSession(java.util.function.Predicate<String> answers) { startSession(); expected = answers; }
     private volatile boolean adaptOwner;
     /** When on, a push-to-talk turn that clearly matches the owner improves the profile (never other voices). */
     public void setAdaptOwner(boolean on) { adaptOwner = on; }
@@ -345,6 +370,7 @@ public final class Listener {
     private void setMode(Mode m) {
         if (m == mode) return;
         mode = m;
+        if (m != Mode.SESSION) expected = null;
         if (m == Mode.PAUSED) discard = true;
         sink.onModeChanged(m);
     }
@@ -393,9 +419,10 @@ public final class Listener {
             append(pre, pre.length);
             sinceSpeechStartMs = 0; lastPartialAtMs = 0;
             commitAt = 0; pauseRunMs = 0; pauseCut = -1; committed.setLength(0); lastTail = null; shownStable = "";
+            duringVoice = speaking; overVoice = speaking || clock.now() - spokeUntil < ECHO_MS;
             holds = 0; heldTotalMs = 0; aheadTries = 0; forgetAhead(); headChecked = notForUs = false; named = -1; maybeNamed = false;
             if (spotter != null && mode == Mode.WAKE) { spotter.reset(); spot(pre, pre.length); }
-            if (speaking) { setSpeaking(false); lastActivity = clock.now(); if (mode == Mode.WAKE) setMode(Mode.SESSION); sink.onBargeIn(); }
+            if (speaking && mode != Mode.WAKE) { lastActivity = clock.now(); overAnswer(); }
             sink.onSpeechStart();
         } else if (notForUs && (was || endpointer.inSpeech())) {
             skippedSamples += f.length;
@@ -659,14 +686,16 @@ public final class Listener {
         if (text.isEmpty() && !d.trouble.isEmpty()) { d.failedAt = VoiceDiagnostics.Stage.RECOGNITION; d.reason = "sem reconhecimento: " + d.trouble; ignore(d); return; }
         if (text.isEmpty()) { CaptureQuality q = CaptureQuality.of(d); d.failedAt = q == CaptureQuality.GOOD ? VoiceDiagnostics.Stage.RECOGNITION : VoiceDiagnostics.Stage.CAPTURE; d.reason = q == CaptureQuality.GOOD ? "reconhecimento vazio" : q.label; ignore(d); return; }
         if (mode == Mode.SESSION && HeardRepair.noise(text)) { d.failedAt = VoiceDiagnostics.Stage.RECOGNITION; d.reason = "só ruído"; ignore(d); return; }
+        if (mode != Mode.PUSH_TO_TALK && itsOwnWords(text)) { d.failedAt = VoiceDiagnostics.Stage.WAKE; d.addressed = false; d.reason = "minha própria voz"; ignore(d); return; }
         if (mode == Mode.WAKE) {
             WakeWord.Match m = called(text);
             d.wakeScore = m.score;
-            if (!m.found) { d.failedAt = VoiceDiagnostics.Stage.WAKE; d.reason = "sem palavra de ativação"; ignore(d); return; }
+            if (!m.found || itsOwnName()) { d.failedAt = VoiceDiagnostics.Stage.WAKE; d.reason = "sem palavra de ativação"; ignore(d); return; }
             lastActivity = clock.now();
             setMode(Mode.SESSION);
+            overAnswer();
             sink.onWake();
-            if (m.command.isEmpty() && greets(text)) { diagnostics.add(d); sink.onTurn(greeting(text), d); return; }
+            if (m.command.isEmpty() && greets(text)) { diagnostics.add(d); hand(greeting(text), d); return; }
             if (m.command.isEmpty()) { d.reason = "palavra de ativação: sessão aberta"; diagnostics.add(d); sink.onCalled(); return; }
             text = m.command;
         } else if (mode == Mode.PUSH_TO_TALK) {
@@ -677,11 +706,23 @@ public final class Listener {
             if (m.found && m.score >= 0.85) {
                 if (m.command.isEmpty() && !greets(text)) { lastActivity = clock.now(); d.reason = "só o nome"; diagnostics.add(d); sink.onCalled(); return; }
                 text = m.command.isEmpty() ? greeting(text) : m.command;
+            } else {
+                java.util.function.Predicate<String> answer = expected;
+                if (answer != null && !answer.test(text)) { d.failedAt = VoiceDiagnostics.Stage.WAKE; d.addressed = false; d.reason = "não responde ao que perguntei"; ignore(d); return; }
             }
             lastActivity = clock.now();
         }
         diagnostics.add(d);
-        sink.onTurn(text, d);
+        hand(text, d);
+    }
+
+    private volatile boolean handing;
+    /** The request that ended the conversation is on its way to {@link Sink#onTurn}. */
+    public boolean handing() { return handing; }
+    /** One call, one request: the room is not heard while it is answered nor after it. */
+    private void hand(String text, VoiceDiagnostics.Turn d) {
+        handing = true;
+        try { if (mode == Mode.SESSION) setMode(idleMode); sink.onTurn(text, d); } finally { handing = false; }
     }
 
     private void ignore(VoiceDiagnostics.Turn d) { diagnostics.add(d); sink.onIgnored(d); }

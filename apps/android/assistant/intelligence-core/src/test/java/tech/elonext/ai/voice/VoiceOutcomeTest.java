@@ -156,8 +156,7 @@ class VoiceOutcomeTest {
         assertEquals(1, ignored.size());
         l.setWake(WakeWord.fromList("Aurora"));
         VoiceCoreTest.say(l, clock, 1.2, 0.2);
-        assertEquals(1, ignored.size()); assertEquals(Listener.Mode.SESSION, l.mode());
-        l.endSession();
+        assertEquals(1, ignored.size()); assertEquals(Listener.Mode.WAKE, l.mode());
         VoiceCoreTest.say(l, clock, 1.2, 0.2);
         assertEquals(2, ignored.size(), "o nome antigo deixou de valer");
     }

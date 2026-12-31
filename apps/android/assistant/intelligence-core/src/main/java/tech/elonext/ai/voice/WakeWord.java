@@ -166,6 +166,21 @@ public final class WakeWord {
         return new Match(true, tail(transcript, bestEnd + 1), best);
     }
 
+    /** Whether one of the names is anywhere in this text, by its sound. */
+    boolean within(String text) {
+        List<String> w = Text.words(text == null ? "" : text);
+        for (int s = 0; s < w.size(); s++) {
+            StringBuilder b = new StringBuilder();
+            for (int e = s; e < Math.min(w.size(), s + joined); e++) {
+                b.append(w.get(e));
+                if (it && ShortIt.NAME.contentEquals(b)) return true;
+                String k = key(b.toString());
+                for (Name n : names) if (n.key.equals(k)) return true;
+            }
+        }
+        return false;
+    }
+
     private static String consonants(String key) { return key.replaceAll("[aeiou]", ""); }
 
     /** Words of the original transcript after the first n folded words (keeps case and accents). */

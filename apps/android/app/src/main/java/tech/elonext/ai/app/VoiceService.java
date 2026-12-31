@@ -75,6 +75,7 @@ public final class VoiceService extends Service {
                 if (over != null && over.asking()) toast(why); else notice(why);      // the card with the buttons is not covered by the reason
             });
         }
+        @Override public void onSummoned() { main.post(() -> away = false); }
         @Override public void onLeave() { main.post(VoiceService.this::leave); }
         @Override public void onUnheard(tech.elonext.ai.core.Response r) { main.post(() -> unheard(r)); }
         private void outcome(tech.elonext.ai.design.RobotState o) { main.post(() -> { island.outcome(o, android.os.SystemClock.uptimeMillis()); refresh(); }); }
@@ -87,6 +88,7 @@ public final class VoiceService extends Service {
         if (intent == null && !getSharedPreferences("elonext", Context.MODE_PRIVATE).getBoolean(WANTED, false)) { ended = true; stopSelf(startId); return START_NOT_STICKY; }
         // Android ended the app and brings the service back by itself. It may use the microphone again only as the assistant.
         if (intent == null && !ElxApp.visible && (!AssistantService.active() || OtherEdition.gaveWay(this))) { ended = true; offer(this); stopSelf(startId); return START_NOT_STICKY; }
+        if (intent == null && getSharedPreferences("elonext", Context.MODE_PRIVATE).getBoolean(VoiceStack.DEAFENED, false)) { ended = true; offer(this, PAUSED_BY_YOU); stopSelf(startId); return START_NOT_STICKY; }
         getSystemService(NotificationManager.class).cancel(OFFER);
         core = Core.get(this);
         String action = intent == null ? null : intent.getAction();
@@ -139,6 +141,7 @@ public final class VoiceService extends Service {
     private int sticky() { return core.prefs.getBoolean(WANTED, false) ? START_STICKY : START_NOT_STICKY; }
 
     private static final int OFFER = 8;
+    private static final String PAUSED_BY_YOU = "Você desligou o microfone. Toque para eu voltar a ouvir.";
 
     /**
      * The owner left the listening on and nothing is running (the app was ended or updated, the phone restarted). Android
@@ -149,6 +152,7 @@ public final class VoiceService extends Service {
         if (!c.getSharedPreferences("elonext", Context.MODE_PRIVATE).getBoolean(WANTED, false) || !mayListen(c)) return;
         Core running = Core.existing();
         if (running != null && running.voice().state() != State.STOPPED) return;
+        if (c.getSharedPreferences("elonext", Context.MODE_PRIVATE).getBoolean(VoiceStack.DEAFENED, false)) { offer(c, PAUSED_BY_YOU); return; }
         if (!ElxApp.visible && (!AssistantService.active() || OtherEdition.gaveWay(c))) { offer(c); return; }
         Core core = Core.get(c);
         core.ioThread.execute(() -> {
@@ -204,7 +208,7 @@ public final class VoiceService extends Service {
 
     /** The microphone is closed and a question over the other app still waits for a touch: this stays until the answer or the end of its time. */
     private boolean holds() {
-        return question != null && !ElxApp.visible && GhostOverlay.on(this) && !getSystemService(android.app.KeyguardManager.class).isDeviceLocked()
+        return question != null && !away && !ElxApp.visible && GhostOverlay.on(this) && !getSystemService(android.app.KeyguardManager.class).isDeviceLocked()
             && island.now(android.os.SystemClock.uptimeMillis()) == GhostState.CONFIRM;
     }
 
@@ -217,10 +221,9 @@ public final class VoiceService extends Service {
     private void capsule(boolean own, long now) {
         GhostState s = island.now(now);
         if (s == GhostState.IDLE && (core.voice().state() == State.PAUSED || core.voice().muted())) s = GhostState.SILENT;
-        // Told to leave, only its goodbye is heard; the next call brings it back.
-        if (away && (s == GhostState.LISTENING || s == GhostState.THINKING || s == GhostState.EXECUTING || s == GhostState.CONFIRM || s == GhostState.ERROR)) away = false;
+        // What the listening does is not a reason to come back: told to leave, only the next call undoes it.
         boolean show = own && !away && !ElxApp.visible && (s.open() || core.prefs.getBoolean(GhostOverlay.RESTING, false) || over != null && over.reading());
-        if (!show) { if (over != null && !(parting && away)) over.show(null); return; }
+        if (!show) { if (over != null) over.show(null); return; }
         boolean first = over == null;
         if (first) { over = new GhostOverlay(this, touch); listen(); }
         over.show(s);
@@ -228,7 +231,7 @@ public final class VoiceService extends Service {
         if (s == GhostState.CONFIRM) { if (question == null) over.ask(); else over.ask(question); }
     }
 
-    private void gesture(GhostGesture g) { if (over != null) over.gesture(g); }
+    private void gesture(GhostGesture g) { if (over != null && !away) over.gesture(g); }
 
     /** What happens outside the conversation and the capsule tells: the network came back, a reminder, another device. */
     private void listen() {
@@ -270,13 +273,13 @@ public final class VoiceService extends Service {
     /** What was asked, to read over the other app. Never over the lock screen. */
     private void card(tech.elonext.ai.core.Response r) {
         String heading = GhostOverlay.heading(r);
-        if (over == null || heading == null || ElxApp.visible || !core.prefs.getBoolean(GhostOverlay.CARDS, true) || getSystemService(android.app.KeyguardManager.class).isDeviceLocked()) return;
+        if (over == null || away || heading == null || ElxApp.visible || !core.prefs.getBoolean(GhostOverlay.CARDS, true) || getSystemService(android.app.KeyguardManager.class).isDeviceLocked()) return;
         over.result(heading, r.text, r.weather);
     }
 
     /** The answer nobody heard: the whole of it to read or, where a card cannot be, where to find it. */
     private void unheard(tech.elonext.ai.core.Response r) {
-        if (ElxApp.visible || r == null || MainActivity.waits(r)) return;     // the question that waits has its own card
+        if (away || ElxApp.visible || r == null || MainActivity.waits(r)) return;     // the question that waits has its own card
         // The app that was opened took the sound: what was asked is on the screen.
         if (core.voice().lost() && tech.elonext.ai.design.RobotState.outcome(r) == tech.elonext.ai.design.RobotState.SUCCESS) return;
         boolean own = r.route == tech.elonext.ai.core.Response.Route.MEMORY;     // what is remembered about the owner is not shown over other apps
@@ -287,7 +290,7 @@ public final class VoiceService extends Service {
 
     /** The place for a card, also when the capsule was resting out of the screen. */
     private boolean place() {
-        if (ended || destroyed || !GhostOverlay.on(this) || getSystemService(android.app.KeyguardManager.class).isDeviceLocked()) return false;
+        if (ended || destroyed || away || !GhostOverlay.on(this) || getSystemService(android.app.KeyguardManager.class).isDeviceLocked()) return false;
         if (over == null) over = new GhostOverlay(this, touch);
         if (!over.attached()) over.show(island.now(android.os.SystemClock.uptimeMillis()));
         return over.attached();
@@ -295,21 +298,17 @@ public final class VoiceService extends Service {
 
     private boolean cards() { return core.prefs.getBoolean(GhostOverlay.CARDS, true) && place(); }
 
-    /** Told to leave the screen: the goodbye it already has, and out until the next call. The microphone is not touched here. */
+    /** Told to leave the screen: robot and panel go now, and nothing but the next call brings them back. The microphone is not touched here. */
     private void leave() {
-        question = null; trouble = null;
-        island.outcome(null, android.os.SystemClock.uptimeMillis());
-        if (over != null && !away) {
-            GhostOverlay o = over;
-            o.show(GhostState.IDLE); o.gesture(GhostGesture.BYE);
-            parting = true;
-            main.postDelayed(() -> { parting = false; refresh(); }, GhostGesture.BYE.ms);
-        }
         away = true;
+        question = null; trouble = null; said = null;
+        island.outcome(null, android.os.SystemClock.uptimeMillis());
+        if (over != null) over.show(null);
         refresh();
     }
 
-    private boolean away, parting;
+    /** Whether the robot may be on the screen. It is not the state of the listening, which goes on. */
+    private boolean away;
     private String trouble;   // the last problem told and not followed by an answer: what the notification says if the listening ends with it
 
     /** A problem said where the owner is: over the app in front or, without the capsule or with the phone locked, in the notification. Never what was said or answered. */
@@ -320,7 +319,7 @@ public final class VoiceService extends Service {
         String[] w = {"Aviso", m};
         show(w);
         main.postDelayed(() -> { if (written == w) show(null); }, 60_000);
-        toast(m);
+        if (!away) toast(m);
     }
 
     private void toast(String m) { if (!ElxApp.visible) android.widget.Toast.makeText(getApplicationContext(), m, android.widget.Toast.LENGTH_LONG).show(); }

@@ -53,6 +53,8 @@ public final class Request {
         this.grants = Collections.unmodifiableSet(g);
     }
 
+    /** The same request in other words. */
+    Request saying(String words) { return new Request(id, words, client, session, allowGeneration, maxTokens, grants, unchecked); }
     public Request withVoiceUnchecked() { return new Request(id, text, client, session, allowGeneration, maxTokens, grants, true); }
 
     public boolean can(String capability) { return grants.contains(capability); }

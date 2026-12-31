@@ -74,6 +74,7 @@ final class OwnerRequests {
     OwnerRequests(Intelligence ai) { this.ai = ai; runner = new StepRunner(ai); }
 
     /** What was taught and waits only for the yes: {draft, until}; null while a part is still missing. */
+    void drop() { draft = null; }
     Runnable waiting() { Draft d = draft; return () -> draft = d; }
     Object[] waitsForYes() { Draft d = draft; return d == null || d.name == null || d.parts == null || d.gap() >= 0 ? null : new Object[] {d, d.until}; }
 

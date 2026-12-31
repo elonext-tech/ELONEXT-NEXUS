@@ -81,6 +81,7 @@ class LongListeningIT {
                         for (int i = 0; i < part.length; i++) part[i] += (float) (room[at++ % room.length] * Levels.dbToGain(floor - roomDb));
                         said.clear();
                         l.feed(part, 0, part.length);
+                        if (l.mode() == Listener.Mode.WAKE) l.startSession();     // each turn ends the conversation
                         now[0] += part.length / 16;
                         if (part == quiet) noise += said.size();
                     }
@@ -122,6 +123,7 @@ class LongListeningIT {
                     Listener l = open(vad, slow, said, now);
                     for (int p = 0; p < x.length; p += 512) {
                         l.feed(x, p, Math.min(512, x.length - p));
+                        if (l.mode() == Listener.Mode.WAKE) l.startSession();     // each turn ends the conversation
                         if (blocked[0] > 0) { p += (int) Math.max(0, blocked[0] - room) / 512 * 512; blocked[0] = 0; }    // what did not fit never arrives
                     }
                     if (right(all.get(i + 1), said)) ok[w][q]++;

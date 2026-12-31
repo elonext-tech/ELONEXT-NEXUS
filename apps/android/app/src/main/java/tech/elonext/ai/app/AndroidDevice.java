@@ -92,6 +92,10 @@ final class AndroidDevice implements DeviceCommands.Executor {
         return i == null ? null : new String[] {i.key, tech.elonext.ai.util.Text.clip(i.who, 60), tech.elonext.ai.util.Text.clip(i.app, 60)};
     }
 
+    @Override public java.util.List<tech.elonext.ai.agent.ChatPeople.Person> people() { return WhatsApp.people(context); }
+    @Override public java.util.Map<String, tech.elonext.ai.agent.ChatPeople.Person> nicknames() { return WhatsApp.nicknames(context); }
+    @Override public void nickname(String said, tech.elonext.ai.agent.ChatPeople.Person who) { WhatsApp.nickname(context, said, who); }
+
     /** Asks for what is missing: Android's own question for the calendar, the explained list for the special accesses. */
     private DeviceCommands.Result askFor(DeviceCommands.Kind k, String why) {
         try {
@@ -290,6 +294,12 @@ final class AndroidDevice implements DeviceCommands.Executor {
             case TOUCH: return touch(c, pkg);
             case CHAT: {
                 boolean telegram = "telegram".equals(c.arg("app"));
+                if (c.arg("number") != null) {     // one person of the owner's list: that conversation and no other
+                    boolean words = c.arg("text") != null;
+                    Intent open = new Intent(Intent.ACTION_VIEW, WhatsApp.conversation(c.arg("number"), c.arg("text"))).setPackage(WhatsApp.app(context, c.arg("app")));
+                    DeviceCommands.Result r = first(words ? "Mensagem preparada na conversa com " + c.arg("name") + ". Falta tocar em enviar: o WhatsApp não deixa outro aplicativo enviar." : "Abrindo a conversa com " + c.arg("name") + ".", c, open);
+                    return r.ok ? r : new DeviceCommands.Result(false, "O WhatsApp não está instalado neste celular.");
+                }
                 String who = c.arg("name") == null ? "a conversa" : c.arg("name");
                 Intent text = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, c.arg("text"));
                 DeviceCommands.Result r = first("O texto está pronto no " + (telegram ? "Telegram" : "WhatsApp") + ". Escolha " + who + " e toque em enviar; eu não envio sozinho.", c,
@@ -379,7 +389,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
                     return new DeviceCommands.Result(true, "Abri a lista de contatos do Android: escolha " + c.arg("name") + ". Depois " + ("whatsapp".equals(c.arg("action"))
                         ? "a conversa abre no WhatsApp" + (c.arg("text") == null ? "." : " com o texto pronto; confira e toque em enviar.") : "sms".equals(c.arg("action"))
                         ? (c.arg("text") == null ? "a mensagem abre com o número; escreva e toque em enviar." : "a mensagem abre com o número e o texto; confira e toque em enviar.") : "o discador abre com o número; a ligação só começa quando você tocar em ligar.")
-                        + " O ELONEXT não lê nem guarda seus contatos.");
+                        + ("whatsapp".equals(c.arg("action")) ? " Para eu abrir a conversa sozinho, ligue o WhatsApp em Configurações, Integrações." : " O ELONEXT não lê nem guarda seus contatos."));
                 } catch (ActivityNotFoundException | SecurityException e) {
                     return new DeviceCommands.Result(false, "O Android não abriu a lista de contatos (" + e.getClass().getSimpleName() + ").");
                 }

@@ -95,7 +95,7 @@ public final class DeviceTools {
         add(Kind.REPLY, "Responder mensagem", Risk.SENSITIVE, "Responde pela própria notificação, depois da sua confirmação", "responde a Ana dizendo já estou indo", "Acesso às notificações", false,
             ArgSpec.text("name", false, 60), ArgSpec.text("text", true, 1000), ArgSpec.text("key", false, 400), ArgSpec.text("app", false, 60));
         add(Kind.CHAT, "WhatsApp e Telegram", Risk.REVERSIBLE, "Abre o aplicativo com o texto pronto; você escolhe a conversa e envia", "manda no whatsapp dizendo cheguei", "", false,
-            ArgSpec.oneOf("app", true, "whatsapp", "telegram"), ArgSpec.text("name", false, 60), ArgSpec.text("text", true, 1000));
+            ArgSpec.oneOf("app", true, "whatsapp", "whatsapp business", "telegram"), ArgSpec.text("name", false, 120), ArgSpec.text("text", false, 1000), ArgSpec.text("number", false, 16, "[0-9]{7,15}"));
         add(Kind.EMAIL, "E-mail", Risk.REVERSIBLE, "Abre o e-mail preenchido; o envio é seu", "escreve um email dizendo segue o relatório", "", false, ArgSpec.text("to", false, 60), ArgSpec.text("text", false, 1000));
         add(Kind.PHONE, "Dados do celular", Risk.READ_ONLY, "Modelo, versão do Android e aplicativos instalados", "qual é o meu celular", "", true, ArgSpec.oneOf("what", true, "model", "android", "apps", "games"));
         add(Kind.TOUCH, "Tocar na tela", Risk.REVERSIBLE, "Clica, rola, volta e escreve no aplicativo da frente; confirma antes de enviar, pagar ou apagar, e não mexe em senha nem banco", "abre o YouTube e clica em buscar", "Acessibilidade, só se você ligar", false,

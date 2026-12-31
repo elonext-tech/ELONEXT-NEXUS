@@ -229,7 +229,7 @@ public final class MainActivity extends Activity {
         VoiceService.back(this);     // the listening the owner had left on, if Android ended it meanwhile
         // T64: the core asks for location only when the owner saves a place or creates a place routine; the dialog needs this screen.
         PlaceWatcher.asker = () -> runOnUiThread(this::askLocation);
-        if (java.util.Arrays.asList("Assistente do Android", PermissionCenter.SCREEN, Navigation.AGENDA, Navigation.TASKS, Navigation.MUSIC, Navigation.SETUP).contains(current)) refresh();
+        if (java.util.Arrays.asList("Integrações", "Assistente do Android", PermissionCenter.SCREEN, Navigation.AGENDA, Navigation.TASKS, Navigation.MUSIC, Navigation.SETUP).contains(current)) refresh();
         motionChanged();   // the power saver or the animation scale may have changed meanwhile
         face();
         if (pending == null && !busy) reopen(core.ai.asked());
@@ -2498,6 +2498,7 @@ public final class MainActivity extends Activity {
             card.addView(Ui.actions(this, b.toArray(new View[0])));
             Ui.add(col, card);
         }
+        WhatsApp.section(this, col, this::refresh);
         // Plugins (§16): declarative manifests only; nothing in a plugin is executable code.
         col.addView(Ui.section(this, "Extensões"));
         col.addView(Ui.body(this, "Frases novas para o que o ELONEXT já sabe fazer."));
