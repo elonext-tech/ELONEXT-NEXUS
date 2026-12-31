@@ -114,14 +114,14 @@ export async function linkFirebase(e: Env, who: Principal, uid: string): Promise
 
 // ---- painel: só a conta Google do proprietário; sessão de uma hora em cookie próprio
 const CONFIRMED = 300;
-/** Resumo do e-mail autorizado: o endereço não fica escrito no código. */
-const OWNER = 'b445a9a008fc12b8ad60054b6f9202fb92834a1168bb3f77ee16a0f73bd0b2c2';
 const verified = (u: FirebaseUser): boolean => typeof u.email === 'string' && u.email_verified === true && u.firebase?.sign_in_provider === 'google.com';
 /** Reconhece a conta de teste por este login, e só por ele: o e-mail vem do token assinado, nunca do aplicativo. */
 export const known = async (e: Env, u: FirebaseUser): Promise<void> => meet(e, u.sub, verified(u) ? await sha256(String(u.email).trim().toLowerCase()) : null);
 /** A conta principal: e-mail autorizado, verificado, vindo do Google. O primeiro acesso fixa o UID. */
 async function isOwner(e: Env, u: FirebaseUser): Promise<boolean> {
-  const owner = e.ADMIN_EMAIL ? await sha256(e.ADMIN_EMAIL.trim().toLowerCase()) : OWNER; if (!verified(u) || await sha256(String(u.email).trim().toLowerCase()) !== owner) return false;
+  const email = typeof e.ADMIN_EMAIL === 'string' ? e.ADMIN_EMAIL.trim().toLowerCase() : '';
+  if (!email || !verified(u)) return false;
+  const owner = await sha256(email); if (await sha256(String(u.email).trim().toLowerCase()) !== owner) return false;
   const key = 'admin.uid.' + owner.slice(0, 16); await db.run(e, 'INSERT OR IGNORE INTO flags(key,value) VALUES(?,?)', key, u.sub); return (await db.one<{ value: string }>(e, 'SELECT value FROM flags WHERE key=?', key))?.value === u.sub;
 }
 async function open(e: Env): Promise<string> { const token = randomId('nxa_', 32); await db.run(e, 'INSERT INTO admin_sessions(token_hash,expires_at,confirmed_until) VALUES(?,?,?)', await sha256(token), now() + 3600, now() + CONFIRMED); return token; }

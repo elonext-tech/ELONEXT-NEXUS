@@ -18,11 +18,11 @@ const REV = 'revision.', NONE: Pointer = { revision: 0, features: [] };
 const pointer = (v?: string): Pointer => { if (!v) return NONE; try { return JSON.parse(v) as Pointer; } catch { return NONE; } };
 
 // ---- quem testa. É só uma lista de recursos: não abre o painel, e o painel não dá acesso a ela.
-/** Resumo do e-mail da conta de teste: o endereço não fica escrito no código. */
-const TESTER = '83dbf9e0af73766f63569d69aa165b55b3f57f6e1e10ec68295fc316bec032fc', KEY = 'beta.uid', uidOf = (f: Record<string, string>): string => (f[KEY] ?? '').slice(17);
+const KEY = 'beta.uid', uidOf = (f: Record<string, string>): string => (f[KEY] ?? '').slice(17);
 /** {@code email} já veio de um login Google verificado pelo Firebase. O primeiro UID fica fixo: depois dele, o mesmo e-mail com outro UID não entra. */
 export async function meet(e: Env, uid: string, emailHash: string | null): Promise<void> {
-  const tester = e.BETA_EMAIL ? await sha256(e.BETA_EMAIL.trim().toLowerCase()) : TESTER, tag = tester.slice(0, 16); if (emailHash !== tester) return;
+  const email = typeof e.BETA_EMAIL === 'string' ? e.BETA_EMAIL.trim().toLowerCase() : ''; if (!email) return;
+  const tester = await sha256(email), tag = tester.slice(0, 16); if (emailHash !== tester) return;
   const made = await db.all(e, 'INSERT INTO flags(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2 WHERE substr(value,1,16)<>?3 RETURNING key', KEY, `${tag}:${uid}`, tag); if (!made.length) return;
   dropFlags(); await db.run(e, 'INSERT INTO audit(at,actor,action,target,detail) VALUES(?,?,?,?,?)', now(), 'central', 'conta de teste', 'reconhecida', 'Google verificado, UID fixado');
 }

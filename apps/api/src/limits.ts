@@ -37,7 +37,7 @@ export const DEFAULT_FLAGS: Record<string, string> = {
   // Tentativas, contadas antes de ler o áudio: silêncio e recusa também custam linhas gravadas (umas oito por tentativa).
   'limits.voice_tries_per_day': '1500', 'limits.voice_tries_per_account': '150',
 };
-const FLAG_KEYS = /^(?:ask|research|models|vectors|voice|news|weather|beta)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^homologation\.public$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
+const FLAG_KEYS = /^(?:ask|research|models|vectors|voice|news|weather|beta)\.enabled$|^registration(?:\.google)?$|^appcheck\.(?:android|web)$|^limits\.[a-z_]+$|^provider\.[a-z]+\.(?:enabled|daily_requests|model)$|^feature\.(?:android|web|windows|linux|macos)\.[a-z_]+$/;
 /** A personalidade guarda uma linha por revisão; a em vigor é a de número maior. */
 const newest = (v: Record<string, string>, key: string, value: string): void => { const n = Number(key.slice(12)); if (n > Number(v['personality.at'] ?? 0)) { v['personality.at'] = String(n); v.personality = value; } };
 export const dropFlags = (): void => { cache = undefined; };

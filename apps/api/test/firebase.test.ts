@@ -34,6 +34,11 @@ describe('nomes das variáveis', () => {
   test('valor guardado no Secrets Store chega como objeto e também é lido', async () => {
     const e = { FIREBASE_APP_ID: { get: async () => APP }, RECAPTCHA_SITE_KEY: { get: async () => { throw new Error('sem acesso'); } }, HOT: { get: async () => 'não ler' } }; const r = await stored(e); expect(r.FIREBASE_APP_ID).toBe(APP); expect(r.HOT).toBe(e.HOT); expect(firebaseNames(r).FIREBASE_APP_ID).toBe(APP); expect(firebaseIgnored(r)).toEqual(['RECAPTCHA_SITE_KEY']);
   });
+  test('identidades do Secrets Store são lidas apenas no servidor', async () => {
+    const vars = await stored({ ADMIN_EMAIL: { get: async () => 'admin@example.invalid' }, BETA_EMAIL: { get: async () => 'beta@example.invalid' } });
+    expect(vars).toEqual({ ADMIN_EMAIL: 'admin@example.invalid', BETA_EMAIL: 'beta@example.invalid' });
+    expect(firebaseNames(vars)).toEqual({});
+  });
   test('publicar mantém as ligações do Secrets Store e anota onde viu cada nome, sem valor', () => {
     const there = [{ name: 'FIREBASE_APP_ID', type: 'secrets_store_secret', store_id: 's', secret_name: 'app' }, { name: 'GROQ_API_KEY', type: 'secret_text' }, { name: 'FIREBASE_PROJECT_ID', type: 'plain_text' }, { name: 'NOME_LIVRE', type: 'plain_text' }];
     const c = configure('{"d1_databases":[{}],"kv_namespaces":[{}],"vars":{"DATABASE":"d1"}}', { d1: 'a', kv: 'b' }, there, { VITE_RECAPTCHA_SITE_KEY: SITE, GROQ_API_KEY: 'g' });
@@ -173,7 +178,7 @@ describe('painel com a conta Google', () => {
   test('token falso, antigo, de outro projeto ou de outra origem não entra', async () => {
     await start(V); const [h, c] = login('dona', google).split('.'); expect((await go(`${h}.${c}.AAAA`)).status).toBe(401); expect((await go(login('dona', { ...google, auth_time: now - 900 }))).status).toBe(401); expect((await go(login('dona', { ...google, aud: 'p2' }))).status).toBe(401); expect((await go(login('dona', google), 'https://outro.invalid')).status).toBe(403);
   });
-  test('sem ADMIN_EMAIL vale a conta fixa do código, e a entrada por segredo fica fechada', async () => {
+  test('sem ADMIN_EMAIL nenhuma conta ganha acesso ao painel, e a recuperação fica fechada', async () => {
     await start({ ...V, ADMIN_EMAIL: '' }); expect((await go(login('dona', google))).status).toBe(403); await expect(n.admin()).rejects.toThrow('Entre com a conta Google autorizada'); expect((await n.call('GET', '/v1/config')).json).toEqual({ firebase: { apiKey: API, authDomain: 'p1.firebaseapp.com', projectId: 'p1' }, recaptcha_site_key: null });
   });
   test('quem tem conta comum na central não ganha o painel', async () => { await start(V); const { token } = await n.device(); expect((await n.call('GET', '/admin/v1/overview', undefined, { token })).status).toBe(401); });

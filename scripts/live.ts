@@ -13,7 +13,16 @@ export async function live(admin: Pick<Admin, 'json'>): Promise<{ environment: s
   return { environment: after.environment, rows, ok: tried.length > 0 && rows.filter((r) => tried.includes(r.id)).every((r) => r.state === 'tested' || r.state === 'connected') };
 }
 export const table = (r: { environment: string; rows: Row[] }): string => `Ambiente: ${r.environment}\n\n| Serviço | Estado | Tempo | Observação |\n|---|---|---|---|\n${r.rows.map((x) => `| ${x.label} | ${NAMES[x.state] ?? x.state} | ${x.ms === null ? '' : x.ms + ' ms'} | ${x.detail.replace(/[|\n]/g, ' ')} |`).join('\n')}\n`;
+// Em uma execução pública, preserve o resultado sem publicar diagnósticos operacionais.
+export const publicSummary = (r: { environment: string; ok: boolean }): string => r.ok ? 'Verificação concluída.' : 'Verificação não aprovada. Consulte o diagnóstico no ADM.';
 if (process.argv[1] === import.meta.filename) {
-  const { NEXUS_URL, ADMIN_TOKEN, ADMIN_TOTP_SECRET, GITHUB_STEP_SUMMARY } = process.env; if (!NEXUS_URL || !ADMIN_TOKEN || !ADMIN_TOTP_SECRET) throw new Error('Faltam NEXUS_URL, ADMIN_TOKEN e ADMIN_TOTP_SECRET.');
-  const a = new Admin(NEXUS_URL); await a.login(ADMIN_TOKEN, ADMIN_TOTP_SECRET); const r = await live(a), t = table(r); console.log(t); if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, '## Testes com credenciais reais\n\n' + t); if (!r.ok) process.exitCode = 1;
+  const { NEXUS_URL, ADMIN_TOKEN, ADMIN_TOTP_SECRET, GITHUB_STEP_SUMMARY, GITHUB_ACTIONS } = process.env, publicRun = GITHUB_ACTIONS === 'true' || !!GITHUB_STEP_SUMMARY;
+  try {
+    if (!NEXUS_URL || !ADMIN_TOKEN || !ADMIN_TOTP_SECRET) throw new Error('Faltam as configurações para o teste real.');
+    const a = new Admin(NEXUS_URL); await a.login(ADMIN_TOKEN, ADMIN_TOTP_SECRET); const r = await live(a), t = publicRun ? publicSummary(r) : table(r);
+    console.log(t); if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY, '## Testes com credenciais reais\n\n' + t + '\n'); if (!r.ok) process.exitCode = 1;
+  } catch (x) {
+    console.error(publicRun ? 'Não foi possível concluir a verificação. Consulte o ADM.' : (x instanceof Error ? x.message : 'Falha na verificação.'));
+    process.exitCode = 1;
+  }
 }

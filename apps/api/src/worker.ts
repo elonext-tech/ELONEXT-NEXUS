@@ -18,7 +18,7 @@ import { changeChannel, channelOf, channelsView, mine } from './channels.ts';
 import { recordUpdate, current, updates } from './updates.ts';
 import { audit, burst, count, flags, latencyBucket, setFlag, take } from './limits.ts';
 import { diagnose, diagnostics } from './diagnostics.ts';
-import { advance, homologation, homologationOpen } from './homologation.ts';
+import { advance, homologation } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
 import { changeOperation, createOperation, listOperations } from './operations.ts';
 import { begin, changeRelease, download, firstTo, latest, listReleases, pieces, published, putPart } from './releases.ts';
@@ -105,7 +105,7 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   '/v1/version': { GET: async (c) => json({ service: 'elonext-nexus', version: c.e.APP_VERSION ?? VERSION, contract: openapi.info.version, supported: ['v1'] }) },
   '/v1/capabilities': { GET: async (c) => json({ ...capabilities(c.e, await flags(c.e)), update: await current(c.e) }) },
   '/v1/config': { GET: async (c) => json(webConfig(await withAppId(c.e))) },
-  '/v1/homologation': { GET: async (c) => { if (!(await homologationOpen(c.e, await flags(c.e)))) await admin(c.e, c.r); return json(await homologation(c.e)); } },
+  '/v1/homologation': { GET: owner(async (c) => json(await homologation(c.e))) },
   '/v1/openapi.json': { GET: async () => json(PUBLIC_API) },
   '/v1/devices/register': { POST: async (c) => {
     const { body } = await readBody<Register>(c.r, 'RegisterRequest', 8 * KB); const d = await register(c.e, c.r, body); if (!body.cookie) return json(d);
