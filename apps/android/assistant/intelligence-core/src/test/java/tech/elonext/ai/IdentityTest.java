@@ -116,8 +116,8 @@ class IdentityTest {
         Response mine = ask("qual é a minha cor favorita?");
         assertEquals("Sua cor favorita é azul.", mine.text);
         Response you = ask("Qual é o seu nome?");
-        assertEquals("Meu nome é ELONEXT.", you.text, "a identidade do assistente continua separada");
-        assertTrue(ask("Quem é você?").text.startsWith("Sou ELONEXT"));
+        assertEquals("Meu nome é Dante.", you.text, "a identidade do assistente continua separada");
+        assertTrue(ask("Quem é você?").text.startsWith("Sou Dante"));
         assertEquals(loads, llm.loads);
     }
 

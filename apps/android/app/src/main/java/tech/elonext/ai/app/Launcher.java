@@ -38,7 +38,7 @@ final class Launcher {
 
     /** How the owner lets it open things directly, as the end of an answer; "" when there is nothing to offer. */
     static String how(Context c) {
-        return AssistantRole.available(c) && !AssistantRole.held(c) ? " Para eu abrir direto, escolha o ELONEXT como assistente do celular, em Capacidades › Assistente, ou libere \"Sobrepor a outros apps\" em Permissões." : "";
+        return AssistantRole.available(c) && !AssistantRole.held(c) ? " Para eu abrir direto, escolha o ELONEXT como assistente do celular, em Ajustes › Voz e segundo plano › Assistente do Android, ou libere \"Sobrepor a outros apps\" em Permissões." : "";
     }
 
     /** Once, when the listening is turned on: without one of the two accesses an order heard outside the app opens nothing. */

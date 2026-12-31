@@ -93,10 +93,10 @@ final class Core {
         prefs.edit().putString("voice_wake", String.join(", ", names)).apply();
     }
 
-    /** How the screens call the assistant: the name the owner gave, or the short name it comes with. */
+    /** How the screens call the assistant: the name the owner gave, or the one it comes with. */
     String assistantName() {
         String name = ai.personality().assistantName;
-        return name == null || name.trim().isEmpty() || "ELONEXT".equals(name) ? "IT" : name;
+        return name == null || name.trim().isEmpty() ? tech.elonext.ai.context.Personality.DEFAULT_NAME : name;
     }
 
     private Core(Context c) {

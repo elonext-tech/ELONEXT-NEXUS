@@ -80,7 +80,7 @@ public final class FactTables {
 
     private static final String ATTR = "(capital|moeda|dinheiro|idiomas?|linguas?|continente|regiao|sigla)";
     private static final String KIND = "(?: (?:oficial|oficiais|atual|nacional|local|principal))?";
-    private static final Pattern HEAD = Pattern.compile("^(?:oi|ola|e|it|elonext|jarvis|mas|entao|ai|me|diz|diga|fala|fale|dizer|voce|sabe|quero|queria|gostaria de|saber|por favor|pode|responde|estudando|estou com uma duvida) ");
+    private static final Pattern HEAD = Pattern.compile("^(?:oi|ola|e|it|elonext|dante|jarvis|mas|entao|ai|me|diz|diga|fala|fale|dizer|voce|sabe|quero|queria|gostaria de|saber|por favor|pode|responde|estudando|estou com uma duvida) ");
     private static final Pattern TAIL = Pattern.compile(" (?:por favor|mesmo|hein|ai|hoje|atualmente|obrigado|obrigada|qual e|e qual|qual|voce sabe|sabe|agora|afinal|rapidinho)$");
     private static final Pattern MINE = Pattern.compile(".*\\b(?:meu|minha|meus|minhas|nosso|nossa|nossos|nossas)\\b.*");
     private static final Pattern PREP = Pattern.compile("^(?:(?:do|da|de|dos|das|no|na|nos|nas|em|o|a|os|as|pais|estado) )+");

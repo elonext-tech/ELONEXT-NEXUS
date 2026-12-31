@@ -58,6 +58,6 @@ class PersonalityAdaptiveTest {
         assertEquals(1, ai.personality().length);
         assertTrue(ai.styleChanges().isEmpty());
         Personality p = ai.personality();
-        assertEquals("ELONEXT", p.assistantName, "o nome não muda por conversa");
+        assertEquals("Dante", p.assistantName, "o nome não muda por conversa");
     }
 }

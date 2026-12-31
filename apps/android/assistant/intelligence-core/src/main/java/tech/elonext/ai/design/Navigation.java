@@ -8,21 +8,21 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Information architecture of the interface: four tabs (Início, Conversa, Capacidades, Ajustes), the daily tools
- * inside Capacidades and eight categories inside Ajustes, each with its rows one level below. Every screen of the older
+ * Information architecture of the interface: three tabs (Início, Conversa, Ajustes); the daily tools are in Recursos,
+ * inside Ajustes, and every other screen is one or two levels below a row of Ajustes. Every screen of the older
  * versions is still here (the tests check it), so the redesign moves things and removes none.
  */
 public final class Navigation {
     private Navigation() {}
 
-    public static final String HOME = "Início", CHAT = "Conversa", MODULES = "Capacidades", SETTINGS = "Ajustes",
+    public static final String HOME = "Início", CHAT = "Conversa", MODULES = "Recursos", SETTINGS = "Ajustes",
         SETUP = "Configuração", VOICE = "Modo de voz", TASKS = "Notas e tarefas", APPS = "Aplicativos", AGENDA = "Agenda",
         MUSIC = "Música", NEXUS = "NEXUS", STORAGE = "Armazenamento", ABOUT = "Sobre", MEMORY = "Memórias", GHOST = "GHOST ONE";
-    /** The categories of Ajustes; the eighth is {@link #NEXUS}. */
-    public static final String ASSISTANT = "Assistente", SPEECH = "Voz e personalidade", COMMANDS = "Comandos e automações", MIND = "Inteligência e memória",
+    /** The rows of Ajustes, with {@link #MODULES} and {@link #NEXUS}; {@link #COMMANDS} and {@link #MIND} are inside Recursos. */
+    public static final String SPEECH = "Voz e segundo plano", COMMANDS = "Rotinas e comandos", MIND = "Documentos e pesquisa",
         PRIVACY = "Privacidade e permissões", DEVICE = "Dispositivos e atualizações", HELP = "Ajuda";
-    /** The four tabs, always in this order. */
-    public static final List<String> TABS = Collections.unmodifiableList(Arrays.asList(HOME, CHAT, MODULES, SETTINGS));
+    /** The three tabs, always in this order. */
+    public static final List<String> TABS = Collections.unmodifiableList(Arrays.asList(HOME, CHAT, SETTINGS));
 
     public static final String WAKE_NAMES = "Nomes que me chamam";
 
@@ -44,35 +44,33 @@ public final class Navigation {
     private static Item item(String screen, String title, String detail) { return new Item(screen, title, detail, false); }
     private static Item locked(String screen, String title, String detail) { return new Item(screen, title, detail, true); }
 
-    /** Capacidades holds what is used every day; Ajustes, eight categories, each a hub of its own but NEXUS, which is one screen. */
+    /** Ajustes in two groups; each row is a hub of its own but NEXUS, which is one screen. */
     public static final List<Section> SECTIONS = Collections.unmodifiableList(Arrays.asList(
-        new Section(MODULES, "Organização",
-            item(AGENDA, "Agenda", "Compromissos e lembretes"),
-            item(TASKS, "Notas e tarefas", "Listas e anotações"),
-            locked(MEMORY, "Memória", "O que você pediu para guardar")),
-        new Section(MODULES, "Dispositivo",
-            item(APPS, "Aplicativos", "Abrir pelo nome"),
-            item(MUSIC, "Música", "Tocar, pausar e trocar"),
-            item("Imagens", "Visão", "Imagens, vídeos e tela")),
-        new Section(SETTINGS, "",
-            item(ASSISTANT, ASSISTANT, "Aparência, robô e preferências"),
-            item(SPEECH, SPEECH, "Como eu ouço, falo e respondo"),
-            item(COMMANDS, COMMANDS, "O que faço, rotinas e casa"),
-            item(MIND, MIND, "Memórias, documentos e pesquisa"),
-            item(NEXUS, "Sincronização NEXUS", "Sua conta e seus aparelhos"),
+        new Section(SETTINGS, "Seu assistente",
+            item(SPEECH, SPEECH, "TITAN, microfone e GHOST ONE"),
+            item(MODULES, MODULES, "Agenda, tarefas, memória e rotinas"),
+            item(NEXUS, "Conta e NEXUS", "Conta e dispositivos")),
+        new Section(SETTINGS, "Controle",
             item(PRIVACY, PRIVACY, "Acessos, bloqueio e seus dados"),
-            item(DEVICE, DEVICE, "Versões, espaço e cópias"),
+            item(DEVICE, DEVICE, "Versões, espaço, cópias e aparência"),
             item(HELP, HELP, "Dúvidas, testes e informações")),
-        new Section(ASSISTANT, "",
-            item("Aparência", "Aparência", "Tema e animações"),
-            item(GHOST, "GHOST ONE", "Cápsula e expressões"),
-            item("Assistente do Android", "Assistente do Android", "Chamar o ELONEXT pelo próprio celular")),
+        new Section(MODULES, "",
+            item(AGENDA, "Agenda e lembretes", "Compromissos e avisos"),
+            item(TASKS, "Notas e listas", "Tarefas e anotações"),
+            locked(MEMORY, "Memória", "O que você pediu para guardar"),
+            item(COMMANDS, COMMANDS, "O que faço, rotinas e casa"),
+            item(MUSIC, "Música", "Tocar, pausar e trocar"),
+            item(APPS, "Aplicativos e mensagens", "Abrir pelo nome"),
+            item("Imagens", "Visão", "Imagens, vídeos e tela"),
+            item(MIND, MIND, "Seus arquivos, pesquisa e aprendizado")),
         new Section(SPEECH, "",
-            item("Voz", "Voz e fala", "Ouvir, responder e chamar pelo nome"),
-            item("Personalidade", "Personalidade", "Tom, tratamento e tamanho das respostas"),
-            locked("Minha voz", "Minha voz", "Para eu reconhecer quem fala")),
-        new Section("Voz", "",
-            item(WAKE_NAMES, WAKE_NAMES, "Quais ouço e gravação do seu")),
+            item(WAKE_NAMES, "Nome de chamada", "Quais ouço e gravação do seu"),
+            item("Voz", "Voz e fala", "Ouvir, responder e pronúncia"),
+            item(GHOST, "GHOST ONE", "Cápsula e expressões")),
+        new Section(SPEECH, "Mais opções",
+            item("Personalidade", "Personalidade", "Nome, tom e tamanho das respostas"),
+            locked("Minha voz", "Minha voz", "Para eu reconhecer quem fala"),
+            item("Assistente do Android", "Assistente do Android", "Chamar o ELONEXT pelo próprio celular")),
         new Section(COMMANDS, "",
             item("Ferramentas", "Comandos", "O que posso fazer neste celular"),
             item("Habilidades", "Comandos ensinados", "Testar, mudar e levar para outro celular"),
@@ -80,10 +78,9 @@ public final class Navigation {
             locked("Casa inteligente", "Casa inteligente", "Luzes, tomadas e cenas"),
             item("Execuções", "Histórico", "O que foi feito e quando")),
         new Section(MIND, "",
-            locked(MEMORY, "Memórias", "Ver, corrigir e apagar"),
-            locked("Aprendizado", "Aprendizado", "O que aprendi com você"),
             item("Biblioteca", "Meus documentos", "Importar, pesquisar e comparar"),
-            item("Pesquisa online", "Pesquisa online", "Só quando você autorizar")),
+            item("Pesquisa online", "Pesquisa e clima", "Só quando você autorizar"),
+            locked("Aprendizado", "Aprendizado", "O que aprendi com você")),
         new Section(PRIVACY, "",
             item("Permissões", "Permissões", "O que o Android deixa eu usar"),
             item("Privacidade", "Microfone e dados", "Desligar sensores e apagar dados"),
@@ -94,6 +91,7 @@ public final class Navigation {
             item("Atualizações", "Atualizações", "Versões novas do ELONEXT"),
             item(STORAGE, "Armazenamento", "Espaço usado e limpeza"),
             locked("Cópias", "Cópias de segurança", "Exportar, importar e restaurar"),
+            item("Aparência", "Aparência", "Tema e animações"),
             item("Desempenho", "Desempenho", "Economia, jogos e perfis")),
         new Section(HELP, "",
             item("Testar neste celular", "Testar neste celular", "Três minutos, falando comigo"),
@@ -107,13 +105,14 @@ public final class Navigation {
         if (screen == null) return HOME;
         if (TABS.contains(screen) || VOICE.equals(screen)) return screen;
         switch (screen) {
-            case "Central de controle": case "Módulos": return MODULES;   // the name of this tab until 0.17
+            case "Central de controle": case "Módulos": case "Capacidades": return MODULES;   // the names of this screen until 0.22
             case "Sistema": case "Configurações": return SETTINGS;
             case "Lembretes": case "Notas": return TASKS;
             case "Memória": return MEMORY;
             case "Modelos": case "Pacotes": return STORAGE;   // screens until 0.20
-            case "Conhecimento": return MIND;   // hubs until 0.22
-            case "Automações": return COMMANDS;
+            case "Conhecimento": case "Inteligência e memória": return MIND;   // hubs until 0.22
+            case "Automações": case "Comandos e automações": return COMMANDS;
+            case "Assistente": case "Voz e personalidade": return SPEECH;
             case "Identidade": case "Privacidade e dados": return PRIVACY;
             case "Avançado": return DEVICE;
             default: return find(screen) == null ? HOME : screen;
@@ -132,7 +131,7 @@ public final class Navigation {
         return out;
     }
 
-    public static boolean isHub(String screen) { return !TABS.contains(screen) && !"Voz".equals(screen) && !of(screen).isEmpty(); }     // Voz draws its own rows
+    public static boolean isHub(String screen) { return !TABS.contains(screen) && !of(screen).isEmpty(); }
 
     /** Where "back" goes when the screen was opened from outside: up one level, a tab to the home, the home out of the app (null). */
     public static String backFrom(String screen) {

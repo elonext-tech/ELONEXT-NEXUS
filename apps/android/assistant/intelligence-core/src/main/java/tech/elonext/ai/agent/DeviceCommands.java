@@ -48,7 +48,7 @@ public final class DeviceCommands {
 
     /** "mostra a conversa", "abre minhas memórias", "abre configurações", "fecha tudo": the ELONEXT's own screens. */
     private static final Pattern SCREEN = Pattern.compile("^(?:(?:abre|abra|abrir|mostra|mostre|mostrar|me mostra|quero ver|deixa eu ver|exibe|exibir) (?:a |as |o |os |minhas? |meus? |nossa )?"
-        + "(conversa|conversa escrita|chat|memorias|modelos|modulos|capacidades|ghost one|central|central de controle|configuracoes|ajustes|configuracoes do elonext|ajustes do elonext|biblioteca|pacotes(?: de conhecimento)?|diagnostico|aprendizado|agentes|privacidade)"
+        + "(conversa|conversa escrita|chat|memorias|modelos|modulos|capacidades|recursos|ghost one|central|central de controle|configuracoes|ajustes|configuracoes do elonext|ajustes do elonext|biblioteca|pacotes(?: de conhecimento)?|diagnostico|aprendizado|agentes|privacidade)"
         + "|(fecha tudo|feche tudo|fechar tudo|fecha a conversa|fecha a central|fecha as configuracoes|fecha isso|volta (?:para|pra|pro|ao) (?:o |a )?(?:inicio|tela inicial|principal)|tela inicial))$");
 
     // ---- IA PRO: direct phone actions. Free text (place, title, message) is matched on the text without digit conversion.
@@ -100,7 +100,7 @@ public final class DeviceCommands {
             case "aprendizado": return "Aprendizado";
             case "agentes": return "Agentes";
             case "privacidade": return "Privacidade";
-            default: return word.startsWith("pacotes") ? "Armazenamento" : word.startsWith("central") || word.equals("modulos") || word.equals("capacidades") ? "Capacidades" : word.equals("ghost one") ? "GHOST ONE" : "Ajustes";
+            default: return word.startsWith("pacotes") ? "Armazenamento" : word.startsWith("central") || word.equals("modulos") || word.equals("capacidades") || word.equals("recursos") ? "Recursos" : word.equals("ghost one") ? "GHOST ONE" : "Ajustes";
         }
     }
 
@@ -603,7 +603,7 @@ public final class DeviceCommands {
     private static final String HEARD_OPEN = "abr[aeiou]|abri[ouv]|abrir|abriiu|abrio|abra?em?|a bri|aria|abrimos|abre se";
     private static final Pattern MISHEARD_OPEN = Pattern.compile("^(.{0,24}?)\\b(?:" + HEARD_OPEN + ") (?:(?:ai|la|logo|(?:para|pra) mim|so) )?(?:(?:o|a|os|as|um|uma|no|na|u|ao) )?(?:(?:meu|minha) )?(?:(?:app|aplicativo) )?(?:d[oa] )?([a-z0-9][a-z0-9 .+&-]{0,40}?)(?: (?:ai|agora|logo|(?:para|pra) mim|por favor|por gentileza))*$");
     /** What may come before the order: a call, courtesy, or the assistant's name as the recognizer spells it. */
-    private static final Pattern CALLED = Pattern.compile("^(?:(?:ei|hey|oi|ai|ola|ok|entao|agora|por favor|it|i t|e t|et|e te|te|i te|aite|ite|[a-z]*(?:lon|lun|eun|eon|nex|nes|nec)[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|p?elo[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|elock|elooneste|euneste|eloneque|jarvis|javis)[ ,.]*)*$");
+    private static final Pattern CALLED = Pattern.compile("^(?:(?:ei|hey|oi|ai|ola|ok|entao|agora|por favor|it|i t|e t|et|e te|te|i te|aite|ite|[a-z]*(?:lon|lun|eun|eon|nex|nes|nec)[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|p?elo[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|elock|elooneste|euneste|eloneque|dante|jarvis|javis)[ ,.]*)*$");
     private static final Map<String, String> HEARD_VERB = new HashMap<>();
     static {
         for (String w : new String[] {"acendi", "acendeu", "acendia"}) HEARD_VERB.put(w, "acende");

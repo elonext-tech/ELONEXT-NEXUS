@@ -10,7 +10,7 @@ import tech.elonext.ai.design.Navigation;
 import tech.elonext.ai.voice.WakeWord;
 import java.util.List;
 
-/** Ajustes › Voz e personalidade › Voz e fala › Nomes que me chamam: what wakes the assistant today, name by name, and the three recordings of a name of the owner. */
+/** Ajustes › Voz e segundo plano › Nome de chamada: what wakes the assistant today, name by name, and the three recordings of a name of the owner. */
 final class WakeNamesScreen {
     private WakeNamesScreen() {}
 
@@ -36,7 +36,7 @@ final class WakeNamesScreen {
         step.setVisibility(View.GONE);
         step.setId(STEP);
         step.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        Ui.add(col, Ui.card(a, Ui.body(a, "Com o assistente ativado, diga um destes nomes e eu respondo. Nome curto acerta menos; gravar a sua voz ajuda.")));
+        Ui.intro(col, null, "Com o assistente ativado, diga um destes nomes e eu respondo. Nome curto acerta menos; gravar a sua voz ajuda.");
         col.addView(step);
         for (String n : names(core)) row(a, core, col, step, n);
         col.addView(Ui.section(a, "Outro nome"));
@@ -64,7 +64,7 @@ final class WakeNamesScreen {
             core.prefs.edit().putString("voice_wake", String.join(", ", left)).apply();
             a.refresh();
         })), "Tirar o nome " + n);
-        Ui.add(col, Ui.card(a, Ui.label(a, n), Ui.muted(a, how.isEmpty() ? NEEDS : how), Ui.actions(a, record, out)));
+        Ui.add(col, Ui.entry(a, Ui.label(a, n), Ui.muted(a, how.isEmpty() ? NEEDS : how), Ui.actions(a, record, out)));
     }
 
     private static View named(View v, String spoken) { v.setContentDescription(spoken); return v; }

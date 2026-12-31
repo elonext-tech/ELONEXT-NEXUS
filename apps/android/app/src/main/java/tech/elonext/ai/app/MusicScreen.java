@@ -55,7 +55,7 @@ final class MusicScreen {
         col.addView(keys, kp);
         Ui.add(col, Ui.wide(a, R.drawable.ic_music, "Abrir tocador", v -> {
             try { a.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-            catch (ActivityNotFoundException | SecurityException e) { a.toast("Nenhum tocador de música respondeu. Abra o seu em Capacidades › Aplicativos."); }
+            catch (ActivityNotFoundException | SecurityException e) { a.toast("Nenhum tocador de música respondeu. Abra o seu em Ajustes › Recursos › Aplicativos e mensagens."); }
         }));
         col.addView(Ui.muted(a, "O nome da faixa e a duração não aparecem: o Android só os mostra a quem lê as notificações, e o ELONEXT não pede esse acesso."));
         return root[0];

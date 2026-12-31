@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.0
+
+- Visual novo. Início limpo, com o robô, um botão para falar e um campo para escrever. A barra tem três abas: Início, Conversa e Ajustes.
+- O que ficava em Capacidades está em Ajustes › Recursos. Nenhuma tela saiu; os nomes antigos continuam abrindo o lugar certo.
+- Listas simples no lugar dos cartões, e a resposta da conversa direto na página, ao lado do robô.
+- O assistente passa a se chamar Dante. Quem já escolheu outro nome fica com ele. Elonext, IT, Jarvis e Javis continuam chamando.
+- "Dante" ainda não vem pronto no detector de nomes: onde o celular não o reconhece sozinho, o aplicativo pede três gravações, uma vez.
+- Primeira configuração em três passos. Cidade e clima do "Bom dia" agora ficam em Ajustes › Recursos › Documentos e pesquisa.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.5
 
 - GHOST ONE em vidro: a resposta, o rascunho e a confirmação aparecem num painel com o robô, sobre o aplicativo aberto, sem passar de um quinto da altura da tela. O desfoque do fundo só existe onde o Android oferece; nos outros o painel é quase sólido.

@@ -340,7 +340,7 @@ public final class Intelligence implements AutoCloseable {
         Personality before = personality;
         Personality next = StyleFeedback.apply(before, c);
         if (next == null)
-            return reply(req, t0, Response.Route.RULE, "Já estou usando " + StyleFeedback.describe(before, c.dimension) + ". Dá para ajustar também em Capacidades › Assistente › Personalidade.", "style", 1, null, null);
+            return reply(req, t0, Response.Route.RULE, "Já estou usando " + StyleFeedback.describe(before, c.dimension) + ". Dá para ajustar também em Ajustes › Voz e segundo plano › Personalidade.", "style", 1, null, null);
         String what = StyleFeedback.describe(next, c.dimension);
         synchronized (this) {
             List<Map<String, Object>> steps = styleLog();
@@ -351,7 +351,7 @@ public final class Intelligence implements AutoCloseable {
             setPersonality(next);
         }
         audit.record("personality", req.client, "estilo ajustado pela conversa: " + what);
-        return reply(req, t0, Response.Route.RULE, "Combinado: daqui para frente, " + what + ". Para voltar, diga \"volte ao estilo anterior\" ou mude em Capacidades › Assistente › Personalidade.", "style", 1, null, null);
+        return reply(req, t0, Response.Route.RULE, "Combinado: daqui para frente, " + what + ". Para voltar, diga \"volte ao estilo anterior\" ou mude em Ajustes › Voz e segundo plano › Personalidade.", "style", 1, null, null);
     }
 
     public void cancel() {
@@ -2355,10 +2355,10 @@ public final class Intelligence implements AutoCloseable {
     private static final Pattern PROJECTS_Q = Pattern.compile("^(?:quais|qual|que) (?:sao |e |eh )?(?:os )?(?:meus|meu) projetos?\\b.*|^em (?:que|quais) projetos? (?:eu )?(?:trabalho|estou trabalhando|to trabalhando)\\b.*|^(?:voce sabe|vc sabe) (?:quais sao )?(?:os )?meus projetos\\b.*");
     private static final Pattern RECALL_MY = Pattern.compile("^(?:qual (?:e |eh )?|quais (?:sao )?|como (?:e |se chama )?|onde (?:e |fica )?|quem (?:e )?|voce (?:lembra|sabe) (?:qual (?:e )?|do |da |de )?)(?:o |a |os |as )?(?:meu|minha|meus|minhas|o nome d[oa] minha|o nome d[oa] meu) ([a-z ]{2,40}?)$");
 
-    private static final Pattern MEANING_Q = Pattern.compile("^(?:(?:e|mas|me diz|me diga|sabe|vc sabe|voce sabe|it|elonext|jarvis)\\s+)*(?:(?:o\\s+)?que|oq|oque|qual)\\s+(?:e\\s+que\\s+)?(?:significa|significam|quer dizer|o significado de|e o significado de)\\s+(?:isso\\s+)?(?:a\\s+(?:palavra|sigla|giria|expressao|abreviacao)\\s+)?(.{1,40}?)(?:\\s+mesmo)?$");
+    private static final Pattern MEANING_Q = Pattern.compile("^(?:(?:e|mas|me diz|me diga|sabe|vc sabe|voce sabe|it|elonext|dante|jarvis)\\s+)*(?:(?:o\\s+)?que|oq|oque|qual)\\s+(?:e\\s+que\\s+)?(?:significa|significam|quer dizer|o significado de|e o significado de)\\s+(?:isso\\s+)?(?:a\\s+(?:palavra|sigla|giria|expressao|abreviacao)\\s+)?(.{1,40}?)(?:\\s+mesmo)?$");
     /** "FGTS significa oq?": the same question with the question word at the end. */
     private static final Pattern MEANING_LAST = Pattern.compile("^(.{2,40}?) (?:significa|quer dizer) (?:o que|oq|oque|q)(?: mesmo)?$");
-    private static final Pattern PRESENCE = Pattern.compile("^(?:oi |ola |ei |e ai )?(?:(?:elonext|it|jarvis) )?(?:(?:voce |ainda )*(?:esta|ta) (?:ai|online|ouvindo|me ouvindo|escutando|me escutando|acordado|funcionando)|(?:voce )?me (?:ouve|escuta)|tem alguem ai)(?: ainda)?$");
+    private static final Pattern PRESENCE = Pattern.compile("^(?:oi |ola |ei |e ai )?(?:(?:elonext|dante|it|jarvis) )?(?:(?:voce |ainda )*(?:esta|ta) (?:ai|online|ouvindo|me ouvindo|escutando|me escutando|acordado|funcionando)|(?:voce )?me (?:ouve|escuta)|tem alguem ai)(?: ainda)?$");
     private static final Pattern ASSENT = Pattern.compile("^(?:beleza|blz|ok|okay|verdade|e verdade|entendi|ata|ah ta|ah esta|tranquilo|de boa|pode crer|tamo junto|combinado|fechado|ta bom|esta bom)$");
     private static final Pattern LEAVING = Pattern.compile("^(?:(?:ja )?(?:estou|to|vou|tou) (?:indo|saindo|nessa)(?: embora| nessa)?|(?:(?:falou|fui|tchau|ate (?:mais|logo|amanha|depois))(?:[ ,]+(?:e )?(?=[a-z])|$))+|ja volto|volto ja)$");
     private static final Pattern BARE_WHY = Pattern.compile("^(?:mas )?(?:por que|porque|por que nao|como assim|quem|onde|quando|qual|quanto|o que)$");

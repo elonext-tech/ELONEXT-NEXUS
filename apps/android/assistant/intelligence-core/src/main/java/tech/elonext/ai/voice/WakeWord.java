@@ -25,7 +25,9 @@ public final class WakeWord {
     }
 
     /** The names the assistant answers to unless the owner chose others. */
-    public static final String DEFAULT_NAMES = "Elonext, IT, Jarvis, Javis";
+    public static final String DEFAULT_NAMES = "Dante, Elonext, IT, Jarvis, Javis";
+    /** What the first setup saved for who changed nothing, until 0.22: the same as having no choice. */
+    private static final String FORMER_NAMES = "Elonext, IT, Jarvis, Javis";
 
     /** One accepted name with the tolerance its length allows. */
     private static final class Name {
@@ -82,7 +84,7 @@ public final class WakeWord {
     /** The names of a comma-separated list, trimmed and without repetition; the default names when there is none. */
     public static List<String> names(String csv) {
         java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
-        for (String n : (csv == null ? "" : csv).split("[,;\\n]")) {
+        for (String n : (csv == null || FORMER_NAMES.equals(csv.trim()) ? "" : csv).split("[,;\\n]")) {
             String folded = String.join(" ", Text.words(n));
             if (!folded.isEmpty() && !out.containsKey(folded)) out.put(folded, n.trim());
         }

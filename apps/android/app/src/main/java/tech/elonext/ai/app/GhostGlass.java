@@ -131,8 +131,9 @@ final class GhostGlass {
     }
 
     void shut(View.OnClickListener l) {
-        Button b = dark("Fechar", l);
-        head.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(c, GlassPanel.TARGET)));
+        android.widget.ImageView b = Ui.plainIcon(c, R.drawable.ic_close, "Fechar", l);
+        b.setImageTintList(android.content.res.ColorStateList.valueOf(Palette.IVORY));
+        head.addView(b, new LinearLayout.LayoutParams(Ui.dp(c, GlassPanel.TARGET), Ui.dp(c, GlassPanel.TARGET)));
     }
 
     void alert() { card.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE); }

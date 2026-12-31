@@ -8,7 +8,7 @@ import java.util.List;
 import tech.elonext.ai.vision.owner.OwnerConsent;
 
 /**
- * Capacidades › Identidade › Meu rosto: the voluntary face enrollment, its consent and its erasure. Behind the
+ * Ajustes › Privacidade e permissões › Meu rosto: the voluntary face enrollment, its consent and its erasure. Behind the
  * Control Center lock like "Minha voz". Nothing here unlocks anything; the lock stays the Android biometrics or PIN.
  */
 final class OwnerFaceScreen {

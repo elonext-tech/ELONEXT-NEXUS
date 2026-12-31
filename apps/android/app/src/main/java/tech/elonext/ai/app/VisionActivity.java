@@ -452,7 +452,7 @@ public final class VisionActivity extends Activity implements TextureView.Surfac
     /** Starts the enrollment once the front camera is on: consent first, the model installed, then five taps. */
     private void beginEnrollment() {
         String why = null;
-        if (consentAt <= 0) why = "O cadastro do rosto começa em Capacidades › Identidade › Meu rosto, depois que você concorda.";
+        if (consentAt <= 0) why = "O cadastro do rosto começa em Ajustes › Privacidade e permissões › Meu rosto, depois que você concorda.";
         else if (new OwnerRecognition(core).model() == null) why = ModelNames.absent(ModelNames.FACE);
         if (why != null) { action = "look"; state.setText(why); String w = why; core.ioThread.execute(() -> VisionAnswer.speak(core, w)); rest(); return; }
         enrolling = new OwnerEnrollment(OwnerConsent.given(consentAt), OwnerRecognition.modelId(new OwnerRecognition(core).model()), OwnerEnrollment.SAMPLES);
@@ -486,7 +486,7 @@ public final class VisionActivity extends Activity implements TextureView.Surfac
                     OwnerProfile p = en.finish(System.currentTimeMillis());
                     try { owner.store.save(p); } finally { p.wipe(); }
                     core.ai.audit.record("vision", "app", "rosto do dono cadastrado com consentimento (versão " + OwnerConsent.VERSION + "): " + OwnerEnrollment.SAMPLES + " vetores cifrados, nenhuma foto");
-                    text = "Pronto, seu rosto está cadastrado. Quando você disser \"olha para mim\", eu digo se reconheço você. Para apagar, vá em Capacidades › Identidade › Meu rosto.";
+                    text = "Pronto, seu rosto está cadastrado. Quando você disser \"olha para mim\", eu digo se reconheço você. Para apagar, vá em Ajustes › Privacidade e permissões › Meu rosto.";
                     done = true;
                 }
             } catch (IllegalStateException e) {

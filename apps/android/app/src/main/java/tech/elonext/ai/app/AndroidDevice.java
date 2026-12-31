@@ -387,8 +387,8 @@ final class AndroidDevice implements DeviceCommands.Executor {
                 // Settings screens belong to the system; resolveActivity can miss them under package visibility, so try and catch.
                 try {
                     start(new Intent(settingsAction(c.arg("panel"), c.arg("state") != null)));
-                    if (c.arg("note") != null) return new DeviceCommands.Result(true, c.arg("note") + ("não perturbe".equals(c.arg("panel")) && !context.getSystemService(android.app.NotificationManager.class).isNotificationPolicyAccessGranted() ? " Para eu mesmo mudar, libere \"Não perturbe\" em Capacidades › Permissões." : ""));   // "liga o wifi": the switch is the owner's tap
-                    if ("brilho".equals(c.arg("panel"))) return new DeviceCommands.Result(true, "O brilho é você que ajusta: abri os ajustes da tela." + (android.provider.Settings.System.canWrite(context) ? "" : " Para eu mesmo ajustar, libere \"Ajustar o brilho\" em Capacidades › Permissões."));
+                    if (c.arg("note") != null) return new DeviceCommands.Result(true, c.arg("note") + ("não perturbe".equals(c.arg("panel")) && !context.getSystemService(android.app.NotificationManager.class).isNotificationPolicyAccessGranted() ? " Para eu mesmo mudar, libere \"Não perturbe\" em Ajustes › Privacidade e permissões › Permissões." : ""));   // "liga o wifi": the switch is the owner's tap
+                    if ("brilho".equals(c.arg("panel"))) return new DeviceCommands.Result(true, "O brilho é você que ajusta: abri os ajustes da tela." + (android.provider.Settings.System.canWrite(context) ? "" : " Para eu mesmo ajustar, libere \"Ajustar o brilho\" em Ajustes › Privacidade e permissões › Permissões."));
                     return new DeviceCommands.Result(true, "Abri " + c.describe().substring("abrir ".length()) + ".");
                 } catch (ActivityNotFoundException | SecurityException e) {
                     try {

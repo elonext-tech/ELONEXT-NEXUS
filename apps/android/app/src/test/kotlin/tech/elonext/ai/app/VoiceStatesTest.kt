@@ -510,7 +510,7 @@ class VoiceStatesTest {
             p.assistantName = "Amora"; core.ai.setPersonality(p); assertTrue("o nome escolhido não é ouvido e ninguém avisou", a.teachName())
             p.assistantName = "Jarvis"; core.ai.setPersonality(p); assertFalse(a.teachName())
         } finally { p.assistantName = before; core.ai.setPersonality(p) }
-        assertEquals("Voz", tech.elonext.ai.design.Navigation.backFrom(WakeNamesScreen.SCREEN))
+        assertEquals("Voz e segundo plano", tech.elonext.ai.design.Navigation.backFrom(WakeNamesScreen.SCREEN))
     }
 
     private companion object { const val PACK = "parakeet-v3-compacto" }

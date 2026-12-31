@@ -44,6 +44,10 @@ def por_modelos(a, pasta):
     a.sh("chown", "-R", dono + ":" + dono, casa + "/files"); a.sh("chcon", "-R", a.sh("stat", "-c", "%C", casa).strip(), casa + "/files", prazo=120)     # a etiqueta desta instalação; restorecon às vezes põe a de uma anterior
 
 
+def configurar(a):
+    a.tocar("Continuar sem conectar", segundos=60); a.tocar("Continuar", segundos=20); a.tocar("Concluir sem ativar", segundos=20)
+
+
 def pronto(a):
     """Configurado, com voz e com os acessos: o ponto de partida das provas de voz."""
     a.acordar()
@@ -51,7 +55,7 @@ def pronto(a):
     e = a.estado()
     if not e["configurado"]:
         a.abrir()
-        a.tocar("Pular tudo", segundos=40)
+        configurar(a)
         exigir(a.esperar(lambda: a.estado()["configurado"], 15), "a configuração não terminou")
     # "ouve" também vale pelo reconhecedor do próprio Android, que algumas imagens trazem: as provas precisam do detector e da voz de teste.
     tem = lambda: (lambda x: x["ouve_o_nome"] and x["voz_propria"] and x["ouvido_proprio"])(a.estado())
@@ -120,7 +124,7 @@ def instalacao(a):
     r = a.adb("install", a.novo, prazo=300)
     exigir("Success" in r, "não instalou: " + r[-200:])
     a.abrir()
-    exigir(a.achar("Continuar", segundos=60), "a primeira tela não apareceu")
+    exigir(a.achar("Continuar sem conectar", segundos=60), "a primeira tela não apareceu")
     a.foto("primeira-tela")
     pasta = os.path.dirname(re.search(r"package:(\S+)", a.sh("pm", "path", PACOTE))[1])
     return "aberto; ocupa %s MB com as bibliotecas dos dois processadores, só nesta edição de emulador" % (int(a.sh("du", "-sk", pasta).split()[0]) // 1024)
@@ -129,12 +133,11 @@ def instalacao(a):
 @prova("Primeira configuração até o fim")
 def configuracao(a):
     a.sh("pm", "clear", PACOTE); a.abrir()
-    a.tocar("Liberar o microfone", segundos=60, rolar=True)
-    a.tocar(*a.PERMITIR, segundos=20, rolar=False)
-    for passo in range(1, 7):
-        exigir(a.achar("Passo %d de 6" % passo, segundos=30), "parou antes do passo %d" % passo)
+    for passo, botao in enumerate(("Continuar sem conectar", "Continuar", "Concluir sem ativar"), 1):
+        exigir(a.achar("Passo %d de 3" % passo, segundos=60), "parou antes do passo %d" % passo)
+        if passo == 2: a.tocar("Microfone", rolar=False); a.tocar(*a.PERMITIR, segundos=20, rolar=False); a.achar("Passo 2 de 3")
         a.foto("passo-%d" % passo)
-        a.tocar("Concluir" if passo == 6 else "Continuar")
+        a.tocar(botao)
     exigir(a.esperar(lambda: a.estado()["configurado"], 15), "chegou ao fim e não guardou")
     a.foto("fim")
     exigir("granted=true" in "".join(l for l in a.sh("dumpsys", "package", PACOTE).splitlines() if "RECORD_AUDIO: granted" in l), "o microfone não ficou permitido")
@@ -449,7 +452,7 @@ def abertura(a):
 def fluidez(a):
     pronto(a); desligar(a); a.abrir(); time.sleep(4); a.sh("dumpsys", "gfxinfo", PACOTE, "reset")
     largura, altura = (int(x) for x in re.findall(r"(\d+)x(\d+)", a.sh("wm", "size"))[-1]); x = largura // 2
-    for tela in ("Capacidades", "Ajustes", "Conversa", "Início"):
+    for tela in ("Ajustes", "Conversa", "Início"):
         a.tocar(tela, rolar=False)
         for de, para in ((7, 3), (7, 3), (3, 7), (3, 7)): a.sh("input", "swipe", x, altura * de // 10, x, altura * para // 10, 250); time.sleep(0.6)
     bruto = a.sh("dumpsys", "gfxinfo", PACOTE); a.anotar("gfxinfo.txt", bruto); q = L.quadros(bruto)

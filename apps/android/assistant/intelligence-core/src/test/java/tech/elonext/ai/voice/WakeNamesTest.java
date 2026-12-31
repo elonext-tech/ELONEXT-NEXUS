@@ -74,7 +74,11 @@ class WakeNamesTest {
 
     @Test
     void theStoredPreferenceAcceptsOneNameOrAList() {
-        assertEquals(Arrays.asList("Elonext", "IT", "Jarvis", "Javis"), WakeWord.names(null));
+        assertEquals(Arrays.asList("Dante", "Elonext", "IT", "Jarvis", "Javis"), WakeWord.names(null));
+        assertEquals(WakeWord.names(null), WakeWord.names("Elonext, IT, Jarvis, Javis"), "gravado pela configuração de quem não escolheu");
+        assertEquals(Arrays.asList("Jarvis", "IT"), WakeWord.names("Jarvis, IT"), "a escolha do dono fica");
+        assertEquals("abre o zap", WakeWord.fromList(null).find("Dante, abre o zap").command);
+        for (String no : new String[] {"antes de sair", "adiante o relógio", "o Dante chegou", "durante a noite"}) assertFalse(WakeWord.fromList(null).find(no).found, no);
         assertEquals(WakeWord.names(null), WakeWord.names("  "));
         assertEquals(Collections.singletonList("Aurora"), WakeWord.names("Aurora"));
         assertEquals(Arrays.asList("Aurora", "it"), WakeWord.names(" Aurora , it,, aurora;IT "));

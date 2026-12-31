@@ -355,7 +355,7 @@ final class VoiceStack {
         for (String n : all) if (ears.first(false) != null || (s != null ? s.names().contains(n) : !howCalled(n).isEmpty())) l.add(n);
         return String.join(", ", l.isEmpty() ? all : l);
     }
-    /** The names that wake it, as the owner reads them ("Elonext, IT, Jarvis, Javis"). */
+    /** The names that wake it, as the owner reads them ("Dante, Elonext, IT"). */
     String wakeNames() { return String.join(", ", WakeWord.names(prefs.getString("voice_wake", null))); }
     /** Who speaks is answered by voice, until the owner turns on the silent mode. */
     boolean spokenAnswers() { return prefs.getBoolean("voice_speak", true); }
@@ -441,7 +441,7 @@ final class VoiceStack {
         return pack.missing() == null ? "o microfone não está pronto" : pack.missing();
     }
 
-    static final String CALL_NEEDS_PACK = "Este nome precisa da sua gravação: grave 3 vezes em Ajustes › Voz e personalidade › Voz e fala.";
+    static final String CALL_NEEDS_PACK = "Este nome precisa da sua gravação: grave 3 vezes em Ajustes › Voz e segundo plano › Nome de chamada.";
 
     private WakeSpotter spotter() {
         synchronized (speechLock) {
@@ -1195,7 +1195,7 @@ final class VoiceStack {
         boolean over = asr.failures >= 3;
         if (dictation == null && over) {
             asr.failures = 0;
-            view.onError("Ouvi, mas a parte que entende a fala não está funcionando agora. Abra Ajustes › Voz e personalidade › Voz e fala, ou escreva o pedido.");
+            view.onError("Ouvi, mas a parte que entende a fala não está funcionando agora. Abra Ajustes › Voz e segundo plano › Voz e fala, ou escreva o pedido.");
             stop();
             view.onState("o reconhecimento parou");
             return;
@@ -1480,7 +1480,7 @@ final class VoiceStack {
     private void calledAndDeaf() {
         Listener l = listener;
         if (l != null) l.endSession();
-        String why = "Ouvi você me chamar, mas ainda não entendo o pedido. " + (phoneCanHelp() ? "Permita o reconhecimento do celular em Ajustes › Voz e personalidade › Voz e fala" : "Ligue \"Transcrever minha voz pela NEXUS\" em Ajustes › Sincronização NEXUS") + ", ou escreva para mim.";
+        String why = "Ouvi você me chamar, mas ainda não entendo o pedido. " + (phoneCanHelp() ? "Permita o reconhecimento do celular em Ajustes › Voz e segundo plano › Voz e fala" : "Ligue \"Transcrever minha voz pela NEXUS\" em Ajustes › Conta e NEXUS") + ", ou escreva para mim.";
         view.onError(why);
         if (!spokenAnswers() || busy || speaking()) return;
         SpokenOutput out = mouthSoon();

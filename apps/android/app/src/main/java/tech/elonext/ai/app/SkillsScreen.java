@@ -16,7 +16,7 @@ import tech.elonext.ai.agent.Routines;
 import tech.elonext.ai.agent.Skills;
 
 /**
- * Capacidades › Automações › Comandos ensinados: everything the owner taught in one list, with what each one needs, a trial
+ * Ajustes › Recursos › Rotinas e comandos › Comandos ensinados: everything the owner taught in one list, with what each one needs, a trial
  * that carries nothing out, earlier versions and the file to take them elsewhere; below, what was left halfway and the
  * rules for speaking first. The same things can be asked by voice.
  */

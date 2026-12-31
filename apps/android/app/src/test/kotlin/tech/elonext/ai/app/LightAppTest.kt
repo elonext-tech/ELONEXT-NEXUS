@@ -70,10 +70,10 @@ class LightAppTest {
         assertEquals(NexusLink.OFF, core.nexus.link())
         assertTrue("$seen", "Desconectado" in seen && seen.any { it.equals("Conectar à NEXUS", true) })
         assertFalse("$seen", "Ativo" in seen)
-        core.prefs.edit().putInt("setup_step", 5).commit()
+        core.prefs.edit().putInt("setup_step", 0).commit()
         a.show(Navigation.SETUP); settle()
         seen = texts(a.window.decorView)
-        assertTrue("$seen", "Desconectado" in seen && seen.any { it.equals("Conectar à NEXUS", true) } && seen.any { it.equals("Concluir", true) })
+        assertTrue("$seen", "Conectar com Google" in seen && "Continuar sem conectar" in seen)
         core.prefs.edit().remove("setup_step").commit()
     }
 
