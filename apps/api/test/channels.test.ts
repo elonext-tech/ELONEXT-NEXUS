@@ -7,7 +7,7 @@ const met = { json: { properties: { meta: { updated_at: new Date().toISOString()
 const MAIL = 'teste@exemplo.com'; let n: Nexus, tester: string, other: string, headers: Record<string, string>;
 const tick = async (): Promise<void> => { await (await n.mf.getWorker()).scheduled({ cron: '*/2 * * * *' } as any); };
 const enter = async (sub: string, email?: string, o: object = {}) => (await n.call('POST', '/v1/devices/register', { platform: 'android', invite: SECRETS.INVITE_CODE, id_token: login(sub, email, o) })).json.token as string;
-const sees = async (token: string) => (await n.call('GET', '/v1/account', undefined, { token })).json, act = (body: object) => n.call('POST', '/admin/v1/channels', body, { headers }), clima = async (t: string) => (await n.ask(t, 'clima em Itajaí')).json.citations?.[0]?.source ?? null;
+const sees = async (token: string) => (await n.call('GET', '/v1/account', undefined, { token })).json, act = (body: object) => n.call('POST', '/admin/v1/channels', body, { headers }), clima = async (t: string) => (await n.ask(t, 'clima em Itajaí')).json.text.includes('MET Norway') ? 'MET Norway' : null;
 beforeAll(async () => {
   n = await Nexus.start({ FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: 'AIza' + 'a'.repeat(35), BETA_EMAIL: MAIL, FLAGS_TTL_MS: '0' });
   n.net = (u, b) => (u.pathname.endsWith('accounts:lookup') ? { json: { users: [{ localId: JSON.parse(Buffer.from(b.idToken.split('.')[1], 'base64url').toString()).sub, validSince: '1' }] } } : u.hostname === 'api.met.no' ? met : u.hostname === 'www.googleapis.com' ? { json: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] } } : { status: 503 });
@@ -21,7 +21,7 @@ test('só o login Google verificado, com o UID fixado, entra no Beta', async () 
   expect((await n.call('PATCH', '/v1/account', { channel: 'beta' }, { token: other })).status).toBe(400); expect((await n.call('GET', '/admin/v1/channels', undefined, { token: tester })).status).toBe(401);   // Beta não abre o painel
 });
 test('o recurso novo chega sozinho ao Beta e a mais ninguém', async () => {
-  await tick(); await tick(); const v = (await n.call('GET', '/admin/v1/channels', undefined, { headers })).json; expect(v).toMatchObject({ beta: { revision: 1, features: ['clima.1'] }, stable: { revision: 0, features: [] }, tester: { known: true } }); expect(v.revisions).toHaveLength(1); expect(JSON.stringify(v)).not.toContain(MAIL);
+  await tick(); await tick(); const v = (await n.call('GET', '/admin/v1/channels', undefined, { headers })).json; expect(v).toMatchObject({ beta: { revision: 1, features: ['cargos.1', 'clima.1', 'gemini.1', 'pesquisa.1'] }, stable: { revision: 0, features: [] }, tester: { known: true } }); expect(v.revisions).toHaveLength(1); expect(JSON.stringify(v)).not.toContain(MAIL);
   expect(await clima(tester)).toBe('MET Norway'); expect(await clima(other)).toBeNull();
 });
 test('a conta de teste pergunta pela revisão e relata erro na conversa; para os outros é pergunta comum', async () => {

@@ -4,6 +4,11 @@
 
 - GHOST ONE ganhou 24 movimentos novos na cápsula sobre os outros aplicativos: pisca, comemora a resposta com fonte, avisa lembrete e volta da rede, descansa depois de uma hora sem uso. Cada um segue algo que aconteceu; microfone, fala, confirmação e erro continuam aparecendo na hora.
 - "Ver todas as animações" mostra os estados e os movimentos novos.
+- Voz: quando o reconhecimento do celular ouve e não entende nada, o mesmo pedido passa ao próximo, até a NEXUS (se você permitiu). Antes parava em "Não entendi. Pode repetir?".
+- Depois de dois pedidos sem entender, o aplicativo oferece a transcrição pela NEXUS.
+- Quem é o presidente, tempo, preço e notícia são perguntados à NEXUS primeiro, e a resposta não fica guardada como se valesse para sempre.
+- "Quantos app tenho no celular" conta os aplicativos.
+- A tela só diz "Pronto. É só chamar" quando o nome escolhido pode mesmo ser ouvido; senão, diz que falta gravar o nome.
 
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.2
 

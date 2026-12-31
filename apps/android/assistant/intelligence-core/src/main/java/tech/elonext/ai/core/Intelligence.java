@@ -1144,6 +1144,13 @@ public final class Intelligence implements AutoCloseable {
         // 6b. Nothing in the own library: the offline knowledge packs (encyclopedic), for questions only.
         // A short topic ("dispersão de Rayleigh") or a knowledge request is looked up too, not only questions.
         boolean asks = isQuestion(original, norm) || TELL.matcher(norm).matches() || Intents.KNOWLEDGE.equals(intent) || topic(original, norm, intent);
+        // 6a0. What changes with time is asked to the central first: the text that came in the app only sends the person elsewhere.
+        boolean asked = false;
+        if (evidence.isEmpty() && changes(norm) && far(req, original, norm, asks)) {
+            asked = true;
+            Object got = central(req, sink, t0, original, norm, intent, pred);
+            if (got instanceof Response) return (Response) got;
+        }
         // 6a. Knowledge acquired before (etapa 52): offline, cited with the original source and its date.
         if (evidence.isEmpty() && asks && req.can(Request.KNOWLEDGE_READ)) {
             tech.elonext.ai.knowledge.AcquiredKnowledge.Entry known = acquired.lookup(norm);
@@ -1152,7 +1159,7 @@ public final class Intelligence implements AutoCloseable {
             if (known != null && tech.elonext.ai.knowledge.AcquiredKnowledge.OFFLINE.equals(known.sourceKind) && known.sourceDate != null)
                 for (tech.elonext.ai.knowledge.packs.KnowledgePacks.Pack p : packs.list())
                     if (p.snapshot != null && p.snapshot.compareTo(known.sourceDate) > 0) stale = true;
-            if (known != null && !stale) evidence = Collections.singletonList(tech.elonext.ai.knowledge.AcquiredKnowledge.asEvidence(known));
+            if (known != null && !stale && !(changes(norm) && tech.elonext.ai.knowledge.AcquiredKnowledge.ONLINE.equals(known.sourceKind))) evidence = Collections.singletonList(tech.elonext.ai.knowledge.AcquiredKnowledge.asEvidence(known));
         }
         // T67: a reviewed text that answers by itself wins below anyway (6b2), so it is looked for before the encyclopedia:
         // searching gigabytes, the embedder and the reranker cost seconds on the phone and changed nothing in that answer.
@@ -1197,37 +1204,12 @@ public final class Intelligence implements AutoCloseable {
             else if (own && asks) evidence = tech.elonext.ai.knowledge.Sources.join(evidence, direct ? topics : Collections.<KnowledgeBase.Evidence>emptyList(), packs.search(original, 1), 4);
         }
         // 6c0. The owner's central, connected once by the owner: no question again for each lookup. Only the question goes, redacted.
-        if (evidence.isEmpty() && asks && req.owner() && req.can(Request.KNOWLEDGE_READ) && central != null && central.ready() && !Answers.aboutOwnDocuments(norm)
-                && original.length() <= 400 && tech.elonext.ai.language.Translator.parse(original) == null) {   // a long text or a translation goes whole, below
-            tech.elonext.ai.knowledge.CentralSource.Answer far;
-            turn.asked = true;
-            try { far = askCentral(original, norm, sink); }
-            catch (java.util.concurrent.CancellationException e) { return reply(req, t0, Response.Route.ERROR, "Cancelado.", Intents.KNOWLEDGE, 1, null, null); }
-            if (far != null) {
-                if ("ask".equals(far.doubt)) return new Response(req.id, Response.Route.CLARIFY, Text.clip(far.text, 600), Intents.KNOWLEDGE, pred.confidence, null, Collections.singletonList("central"), null, null, clock.getAsLong() - t0, "pergunta de volta da central");
-                if ("free".equals(far.doubt)) return written(req, t0, far, Collections.<String>emptyList(), intent, pred.confidence);
-                if ("unsourced".equals(far.doubt)) {   // the central itself found no source; a lookup the owner has just allowed still comes first
-                    if (onlineGrantOnce && onlineAllowed && online != null) { onlineGrantOnce = false; evidence = searchOnline(norm, sink); }
-                    if (evidence.isEmpty()) {
-                        if (!far.ref.isEmpty()) contestable.put(req.id, new Contest(far.ref, forCentral(original), Text.clip(far.text, 1500), 0));
-                        return written(req, t0, far, Collections.<String>emptyList(), Intents.KNOWLEDGE, pred.confidence);
-                    }
-                } else evidence = centralEvidence(far);
-                // Kept for the next time, without the central; what is in doubt is shown once, with the warning, and never learned.
-                long kept = far.doubt.isEmpty() ? acquired.consolidate(norm, evidence, tech.elonext.ai.knowledge.AcquiredKnowledge.ONLINE) : 0;
-                if (!evidence.isEmpty() && !far.ref.isEmpty())
-                    contestable.put(req.id, new Contest(far.ref, forCentral(original), Text.clip(far.text.isEmpty() ? evidence.get(0).text : far.text, 1500), kept));
-                if (!far.text.isEmpty() && !evidence.isEmpty()) {
-                    List<String> from = new ArrayList<>();
-                    for (KnowledgeBase.Evidence e : evidence) from.add(e.citation());
-                    return new Response(req.id, Response.Route.KNOWLEDGE, doubt(far.doubt) + far.text, Intents.KNOWLEDGE, pred.confidence, from, Collections.singletonList("central"), null, null, clock.getAsLong() - t0, "resposta da central");
-                }
-                // The passage itself, at once: having the small model rewrite three pages would take many seconds and add nothing true.
-                if (!evidence.isEmpty()) {
-                    Response r = extractive(req, t0, far.direct ? evidence.subList(0, 1) : evidence, intent, pred.confidence, "central");
-                    return r.withText(doubt(far.doubt) + r.text);
-                }
-            }
+        // What the phone has only near the question ("não tenho exatamente isso, mas…") waits: the central is asked first.
+        if ((evidence.isEmpty() || nearly(evidence)) && !asked && far(req, original, norm, asks)) {
+            List<KnowledgeBase.Evidence> before = evidence;
+            Object got = central(req, sink, t0, original, norm, intent, pred);
+            if (got instanceof Response) return (Response) got;
+            if (got != null) { @SuppressWarnings("unchecked") List<KnowledgeBase.Evidence> found = (List<KnowledgeBase.Evidence>) got; evidence = found.isEmpty() ? before : found; }
         }
         // 6c. Optional online lookup (etapa 53): owner only, turned on by the owner, only the question's content words.
         // T29: even with the switch on, every lookup is asked first, showing the only words that would leave the phone.
@@ -2763,6 +2745,56 @@ public final class Intelligence implements AutoCloseable {
         if (c == null) return;
         if (c.kept > 0) acquired.forget(c.kept);
         audit.record("central", "app", "resposta contestada pelo dono");
+    }
+
+    /** What is true only for a while: who holds an office, the weather, a price. Asked again each time, never learned. */
+    private static boolean changes(String norm) {
+        return KnowledgeStatus.changing(norm) || PASSING.matcher(norm).matches();
+    }
+    private static final Pattern PASSING = Pattern.compile(".*\\b(?:clima|previsao|temperatura|vai chover|amanha|noticias?|governadora|prefeita|presidenta|ministra)\\b.*");
+
+    /** The phone has nothing that answers, only a subject near the question. The owner's own documents always count. */
+    private static boolean nearly(List<KnowledgeBase.Evidence> l) { KnowledgeBase.Evidence e = l.get(0); return "pacote:tema".equals(e.via) && !e.direct; }
+
+    /** The central may be asked this question: connected, by the owner, short, and nothing of the owner's documents. */
+    private boolean far(Request req, String original, String norm, boolean asks) {   // a long text or a translation goes whole, by talk()
+        return asks && req.owner() && req.can(Request.KNOWLEDGE_READ) && central != null && central.ready() && !Answers.aboutOwnDocuments(norm)
+            && original.length() <= 400 && tech.elonext.ai.language.Translator.parse(original) == null;
+    }
+
+    /** A {@link Response} when the central settled it, passages of a lookup the owner had just allowed, or null. */
+    private Object central(Request req, Sink sink, long t0, String original, String norm, String intent, IntentClassifier.Prediction pred) {
+        List<KnowledgeBase.Evidence> evidence = Collections.emptyList();
+        tech.elonext.ai.knowledge.CentralSource.Answer far;
+        turn.asked = true;
+        try { far = askCentral(original, norm, sink); }
+        catch (java.util.concurrent.CancellationException e) { return reply(req, t0, Response.Route.ERROR, "Cancelado.", Intents.KNOWLEDGE, 1, null, null); }
+        if (far != null) {
+            if ("ask".equals(far.doubt)) return new Response(req.id, Response.Route.CLARIFY, Text.clip(far.text, 600), Intents.KNOWLEDGE, pred.confidence, null, Collections.singletonList("central"), null, null, clock.getAsLong() - t0, "pergunta de volta da central");
+            if ("free".equals(far.doubt)) return written(req, t0, far, Collections.<String>emptyList(), intent, pred.confidence);
+            if ("unsourced".equals(far.doubt)) {   // the central itself found no source; a lookup the owner has just allowed still comes first
+                if (onlineGrantOnce && onlineAllowed && online != null) { onlineGrantOnce = false; evidence = searchOnline(norm, sink); }
+                if (evidence.isEmpty()) {
+                    if (!far.ref.isEmpty()) contestable.put(req.id, new Contest(far.ref, forCentral(original), Text.clip(far.text, 1500), 0));
+                    return written(req, t0, far, Collections.<String>emptyList(), Intents.KNOWLEDGE, pred.confidence);
+                }
+            } else evidence = centralEvidence(far);
+            // Kept for the next time, without the central; what is in doubt is shown once, with the warning, and never learned.
+            long kept = far.doubt.isEmpty() && !changes(norm) ? acquired.consolidate(norm, evidence, tech.elonext.ai.knowledge.AcquiredKnowledge.ONLINE) : 0;
+            if (!evidence.isEmpty() && !far.ref.isEmpty())
+                contestable.put(req.id, new Contest(far.ref, forCentral(original), Text.clip(far.text.isEmpty() ? evidence.get(0).text : far.text, 1500), kept));
+            if (!far.text.isEmpty() && !evidence.isEmpty()) {
+                List<String> from = new ArrayList<>();
+                for (KnowledgeBase.Evidence e : evidence) from.add(e.citation());
+                return new Response(req.id, Response.Route.KNOWLEDGE, doubt(far.doubt) + far.text, Intents.KNOWLEDGE, pred.confidence, from, Collections.singletonList("central"), null, null, clock.getAsLong() - t0, "resposta da central");
+            }
+            // The passage itself, at once: having the small model rewrite three pages would take many seconds and add nothing true.
+            if (!evidence.isEmpty()) {
+                Response r = extractive(req, t0, far.direct ? evidence.subList(0, 1) : evidence, intent, pred.confidence, "central");
+                return r.withText(doubt(far.doubt) + r.text);
+            }
+        }
+        return evidence.isEmpty() ? null : evidence;
     }
 
     /** Null when the central did not answer in time or has nothing: the phone goes on with what it has. */

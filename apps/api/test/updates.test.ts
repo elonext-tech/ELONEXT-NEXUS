@@ -7,7 +7,7 @@ let n: Nexus; const tick = async (): Promise<void> => { await (await n.mf.getWor
 beforeAll(async () => { n = await Nexus.start({ DEPLOY_COMMIT: 'abcdef1'.padEnd(40, '0') }); }); afterAll(() => n.stop());
 test('cada publicação é registrada uma vez, com o que mudou e o resultado, e a volta também', async () => {
   n.net = () => ({ status: 503 }); await tick(); await tick(); let rows = await log() as any[]; expect(rows.map((r) => r.target)).toEqual([UPDATE.id + ' abcdef1']);
-  const d = JSON.parse(rows[0].detail); expect(d.resources).toEqual(UPDATE.resources); expect(d.checks.map((c: any) => [c.name, c.ok])).toEqual([['banco', true], ['previsão do tempo', false], ['notícias', false]]); expect(d.back).toBe(false);
+  const d = JSON.parse(rows[0].detail); expect(d.resources).toEqual(UPDATE.resources); expect(d.checks.map((c: any) => [c.name, c.ok])).toEqual([['banco', true], ['previsão do tempo', false], ['notícias', false], ['cargos públicos', false]]); expect(d.back).toBe(false);
   await n.sql("INSERT INTO audit(at,actor,action,target,detail) VALUES(1,'central','atualização','outra','{\"resources\":[],\"checks\":[],\"back\":false}')"); await tick(); rows = await log() as any[]; expect(rows).toHaveLength(3); expect(JSON.parse(rows[2].detail).back).toBe(true);
 });
 test('a revisão publicada vem da Cloudflare, e só quando é uma revisão', () => {

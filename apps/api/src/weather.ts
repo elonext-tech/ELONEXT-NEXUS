@@ -2,7 +2,7 @@
 import { fold, normalize } from '@nexus/core';
 import { CITIES } from './cities.ts';
 import type { Env } from './env.ts';
-import { egress, readText } from './http.ts';
+import { AGENT, egress, readText } from './http.ts';
 
 export interface Place { name: string; uf: string; lat: string; lon: string }
 export interface Forecast { place: Place; tomorrow: boolean; sky: string; min: number; max: number; rain: number; from: number | null; updated: number }
@@ -30,7 +30,7 @@ export async function forecast(e: Env, p: Place, tomorrow: boolean, signal?: Abo
   const key = `lat=${Number(p.lat).toFixed(2)}&lon=${Number(p.lon).toFixed(2)}`, old = kept.get(key); let body = old && now - old.at < FRESH ? old.body : null;
   if (!body) {
     // A fonte pede um nome que a identifique e um endereço de contato: é o do site público, nunca o de uma pessoa.
-    const r = await egress('https://api.met.no/weatherapi/locationforecast/2.0/compact?' + key, { headers: { 'user-agent': e.HTTP_USER_AGENT ?? 'ELONEXT-NEXUS/1.0 https://elonext-nexus.pages.dev', accept: 'application/json' }, timeoutMs: 5000, ...(signal ? { signal } : {}) });
+    const r = await egress('https://api.met.no/weatherapi/locationforecast/2.0/compact?' + key, { headers: { 'user-agent': e.HTTP_USER_AGENT ?? AGENT, accept: 'application/json' }, timeoutMs: 5000, ...(signal ? { signal } : {}) });
     if (r.status !== 200) { await r.body?.cancel(); throw new Error('fonte respondeu ' + r.status); } body = JSON.parse(await readText(r, 1_000_000)); if (kept.size > 200) kept.clear(); kept.set(key, { at: now, body });
   }
   const zone = zoneOf(p), want = local(now + (tomorrow ? 24 * H : 0), zone).day, updated = Date.parse(body?.properties?.meta?.updated_at); if (!(updated > now - OLD)) throw new Error('previsão antiga ou sem data');
