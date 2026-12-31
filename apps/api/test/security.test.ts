@@ -114,11 +114,13 @@ describe('painel', () => {
 });
 
 describe('informação pública', () => {
-  test('o resultado da homologação fecha sozinho um dia depois da última prova, salvo se for aberto', async () => {
-    await start({ NEXUS_ENV: 'homologacao' }); const open = async () => (await n.call('GET', '/v1/homologation')).status; expect(await open()).toBe(401);   // nada rodou
-    await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('r','x',?,'ok',1,'{}')", now); expect(await open()).toBe(200); await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','off')"); expect(await open()).toBe(401); await n.sql('DELETE FROM flags');
-    await n.sql('UPDATE homologation SET at=at-90000'); expect(await open()).toBe(401); expect((await n.call('GET', '/v1/homologation', undefined, { headers: await n.admin() })).status).toBe(200);
-    await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','on')"); expect((await n.call('GET', '/v1/homologation')).status).toBe(200);
+  test('diagnóstico sempre exige sessão ADM, inclusive após prova recente ou flag antiga', async () => {
+    await start({ NEXUS_ENV: 'homologacao' });
+    const open = async () => (await n.call('GET', '/v1/homologation')).status; expect(await open()).toBe(401);
+    await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('r','x',?,'ok',1,'{}')", now); expect(await open()).toBe(401);
+    await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','on')"); expect(await open()).toBe(401);
+    const d = await n.device(); expect((await n.call('GET', '/v1/homologation', undefined, { token: d.token })).status).toBe(401);
+    expect((await n.call('GET', '/v1/homologation', undefined, { headers: await n.admin() })).status).toBe(200);
   });
   test('o contrato público não lista o painel', async () => { await start(); const r = await n.call('GET', '/v1/openapi.json'); expect(r.json.paths['/v1/ask']).toBeTruthy(); expect(r.text).not.toMatch(/\/admin|Admin/); });
 });
@@ -143,6 +145,12 @@ describe('repositório', () => {
     const j = (...x: string[]) => x.join('');   // montadas aos pedaços para este arquivo não ser o achado
     for (const s of [j('gsk', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7'), j('ghp', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7xY9zA1bC3dE5'), j('AI', 'za', 'SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'), j('sb_', 'secret_', 'aB3dE5gH7jK9mN1pQ3sT5v'), j('-----BEGIN ', 'PRIVATE KEY-----')]) expect(findSecrets('x.ts', s), s.slice(0, 6)).toHaveLength(1);
     expect(findSecrets('x.ts', "GROQ_API_KEY: 'a', token: process.env.TOKEN")).toEqual([]); expect(findSecrets('app/keystore.properties', '')).toHaveLength(1); expect(findSecrets('x.jks', '')).toHaveLength(1); expect(findSecrets('.env.example', 'A=')).toEqual([]);
+  });
+  test('bloqueia hash de identidade e e-mail pessoal fora de fixtures', () => {
+    expect(findSecrets('apps/api/src/auth.ts', "const OWNER = '" + '1'.repeat(64) + "'")).toContain('apps/api/src/auth.ts:1: identidade pessoal');
+    expect(findSecrets('docs/qualquer.md', 'nome' + '@' + 'gmail.com')).toContain('docs/qualquer.md:1: e-mail pessoal');
+    expect(findSecrets('apps/api/test/example.test.ts', 'nome' + '@' + 'gmail.com')).toEqual([]);
+    expect(findSecrets('x.pfx', '')).toHaveLength(1);
   });
   test('arquivo com acento no nome também é lido', () => {
     const d = mkdtempSync(join(tmpdir(), 'nx-')); try {

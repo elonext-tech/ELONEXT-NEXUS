@@ -16,3 +16,16 @@ apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/gen/
 apps/api/.secrets.json
 apps/api/wrangler.deploy.json
+
+# Credenciais locais: nunca versionar.
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.key
+keystore.properties
+service-account*.json
+serviceaccount*.json
+google-services.json
+id_rsa
+id_ed25519

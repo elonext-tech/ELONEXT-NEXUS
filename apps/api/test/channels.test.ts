@@ -37,3 +37,14 @@ test('promover exige teste aprovado e liga exatamente aquela revisão; depois d�
   expect((await act({ action: 'publish', features: ['inventado'] })).status).toBe(400); const log = (await n.sql("SELECT action FROM audit WHERE action NOT IN ('login','atualização') ORDER BY id")).map((r) => r.action); expect(log).toEqual(['conta de teste', 'publicar no Beta', 'teste aprovado', 'publicar no Beta', 'promover ao Estável', 'restaurar Estável', 'restaurar Estável']);
 });
 test('desligar o canal devolve a conta de teste ao Estável', async () => { await n.call('POST', '/admin/v1/flags', { key: 'beta.enabled', value: 'off' }, { headers }); expect(await sees(tester)).toMatchObject({ channel: 'stable' }); });
+
+test('sem segredo Beta não cria vínculo nem aceita um novo UID', async () => {
+  const m = await Nexus.start({ FIREBASE_PROJECT_ID: 'p1', FIREBASE_WEB_API_KEY: 'AIza' + 'a'.repeat(35), BETA_EMAIL: '' });
+  try {
+    m.net = n.net;
+    const r = await m.call('POST', '/v1/devices/register', { platform: 'android', invite: SECRETS.INVITE_CODE, id_token: login('novo', MAIL) });
+    expect(r.status).toBe(200);
+    expect((await m.call('GET', '/v1/account', undefined, { token: r.json.token })).json.channel).toBe('stable');
+    expect(await m.sql("SELECT * FROM flags WHERE key='beta.uid'")).toEqual([]);
+  } finally { await m.stop(); }
+});

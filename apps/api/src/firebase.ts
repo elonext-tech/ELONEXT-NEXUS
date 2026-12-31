@@ -19,7 +19,7 @@ const clear = (v: string): string => v.replace(/[\u200b-\u200f\u2060\ufeff]/g, '
 export const firebaseIgnored = (vars: object): string[] => Object.entries(vars).filter(([k, v]) => ABOUT.test(k) && k !== 'DEPLOY_SEEN' && !(typeof v === 'string' && (!v.trim() || Object.values(firebaseNames(vars)).includes(clear(v))))).map(([k]) => k.slice(0, 60)).sort();
 /** O Secrets Store da Cloudflare entrega um objeto com get(), não o texto. Quem não pode ser lido fica como está e aparece em firebaseIgnored. */
 export async function stored<T extends object>(vars: T): Promise<T> {
-  const far = Object.entries(vars).filter(([k, v]) => ABOUT.test(k) && typeof (v as { get?: unknown } | null)?.get === 'function'); if (!far.length) return vars;
+  const far = Object.entries(vars).filter(([k, v]) => (ABOUT.test(k) || k === 'ADMIN_EMAIL' || k === 'BETA_EMAIL') && typeof (v as { get?: unknown } | null)?.get === 'function'); if (!far.length) return vars;
   return { ...vars, ...Object.fromEntries(await Promise.all(far.map(async ([k, v]) => [k, await (v as { get(): Promise<string> }).get().catch(() => v)]))) };
 }
 export function firebaseNames(vars: object): Record<string, string> {

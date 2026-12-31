@@ -192,9 +192,6 @@ export async function advance(e: Env): Promise<void> {
 /** A mensagem pode citar endereço ou chave: só passa o que é nosso ou o tipo do erro. */
 const reason = (x: unknown): string => { const m = String((x as Error)?.message ?? ''); return m === 'sem contas de teste' || (x as Error)?.name === 'ApiError' ? m : /D1_ERROR|SQLITE/.test(m) ? 'banco recusou' : /too many/i.test(normalize(m)) ? 'limite de consultas por execução' : 'erro interno'; };
 /** Aberto só durante as provas e até um dia depois da última; o ajuste do painel manda mais. */
-export async function homologationOpen(e: Env, f: Record<string, string>): Promise<boolean> {
-  const set = f['homologation.public']; return set ? set === 'on' : ((await db.one<{ at: number | null }>(e, 'SELECT MAX(at) at FROM homologation'))?.at ?? 0) > now() - 86_400;
-}
 export async function homologation(e: Env) {
   const rows = await db.all<{ step: string; at: number; state: string; ms: number; detail: string }>(e, 'SELECT step,at,state,ms,detail FROM homologation WHERE run=? AND at>? ORDER BY rowid', RUN, now() - 7 * 86_400);
   const seen = Object.fromEntries((await db.all<{ name: string; n: number }>(e, "SELECT name,SUM(value) n FROM metric_days WHERE name='firebase.login' OR name LIKE 'appcheck.web.%' GROUP BY name")).map((r) => [r.name, r.n])), check = (k: string) => seen['appcheck.web.' + k] ?? 0;

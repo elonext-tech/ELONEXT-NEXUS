@@ -46,8 +46,8 @@ test('a voz que falha não para a conversa do Android: a espera é de um segundo
   await hear(web.token, wav(2, 8000)); expect(Number((await hear(web.token, wav(2, 8000))).retry)).toBeGreaterThan(1);
   await n.sql("UPDATE flags SET value='100' WHERE key='limits.voice_neurons_per_account'"); status = 500; const broke = await hear(phone.token, wav(2, 8000)); expect([broke.status, broke.retry]).toEqual([503, '1']);
 });
-test('a página pública conta a voz por dia, sem som, texto nem conta', async () => {
+test('o painel conta a voz por dia, sem som, texto nem conta', async () => {
   n = await Nexus.start({ AI: 'on' }); n.net = (u) => (u.hostname === 'ai.test' ? { json: { text: 'segredo girassol' } } : empty); const d = await n.device(); await hear(d.token, wav(1, 8000));
-  await n.sql("INSERT INTO flags(key,value) VALUES('homologation.public','on')"); let v: any = {}; for (let i = 0; i < 40 && !Object.keys(v).length; i++) { await new Promise((ok) => setTimeout(ok, 50)); v = (await n.call('GET', '/v1/homologation')).json.voice; }
+  const headers = await n.admin(); let v: any = {}; for (let i = 0; i < 40 && !Object.keys(v).length; i++) { await new Promise((ok) => setTimeout(ok, 50)); v = (await n.call('GET', '/v1/homologation', undefined, { headers })).json.voice; }
   expect(Object.values(v)).toEqual([{ ok: 1, android: 1 }]); expect(JSON.stringify(v)).not.toContain('girassol');
 });

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { firebaseNames } from '../apps/api/src/firebase.ts';
-export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'FIREBASE_PROJECT_NUMBER', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'FIREBASE_ANDROID_APP_IDS', 'FIREBASE_AUTH_DOMAIN', 'RECAPTCHA_SITE_KEY', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY'] };
+export const SECRETS = { need: ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET'], extra: ['GROQ_API_KEY', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'FIREBASE_PROJECT_ID', 'FIREBASE_PROJECT_NUMBER', 'FIREBASE_WEB_API_KEY', 'FIREBASE_APP_ID', 'FIREBASE_ANDROID_APP_IDS', 'FIREBASE_AUTH_DOMAIN', 'RECAPTCHA_SITE_KEY', 'TURSO_URL', 'TURSO_TOKEN', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'ADMIN_EMAIL', 'BETA_EMAIL'] };
 type Env = Record<string, string | undefined>;
 export const chosen = (raw: Env): Record<string, string> => { const env: Env = { ...raw, ...firebaseNames(raw) }; return Object.fromEntries([...SECRETS.need, ...SECRETS.extra].filter((k) => env[k]?.trim()).map((k) => [k, env[k]!.trim()])); };
 /** O que já existe na central como variável comum fica como está: a Cloudflare recusa um segredo com o mesmo nome. */
@@ -24,6 +24,18 @@ export function problems(env: Env, partial = false): string[] {
 }
 /** Configuração com os recursos reais; os comentários e o resto do arquivo do projeto continuam valendo. */
 interface Binding { name: string; type: string; store_id?: string; secret_name?: string }
+// Identidades administrativas só no cofre. Sem configuração, não substitua a central que está no ar.
+export function identityProblems(env: Env, there: Binding[]): string[] {
+  const errors: string[] = [];
+  for (const name of ['ADMIN_EMAIL', 'BETA_EMAIL']) {
+    const value = env[name]?.trim();
+    const binding = there.find((b) => b.name === name);
+    if (binding && !['secret_text', 'secrets_store_secret'].includes(binding.type)) errors.push(name + ' deve ser um Secret');
+    else if (value && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) errors.push(name + ' inválido');
+    else if (!value && !binding) errors.push('Falta o Secret ' + name);
+  }
+  return errors;
+}
 const ABOUT = /FIREBASE|CAPTCHA|APP_?CHECK/i, KNOWN = new Set([...SECRETS.need, ...SECRETS.extra, 'DATABASE', 'NEXUS_ENV', 'ADMIN_EMAIL', 'BETA_EMAIL', 'ADMIN_RECOVERY', 'DEPLOY_SEEN', 'DEPLOY_COMMIT']);
 /** Publicar troca todas as ligações: as do Secrets Store precisam ir junto, ou somem. DEPLOY_SEEN guarda só nomes, para a central dizer onde cada um estava. */
 export function configure(jsonc: string, ids: { d1: string; kv: string }, there: Binding[] = [], build: Env = {}): Record<string, any> {
@@ -40,17 +52,18 @@ async function main(): Promise<void> {
   };
   if (!account) { const all = await cf<Array<{ id: string }>>('GET', ''); if (all.length !== 1) throw new Error(`O token alcança ${all.length} contas. Limite a uma, ou informe CLOUDFLARE_ACCOUNT_ID.`); account = all[0]!.id; }
   const wrangler = (args: string[], keep = false): string => { const { PATH, HOME, HTTPS_PROXY, HTTP_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS } = env, r = spawnSync(join(root, 'node_modules/.bin/wrangler'), [...args, '-c', 'wrangler.deploy.json'], { cwd: api, encoding: 'utf8', stdio: ['ignore', keep ? 'pipe' : 'inherit', 'inherit'], env: Object.fromEntries(Object.entries({ CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, PATH, HOME, HTTPS_PROXY, HTTP_PROXY, NO_PROXY, NODE_EXTRA_CA_CERTS, CI: '1', WRANGLER_SEND_METRICS: 'false' }).filter(([, v]) => v)) as any }); if (r.status) throw new Error('wrangler ' + args[0] + ' falhou'); return r.stdout ?? ''; };
-  const name = 'elonext-nexus', there = await cf<{ bindings?: Binding[] }>('GET', `workers/scripts/${name}/settings`).then((s) => s.bindings ?? [], () => []), send = own(all, there), some = Object.keys(send).length > 0;   // na primeira vez, ainda não existe
+  const name = 'elonext-nexus', there = await cf<{ bindings?: Binding[] }>('GET', `workers/scripts/${name}/settings`).then((s) => s.bindings ?? [], (x: Error) => { if (/settings: 404\b/.test(x.message)) return []; throw x; }), send = own(all, there), some = Object.keys(send).length > 0;   // na primeira vez, ainda não existe
+  const identities = identityProblems(env, there); if (identities.length) throw new Error(identities.join('\n'));
   const dbs = await cf<Array<{ name: string; uuid: string }>>('GET', 'd1/database?name=' + name), d1 = dbs.find((d) => d.name === name)?.uuid ?? (await cf<{ uuid: string }>('POST', 'd1/database', { name })).uuid;
   const kvs = await cf<Array<{ title: string; id: string }>>('GET', 'storage/kv/namespaces?per_page=100'), kv = kvs.find((k) => k.title === name + '-hot')?.id ?? (await cf<{ id: string }>('POST', 'storage/kv/namespaces', { title: name + '-hot' })).id;
   try {
     writeFileSync(file, JSON.stringify(configure(readFileSync(join(api, 'wrangler.jsonc'), 'utf8'), { d1, kv }, there, env)));
     if (some) writeFileSync(secrets, JSON.stringify(send), { mode: 0o600 });
-    wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']); const out = wrangler(['deploy', ...(some ? ['--secrets-file', '.secrets.json'] : [])], true); console.log(out);
+    wrangler(['d1', 'migrations', 'apply', 'DB', '--remote']); const out = wrangler(['deploy', ...(some ? ['--secrets-file', '.secrets.json'] : [])], true);
     const url = out.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0]; if (!url) throw new Error('Publicado, mas sem endereço workers.dev. Ative o subdomínio no painel Workers & Pages.');
     let live = false; for (let i = 0; i < 12 && !live; i++) { live = await fetch(url + '/v1/health', { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false); if (!live) await new Promise((r) => setTimeout(r, 5000)); }
-    if (!live) throw new Error('A central foi publicada, mas não respondeu em um minuto: ' + url);
-    console.log('No ar: ' + url); if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `url=${url}\n`); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `## ELONEXT NEXUS no ar\n\n- Aplicativo: ${url}\n- Painel e diagnóstico: ${url}/admin\n\nHomologação privada: só entra quem tem o convite.\n`);
+    if (!live) throw new Error('A central foi publicada, mas não respondeu em um minuto');
+    console.log('Central publicada e respondendo.'); if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, 'url=https://elonext-nexus.pages.dev\n'); if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `## ELONEXT NEXUS no ar\n\n- Site: https://elonext-nexus.pages.dev/\n\nPublicação verificada.\n`);
   } finally { rmSync(file, { force: true }); rmSync(secrets, { force: true }); }
 }
 if (process.argv[1] === import.meta.filename) main().catch((x) => { console.error(x instanceof Error ? x.message : x); process.exitCode = 1; });

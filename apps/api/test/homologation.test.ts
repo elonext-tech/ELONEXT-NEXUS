@@ -5,7 +5,9 @@ let n: Nexus; afterEach(() => n?.stop());
 const SB = { SUPABASE_URL: 'https://projetoteste1.supabase.co/rest/v1/ ', SUPABASE_SERVICE_KEY: 'sb_secret_abc' };
 const ALL = { NEXUS_ENV: 'homologacao', GROQ_API_KEY: 'gsk_boa', OPENROUTER_API_KEY: 'or', GEMINI_API_KEY: 'gm', FIREBASE_PROJECT_ID: 'p', ...SB };
 const tick = async (): Promise<void> => { await (await n.mf.getWorker()).scheduled({ cron: '*/2 * * * *' } as any); };
-const view = async (): Promise<any> => { await n.sql("INSERT OR REPLACE INTO flags(key,value) VALUES('homologation.public','on')"); return (await n.call('GET', '/v1/homologation')).json; };
+const sessions = new WeakMap<Nexus, Record<string, string>>();
+const adminHeaders = async () => { let h = sessions.get(n); if (!h) { h = await n.admin(); sessions.set(n, h); } return h; };
+const view = async (): Promise<any> => (await n.call('GET', '/v1/homologation', undefined, { headers: await adminHeaders() })).json;
 const run = async (): Promise<any> => { for (let i = 0; i < STEPS.length; i++) await tick(); return (await view()); };
 const WIKI: Record<string, string[][]> = {
   ceu: [['Céu Azul', 'Céu Azul é um município brasileiro do estado do Paraná.'], ['Dispersão de Rayleigh', 'Dispersão de Rayleigh é o espalhamento da luz por partículas pequenas, e por isso o céu é azul.']],
@@ -37,7 +39,7 @@ test('o roteiro roda uma vez, passo a passo, e só mostra resultado', async () =
   n.calls = []; await tick(); expect(n.calls).toEqual([]);
 });
 test('com o Gemini ligado pelo proprietário: geração real, resposta conferida, ajuste preservado, e o painel separa certo de respondido', async () => {
-  n = await Nexus.start(ALL); saved = undefined; const h = await n.admin(); let color = 'Vermelho.'; n.net = (u, b, x) => (u.hostname.startsWith('generativelanguage') && b?.model ? { json: { choices: [{ message: { content: color } }], usage: { prompt_tokens: 270, completion_tokens: 2, total_tokens: 280 } } } : net(u, b, x));
+  n = await Nexus.start(ALL); saved = undefined; const h = await adminHeaders(); let color = 'Vermelho.'; n.net = (u, b, x) => (u.hostname.startsWith('generativelanguage') && b?.model ? { json: { choices: [{ message: { content: color } }], usage: { prompt_tokens: 270, completion_tokens: 2, total_tokens: 280 } } } : net(u, b, x));
   await n.call('POST', '/admin/v1/flags', { key: 'provider.gemini.enabled', value: 'on' }, { headers: h }); const r = await run(), by = Object.fromEntries(r.steps.map((s: any) => [s.step, s]));
   expect(by['servico.gemini.5']).toMatchObject({ state: 'ok', detail: { answer: { right: true, text: 'Vermelho.', tokens_in: 270, tokens_out: 10 } } }); expect(by['ajustes.persistem']).toMatchObject({ state: 'ok', detail: { saved: 1, kept: 1, providers: { gemini: true } } });
   const [t] = (await n.call('GET', '/admin/v1/overview', undefined, { headers: h })).json.tests; expect(t).toMatchObject({ right: 13, wrong: 0, checks_failed: 0 }); expect(t.questions).toBeGreaterThan(20); expect(t.tokens).toBe(t.steps.reduce((a: number, s: any) => a + (s.step === 'desempenho' ? 0 : s.tokens), 0)); expect(t.providers.find((p: any) => p.id === 'groq').calls).toBeGreaterThan(0);
@@ -45,7 +47,7 @@ test('com o Gemini ligado pelo proprietário: geração real, resposta conferida
 });
 test('chave nova do Supabase vai só em apikey; a antiga, que é JWT, também em Authorization', async () => {
   for (const [key, want] of [['sb_secret_abc', null], ['eyJabc.def.ghi', 'Bearer eyJabc.def.ghi']] as const) {
-    n = await Nexus.start({ ...ALL, SUPABASE_SERVICE_KEY: key }); saved = undefined; auth.length = 0; n.net = net; expect((await n.call('POST', '/admin/v1/diagnostics/supabase', undefined, { headers: await n.admin() })).json.state).toBe('tested'); expect(new Set(auth)).toEqual(new Set([want])); await n.stop();
+    n = await Nexus.start({ ...ALL, SUPABASE_SERVICE_KEY: key }); saved = undefined; auth.length = 0; n.net = net; expect((await n.call('POST', '/admin/v1/diagnostics/supabase', undefined, { headers: await adminHeaders() })).json.state).toBe('tested'); expect(new Set(auth)).toEqual(new Set([want])); await n.stop();
   }
 });
 test('passo interrompido vira falha e não trava os outros; fora de ambiente real nada roda', async () => {
@@ -54,7 +56,7 @@ test('passo interrompido vira falha e não trava os outros; fora de ambiente rea
   n = await Nexus.start(); await tick(); expect((await view()).steps).toEqual([]);
 });
 test('resposta aprovada pelo programa e reprovada na leitura conta como errada, na página e no painel', async () => {
-  n = await Nexus.start(ALL); n.net = net; const h = await n.admin(); await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('2026-12-28.2','entende.cerebro',unixepoch(),'ok',1,?)", JSON.stringify({ question: 'Como funciona o cérebro humano?', text: 'O Instituto Allen…' }));
+  n = await Nexus.start(ALL); n.net = net; const h = await adminHeaders(); await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('2026-12-28.2','entende.cerebro',unixepoch(),'ok',1,?)", JSON.stringify({ question: 'Como funciona o cérebro humano?', text: 'O Instituto Allen…' }));
   expect((await view()).steps.find((s: any) => s.step === 'entende.cerebro')).toMatchObject({ state: 'failed', detail: { error: expect.stringContaining('instituto') } }); const [r] = (await n.call('GET', '/admin/v1/overview', undefined, { headers: h })).json.tests; expect(r).toMatchObject({ right: 0, wrong: 1 });
 });
 test('o resultado sai do ar depois de sete dias', async () => { n = await Nexus.start({ NEXUS_ENV: 'homologacao' }); await tick(); await n.sql('UPDATE homologation SET at=at-8*86400'); expect((await view()).steps).toEqual([]); });
