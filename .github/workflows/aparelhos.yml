@@ -65,7 +65,7 @@ jobs:
       matrix:
         include:
           - parte: chamados
-            provas: chamado_minimizado,chamado_sem_ghost,chamado_fora_dos_recentes,chamado_bloqueado,chamado_gravado,fala_comum
+            provas: som_no_microfone,chamado_minimizado,chamado_sem_ghost,chamado_fora_dos_recentes,chamado_bloqueado,chamado_gravado,fala_comum
           - parte: geral
             provas: instalacao,configuracao,outro_aplicativo,tela_apagada,verdade,pedidos,confirmacao,parar,recuperacao,assistente_volta,reinicio,rotacao,negado,sem_rede,capsula,acessibilidade,letra,volume,abertura,fluidez,memoria,tempo_comando
     name: Android 16, ${{ matrix.parte }}
@@ -99,6 +99,7 @@ jobs:
       - name: Resumo e fotos reduzidas no registro
         if: always()
         run: |
+          grep -iE "audio|pulse|mic|alsa" evidencia/emulador.log | head -30 || true
           { cat evidencia/atualizacao.txt 2> /dev/null | tail -3; cat evidencia/provas/resumo.md; } >> "$GITHUB_STEP_SUMMARY" || true
           pip install -q pillow; python3 - <<'P'
           import base64, glob, io

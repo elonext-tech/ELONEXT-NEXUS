@@ -58,7 +58,11 @@ def pronto(a):
     if not tem():
         por_modelos(a, a.modelos)
         a.abrir()
-        if not a.esperar(tem, 180, 3): raise SemProva("o reconhecedor de teste não foi aceito pelo aplicativo")
+        if not a.esperar(tem, 180, 3):
+            print("    voz:", {k: a.estado().get(k) for k in ("ouve_o_nome", "voz_propria", "ouvido_proprio", "preparando", "modo_seguro", "quedas")})
+            print("    pasta:", a.sh("ls", "-lRn", "/data/data/" + PACOTE + "/files/models")[:3500])
+            print("    registro:", "\n".join(l for l in a.registro("--pid=" + a.pid()).splitlines() if re.search(r" [WEF] ", l))[-3500:], flush=True)
+            raise SemProva("o reconhecedor de teste não foi aceito pelo aplicativo")
 
 
 def escutar(a):

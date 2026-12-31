@@ -14,7 +14,7 @@ import tech.elonext.ai.util.Json;
  * Só no APK de teste: "fala" entra no ponto em que a transcrição entrega o texto, sem abrir tela nenhuma, então o que o Android
  * permite ou recusa é o mesmo de um pedido falado. "estado" conta o que o aplicativo afirma de si, para o teste comparar com o
  * que o Android diz. "vigia" anota o que acontece quando o som entra pelo microfone, e "encerra" fecha a conversa como o toque na
- * cápsula. Protegida por DUMP no manifesto: só o sistema e o ADB alcançam. Os tempos saem no registro ELX-PROVA.
+ * cápsula. "grava" guarda alguns segundos do que o microfone entrega, para o teste saber se havia som. Protegida por DUMP no manifesto: só o sistema e o ADB alcançam. Os tempos saem no registro ELX-PROVA.
  */
 public final class TestProbe extends BroadcastReceiver {
     static final String TAG = "ELX-PROVA";
@@ -40,6 +40,8 @@ public final class TestProbe extends BroadcastReceiver {
         String keep = i.getStringExtra("vigia");
         if (keep != null) { watch(v); asked = keep.isEmpty() ? null : keep; since = SystemClock.elapsedRealtime(); following = asked != null; }
         if (i.getStringExtra("encerra") != null) v.endSession();
+        int seconds = Math.min(10, i.getIntExtra("grava", 0));
+        if (seconds > 0) new Thread(() -> record(c, seconds), "elx-prova-som").start();
         if (isOrderedBroadcast()) setResultData(Json.write(state(c, core, v)));
     }
 
@@ -69,6 +71,21 @@ public final class TestProbe extends BroadcastReceiver {
         m.put("modo_seguro", core.safeMode);
         m.put("quedas", (long) core.crashes.recent().size());
         return m;
+    }
+
+    /** 16 kHz, 16 bits, in this app's own folder. Works while the assistant listens: Android gives the sound to both captures of one app. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private static void record(Context c, int seconds) {
+        java.io.File out = new java.io.File(c.getFilesDir(), "prova.pcm");
+        out.delete();
+        android.media.AudioRecord r = null;
+        try (java.io.OutputStream o = new java.io.FileOutputStream(out)) {
+            r = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, 64000);
+            r.startRecording();
+            byte[] b = new byte[6400];
+            for (int left = seconds * 32000, n; left > 0 && (n = r.read(b, 0, Math.min(b.length, left))) > 0; left -= n) o.write(b, 0, n);
+        } catch (java.io.IOException | RuntimeException e) { Log.w(TAG, "gravação: " + e); }
+        finally { if (r != null) r.release(); }
     }
 
     private static synchronized void watch(VoiceStack v) {

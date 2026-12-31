@@ -6,7 +6,7 @@
 As provas entram no roteiro.py. Cada uma chama 20 vezes e a meta é acertar 19. As vozes são sintéticas e o celular é emulado: prova o caminho
 do som até a resposta, não o acerto com pessoas nem no aparelho.
 """
-import hashlib, json, os, re, subprocess, sys, time, urllib.request, wave
+import array, base64, hashlib, json, math, os, re, subprocess, sys, time, urllib.request, wave
 
 VEZES, META = 20, 19
 VOZES = {"faber": "75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc", "cadu": "d5a662e3f606d5a49dd29ba9ce90c304ae45dd9543f8b0c773bcb0de282499de",
@@ -104,8 +104,9 @@ def registrar(prova, exigir, escutar, pronto, desligar):
         h = abriu(ev)
         return {"som": som, "ouviu": h is not None, "ms": None if h is None else round((h - fim) * 1000), "desde": desde}
 
-    def preparar(a, lista="Elonext, Jarvis, Nina, Zeca"):
+    def preparar(a, lista="Elonext, Jarvis, Nina, Zeca", com_som=True):
         if not a.falas: raise SemProva("sem as falas de teste")
+        if com_som and not getattr(a, "som", False): raise SemProva("o som não chegou ao microfone emulado, ou som_no_microfone não rodou antes")
         pronto(a); nomes(a, lista); a.acordar(); a.abrir(); time.sleep(2); escutar(a)
         a._sonda("--es", "vigia", "1"); a.sh("cmd", "media_session", "volume", "--stream", "3", "--set", "8")
         if not a.esperar(lambda: a.estado()["ouve_o_nome"], 30): raise Falha("o detector de nomes não abriu")
@@ -132,6 +133,31 @@ def registrar(prova, exigir, escutar, pronto, desligar):
 
     def capsula(a, segundos=6): return bool(a.esperar(lambda: (a.capsula() or {"visivel": False})["visivel"], segundos, 0.4))
     def sem_capsula(a, segundos=12): return bool(a.esperar(lambda: not (a.capsula() or {"visivel": False})["visivel"], segundos, 0.4))
+
+    def ouvido(a, nome):
+        """Toca e grava ao mesmo tempo: (pico, volume médio nas partes altas, quanto o gravado acompanha o tocado)."""
+        casa = "/data/data/" + PACOTE + "/files/prova.pcm"; a._sonda("--ei", "grava", "6"); time.sleep(1); tocar(a, nome); time.sleep(6)
+        local = os.path.join(a.atual, "ouvido.pcm"); a.adb("pull", casa, local)
+        if not os.path.exists(local): return 0, 0, 0.0, b""
+        with open(local, "rb") as f: cru = f.read()
+        v = array.array("h", cru[:len(cru) // 2 * 2]); onda = lambda x, taxa: [math.sqrt(sum(k * k for k in x[n:n + taxa // 50]) / (taxa // 50)) for n in range(0, len(x) - taxa // 50, taxa // 50)]
+        with wave.open(os.path.join(a.falas, nome)) as w: taxa, canais = w.getframerate(), w.getnchannels(); fonte = onda(array.array("h", w.readframes(w.getnframes()))[::canais], taxa)
+        meu, melhor = onda(v, 16000), 0.0
+        for d in range(max(1, len(meu) - len(fonte))):
+            x, y = fonte, meu[d:d + len(fonte)]; mx, my = sum(x) / len(x), sum(y) / max(1, len(y))
+            q = math.sqrt(sum((k - mx) ** 2 for k in x) * sum((k - my) ** 2 for k in y)); melhor = max(melhor, sum((k - mx) * (l - my) for k, l in zip(x, y)) / q if q else 0)
+        return max(map(abs, v), default=0), round(sorted(meu)[len(meu) * 9 // 10]) if meu else 0, round(melhor, 2), cru
+
+    @prova("O microfone emulado entrega a fala tocada nele")
+    def som_no_microfone(a):
+        preparar(a, com_som=False); a.vizinho(); visto = []
+        for vez, antes in (("como ligou", None), ("depois de hostmicon", ("emu", "avd", "hostmicon"))):
+            if antes: print("   ", a.adb(*antes).strip(), flush=True); time.sleep(2)
+            pico, alto, igual, cru = ouvido(a, "chamado-00.wav"); visto.append("%s: pico %d, volume %d, semelhança %.2f" % (vez, pico, alto, igual)); print("   ", visto[-1], flush=True)
+            print("SOM " + base64.b64encode(cru).decode(), flush=True)
+            for c in (("list", "short", "source-outputs"), ("list", "short", "sink-inputs"), ("list", "source-outputs")): print("   ", c, subprocess.run(["pactl", *c], capture_output=True, text=True).stdout.strip()[:1500].replace("\n", " / "), flush=True)
+            if igual >= 0.7 and pico > 1000: a.som = True; return "; ".join(visto)
+        raise SemProva("; ".join(visto) + ". Sem som comprovado, os chamados não provam nada")
 
     @prova("Chamado pelo nome, minimizado, 20 vezes")
     def chamado_minimizado(a):
