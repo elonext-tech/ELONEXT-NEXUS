@@ -1,8 +1,10 @@
+import type { Weather } from './weather.ts';
 import { resolveCapability } from '@nexus/core/essentials/compatibility/index';
 import type { Command, TokenStore } from '@nexus/sdk-js';
 import { desktopCode } from '@nexus/core';
 /** O que muda entre navegador e computador. As telas não sabem em qual estão. */
-export interface Platform { /** Só no computador. */ version?: string; name: 'web' | 'windows' | 'linux' | 'macos'; base: string; token?: TokenStore; /** null: este lugar não executa o comando. */ run(c: Command): Promise<string | null>; can(command: string): boolean; needsConfirmation(c: Command): boolean; files?: Files; /** Só no computador. */ background?: Background; /** Só no computador: a cápsula sobre os outros programas. */ ghost?: { on(): boolean; set(on: boolean): void; show(state: string, level: number): void } }
+export interface Platform { /** Só no computador. */ version?: string; name: 'web' | 'windows' | 'linux' | 'macos'; base: string; token?: TokenStore; /** null: este lugar não executa o comando. */ run(c: Command): Promise<string | null>; can(command: string): boolean; needsConfirmation(c: Command): boolean; files?: Files; /** Só no computador. */ background?: Background; /** Só no computador: a cápsula sobre os outros programas. */ ghost?: { on(): boolean; set(on: boolean): void; show(state: string, level: number): void; /** O cartão em vidro; null tira. A resposta volta uma vez só, com o mesmo número. */ card(c: GhostCard | null): void } }
+export interface GhostCard { id: number; title: string; under?: string; text?: string; weather?: Weather; ask?: { yes: string; no: string } }
 /** Continuar aberto e abrir com o sistema. `state` é null onde o sistema não oferece isso. */
 export interface Background { state(): Promise<{ keep: boolean; start: boolean; shortcut: boolean } | null>; keep(on: boolean): Promise<void>; start(on: boolean): Promise<void>; quit(): Promise<void> }
 export interface Found { name: string; path: string }
@@ -38,7 +40,7 @@ export async function platform(): Promise<Platform> {
     token: vaultToken(t.core.invoke),
     files: { folders: () => t.core.invoke('folders'), pick: () => t.core.invoke('pick_folder'), forget: (path) => t.core.invoke('forget_folder', { path }), search: (query) => t.core.invoke('search_files', { query }), open: (path) => t.core.invoke('open_file', { path }) },
     background: { state: () => t.core.invoke('background'), keep: (on) => t.core.invoke('background_keep', { on }), start: (on) => t.core.invoke('background_start', { on }), quit: () => t.core.invoke('quit') },
-    ghost: { on: () => localStorage.getItem('nexus-ghost') !== 'off', set(on) { localStorage.setItem('nexus-ghost', on ? 'on' : 'off'); this.show('idle', 0); }, show(state, level) { void t.core.invoke('ghost', { state: this.on() ? state : '', level }).catch(() => {}); } },
+    ghost: { on: () => localStorage.getItem('nexus-ghost') !== 'off', set(on) { localStorage.setItem('nexus-ghost', on ? 'on' : 'off'); this.show('idle', 0); }, show(state, level) { void t.core.invoke('ghost', { state: this.on() ? state : '', level }).catch(() => {}); }, card(c) { if (this.on() || !c) void t.core.invoke('ghost_card', { card: c }).catch(() => {}); } },
     run: async (c) => c.name === 'show_time' ? clock() : info.commands.includes(c.name) ? t.core.invoke<string>('run_command', { command: { name: c.name, args: c.args } }).catch((x) => { throw native(x); }) : null,
   };
 }

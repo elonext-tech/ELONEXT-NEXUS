@@ -2,6 +2,8 @@ import 'virtual:tokens.css';
 import type { RobotState } from '@nexus/design';
 import { LOOK, mount } from '@nexus/design/ghost';
 import { onGesture } from './gestos.ts';
+import type { GhostCard } from './platform.ts';
+import { told } from './weather.ts';
 /** A cápsula sobre os outros programas do computador. Um clique traz a janela principal, arrastar muda de lugar e o botão direito abre as opções. */
 const { core, event } = window.__TAURI__!, $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T, ghost = mount(document.querySelector('canvas')!);
 type At = [number, number]; interface Mic { muted: boolean; capturing: boolean } interface Space { used: number; total: number }
@@ -51,6 +53,21 @@ erase.addEventListener('click', async () => {
   } catch (x) { if (mine === visit) found.textContent = say(x); } finally { look.disabled = erase.disabled = false; if (mine === visit) { forget(); look.focus(); } }
 });
 
+// O cartão: a janela principal manda, aqui só se desenha. Nada fica guardado depois que ele fecha.
+const card = $('card'), body = $('body'), line = (tag: string, text: string, kind = ''): HTMLElement => { const e = document.createElement(tag); e.textContent = text; e.className = kind; return e; };
+let shown: GhostCard | null = null, leave = 0;
+const gone = (): void => { clearTimeout(leave); shown = null; card.hidden = true; body.replaceChildren(); $('title').textContent = $('under').textContent = ''; put([0, 0]); };
+const settle = (yes: boolean | null): void => { const c = shown; if (!c) return; gone(); void core.invoke('ghost_answer', { id: c.id, yes }); };
+/** Resposta para ler vai embora sozinha, mas não enquanto a pessoa está em cima dela; pergunta fica até a decisão. */
+const stay = (): void => { clearTimeout(leave); if (shown && !shown.ask) leave = window.setTimeout(() => card.matches(':hover, :focus-within') ? stay() : settle(null), Math.min(30_000, 7000 + body.innerText.length * 45)); };
+const draw = ({ card: c, at }: { card: GhostCard; at: At }): void => {
+  shut(); gone(); shown = c; put(at); panel.classList.remove('up'); const s = c.weather && told(c.weather);
+  $('title').textContent = s ? s.place : c.title; $('under').textContent = s ? s.when : c.under ?? ''; body.className = s ? 'sky' : '';
+  body.append(...s ? [line('strong', s.degrees), line('span', `${s.sky}\n${s.range}`), line('span', s.air, 'soft'), line('span', s.hours.join('   ')), line('span', s.source, 'soft')] : [line('p', c.text ?? '')]);
+  card.classList.toggle('ask', !!c.ask); $('ask').hidden = !c.ask; $('shut').hidden = !!c.ask; $('yes').textContent = c.ask?.yes ?? ''; $('no').textContent = c.ask?.no ?? ''; card.setAttribute('role', c.ask ? 'alertdialog' : 'region'); card.hidden = false; body.scrollTop = 0; stay();
+};
+$('yes').addEventListener('click', () => settle(true)); $('no').addEventListener('click', () => settle(false)); $('shut').addEventListener('click', () => settle(null));
+
 let from: At | null = null, dragged = false;
 // Depois de arrastar pelo sistema, a página não vê o botão soltar e o próximo toque pode vir só como mousedown.
 for (const n of ['pointerdown', 'mousedown'] as const) capsule.addEventListener(n, (e: MouseEvent) => { dragged = false; from = e.button === 0 ? [e.screenX, e.screenY] : null; });
@@ -61,10 +78,10 @@ $('center').addEventListener('click', center); $('close').addEventListener('clic
 // O passeio só existe no Windows, só quando pedem, e nunca para quem prefere menos movimento.
 const stroll = $('stroll'); stroll.hidden = !/Windows/.test(navigator.userAgent) || matchMedia('(prefers-reduced-motion:reduce)').matches;
 stroll.addEventListener('click', () => void close().then(() => core.invoke('ghost_stroll')));
-addEventListener('contextmenu', (e) => { e.preventDefault(); if (capsule.contains(e.target as Node)) void (panel.hidden ? open() : close()); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) void close(); else if (e.key === 'Home' && e.target !== list) { e.preventDefault(); center(); } });
+addEventListener('contextmenu', (e) => { e.preventDefault(); if (shown) return; if (capsule.contains(e.target as Node)) void (panel.hidden ? open() : close()); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && shown) settle(shown.ask ? false : null); else if (e.key === 'Escape' && !panel.hidden) void close(); else if (e.key === 'Home' && e.target !== list) { e.preventDefault(); center(); } });
 
 void Promise.all([
   event.listen<{ state: string; level: number }>('ghost', ({ payload: p }) => { if (p.state in LOOK) ghost.state(p.state as RobotState); if (p.level > 0) ghost.level(p.level); }),
-  event.listen<Mic>('mic', ({ payload }) => heard(payload)), event.listen('closed', shut), event.listen<At>('inside', ({ payload }) => put(payload)),
+  event.listen<Mic>('mic', ({ payload }) => heard(payload)), event.listen('closed', () => { shut(); gone(); }), event.listen<{ card: GhostCard; at: At }>('card', ({ payload }) => draw(payload)), event.listen<At>('inside', ({ payload }) => put(payload)),
 ]).then(() => core.invoke('ghost_ready'));

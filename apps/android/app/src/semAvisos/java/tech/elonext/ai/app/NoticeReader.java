@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * The build installed from a file does not read notifications: Google Play Protect blocks files that declare that
- * service, so neither the service nor its code is in this APK. The real one is in src/restrito.
+ * service, so neither the service nor its code is in this APK. The real one is in src/avisos.
  */
 final class NoticeReader {
     static final boolean PRESENT = false;

@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.22.5
+
+- GHOST ONE em vidro: a resposta, o rascunho e a confirmação aparecem num painel com o robô, sobre o aplicativo aberto, sem passar de um quinto da altura da tela. O desfoque do fundo só existe onde o Android oferece; nos outros o painel é quase sólido.
+- Mensagens: "quem falou comigo?", "lê a do fulano", "responde que já vou" e "abre a conversa" seguem o mesmo assunto. O texto pode ser mudado antes, e nada sai sem confirmação.
+- Ler e responder pelas notificações existe só na edição com essa permissão, declarada à parte. A edição normal abre o aplicativo com o texto pronto, e diz isso.
+- Previsão do tempo em cartão, com a fonte e a hora. O que a fonte não informa aparece como "—".
+- Aplicativo menor: quatro modelos guardados em cerca de um quarto do tamanho, medidos contra os originais, e código sem uso retirado. As funções são as mesmas.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.4
 
 - Chamar pelo nome fora do aplicativo: o detector de nomes foi treinado de novo, com o nome e a ordem ditos juntos ("Jarvis, abre o zap").

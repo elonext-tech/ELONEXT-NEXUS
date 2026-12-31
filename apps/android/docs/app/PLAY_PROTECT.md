@@ -27,7 +27,15 @@ Basta declarar: estar desligado no Android não muda o resultado. Por isso não 
 | Clicar, rolar e escrever em outros aplicativos | retirada | abrir o aplicativo ou "procura… no YouTube" |
 | Ler o que está na tela | continua | captura do Android, com autorização a cada uso |
 
-O código retirado está em `app/src/restrito` e só entra com `-PelonextRestrito=true`.
+O código retirado fica em pastas próprias, uma por acesso:
+
+| Edição | Como compilar | Lê notificações | Toca na tela | Para quê |
+|---|---|---|---|---|
+| direta (oficial) | sem opção | não | não | APK instalado por arquivo |
+| avisos | `-PelonextAvisos=true` (`app/src/avisos`) | sim | não | candidata à Google Play; ainda sem conta, sem envio e sem prova em celular |
+| restrita | `-PelonextRestrito=true` (`app/src/toque`) | sim | sim | só laboratório |
+
+Compilar a edição de avisos não resolve o bloqueio: instalada por arquivo, ela seria recusada como a 0.13.0.
 
 ## Permissões que ficam
 

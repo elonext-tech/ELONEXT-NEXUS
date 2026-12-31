@@ -29,7 +29,7 @@ import tech.elonext.ai.voice.*
 
 /** Com o aplicativo fechado, todo chamado ou pedido termina em fala, cartão ou aviso; e o estado é o que acontece. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(sdk = [35], qualifiers = "w393dp-h851dp-xhdpi", application = Application::class)
 class VoiceOutcomeAppTest {
     private val app: Application = RuntimeEnvironment.getApplication()
     private val main = shadowOf(Looper.getMainLooper())
@@ -368,7 +368,7 @@ class VoiceOutcomeAppTest {
         s.onDestroy()
     }
 
-    @Test @Config(qualifiers = "w393dp-h851dp-xhdpi") fun `no aplicativo, toda pergunta de sim ou nao tem botoes, e o aviso de tocar so existe com eles`() {
+    @Test fun `no aplicativo, toda pergunta de sim ou nao tem botoes, e o aviso de tocar so existe com eles`() {
         ElxApp.visible = true; onlyMyVoice()
         core.prefs.edit().putBoolean("setup_done", true).commit()
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -409,7 +409,7 @@ class VoiceOutcomeAppTest {
         s.onDestroy()
     }
 
-    @Test @Config(qualifiers = "w393dp-h851dp-xhdpi") fun `no aplicativo, fora do Chat, a pergunta fica com o botao ate o prazo original`() {
+    @Test fun `no aplicativo, fora do Chat, a pergunta fica com o botao ate o prazo original`() {
         ElxApp.visible = true
         core.prefs.edit().putBoolean("setup_done", true).commit()
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get(); a.show(tech.elonext.ai.design.Navigation.MODULES); settle()

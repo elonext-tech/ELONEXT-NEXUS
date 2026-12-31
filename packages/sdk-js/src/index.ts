@@ -1,7 +1,10 @@
 /** Cliente da central para navegador e computador. Sem dependências. */
 export interface Citation { n: number; title: string; excerpt: string; url: string; source: string; license: string; author?: string; date?: string }
 export interface Command { name: string; args: Record<string, unknown>; confirm: boolean }
-export interface Answer { id: string; kind: 'answer' | 'command' | 'unavailable'; text: string; language: string; route: string; confidence: number; verified: boolean; direct: boolean; citations: Citation[]; command?: Command; model?: string; learned: boolean; notice?: string; latency_ms: number }
+export interface Answer { id: string; kind: 'answer' | 'command' | 'unavailable'; text: string; language: string; route: string; confidence: number; verified: boolean; direct: boolean; citations: Citation[]; command?: Command; model?: string; learned: boolean; notice?: string; latency_ms: number; /** Só no canal que tem o cartão. */ weather?: Weather }
+export interface WeatherHour { at: string; currentC?: number | null; condition?: string | null; precipitationMm?: number | null; rainProbabilityPct?: number | null }
+/** Estimativa da previsão; o que a fonte não informa vem nulo. */
+export interface Weather extends WeatherHour { version: number; place: string; day: 'today' | 'tomorrow'; sky?: string; feelsLikeC?: number | null; minC: number; maxC: number; humidityPct?: number | null; windKmh?: number | null; updatedAt: string; fetchedAt: string; stale: boolean; source: string; nextHours?: WeatherHour[] }
 export interface Question { question: string; language?: 'pt' | 'en' | 'es'; history?: Array<{ role: 'user' | 'assistant'; text: string }>; attachments?: Array<{ type: 'text' | 'image'; name?: string; mime?: string; data: string }>; mode?: 'auto' | 'stored_only'; share?: boolean }
 /** Operação que um aparelho pede e outro da mesma conta executa ou acompanha. */
 export interface Operation { id: string; title: string; command: { name: string; args: Record<string, unknown> }; origin: string; target?: string; executor?: string; state: 'queued' | 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'canceled' | 'expired'; code?: string; progress?: number; result?: string; attempts: number; rev: number; created_at: number; updated_at: number; lease?: string }
