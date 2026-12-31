@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prova o ELONEXT TESTE num Android emulado, pelo ADB, e guarda a evidência.
 
-  roteiro.py --serial emulator-5554 --novo app-debug.apk --testes app-debug-androidTest.apk --modelos PASTA --saida PASTA [--antigo anterior.apk] [--so prova1,prova2] [--folga 1]
+  roteiro.py --serial emulator-5554 --novo app-debug.apk --testes app-debug-androidTest.apk --modelos PASTA --saida PASTA [--falas PASTA] [--antigo anterior.apk] [--so prova1,prova2] [--folga 1]
 
 Cada prova termina em passou, falhou, medido ou não testado. "Não testado" não é aprovado. Emulador não é celular: tempo, memória e quadros daqui
 servem para comparar uma versão com a outra. Sai com 1 se alguma prova falhou.
@@ -10,6 +10,7 @@ import argparse, json, os, re, subprocess, sys, time, traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import leituras as L
+import chamados
 from aparelho import CODIGO, PACOTE, VIZINHO, Aparelho, Falha, SemProva
 
 META_COMANDO_MS, META_INSTALADO_MB = 1000, 150
@@ -53,7 +54,7 @@ def pronto(a):
         a.tocar("Pular tudo", segundos=40)
         exigir(a.esperar(lambda: a.estado()["configurado"], 15), "a configuração não terminou")
     # "ouve" também vale pelo reconhecedor do próprio Android, que algumas imagens trazem: as provas precisam do detector e da voz de teste.
-    tem = lambda: (lambda x: x["ouve_o_nome"] and x["voz_propria"])(a.estado())
+    tem = lambda: (lambda x: x["ouve_o_nome"] and x["voz_propria"] and x["ouvido_proprio"])(a.estado())
     if not tem():
         por_modelos(a, a.modelos)
         a.abrir()
@@ -194,6 +195,9 @@ def verdade(a):
     a.sh("am", "startservice", "-n", PACOTE + "/" + CODIGO + ".VoiceService", "-a", "tech.elonext.ai.action.VOICE_SESSION"); time.sleep(3); conferir("conversa aberta"); a.foto("conversa")
     desligar(a); conferir("desligado de novo")
     return "; ".join(achados)
+
+
+chamados.registrar(prova, exigir, escutar, pronto, desligar)
 
 
 # -------------------------------------------------------------------- pedidos
@@ -509,7 +513,7 @@ def executar(a, escolhidas):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for n, o in (("serial", True), ("novo", True), ("testes", True), ("modelos", True), ("saida", True), ("antigo", False), ("so", False)): p.add_argument("--" + n, required=o)
+    for n, o in (("serial", True), ("novo", True), ("testes", True), ("modelos", True), ("saida", True), ("antigo", False), ("falas", False), ("so", False)): p.add_argument("--" + n, required=o)
     p.add_argument("--folga", type=float, default=1.0, help="multiplica as esperas; use 8 ou mais sem aceleração")
     o = p.parse_args()
     if not o.serial.startswith("emulator-"): raise SystemExit("só para emulador: este roteiro usa root e apaga os dados do ELONEXT TESTE")
@@ -519,6 +523,7 @@ def main():
     os.makedirs(o.saida, exist_ok=True)
     a = Aparelho(o.serial, os.path.abspath(o.saida), o.folga)
     a.novo, a.antigo, a.modelos, a.medidas = o.novo, o.antigo, os.path.abspath(o.modelos), {}
+    a.falas = os.path.abspath(o.falas) if o.falas else None
     a.iniciar()
     r = a.adb("install", "-r", "-t", o.testes, prazo=300)
     if "Success" not in r: raise SystemExit("o aplicativo vizinho não instalou: " + r)

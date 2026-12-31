@@ -22,7 +22,7 @@ hw.keyboard=yes
 hw.mainKeys=no
 hw.audioInput=yes
 hw.audioOutput=yes
-disk.dataPartition.size=4G
+disk.dataPartition.size=6G
 FIM
 fi
 partir() {

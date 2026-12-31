@@ -173,6 +173,10 @@ class Aparelho:
                     if nome in (n["texto"], n["fala"]) or n["id"].endswith("/" + nome): return n
         return self.esperar(agora, segundos, 0.7)
 
+    def achar_parte(self, parte, segundos=20):
+        """O primeiro controle cujo texto contém esta parte."""
+        return self.esperar(lambda: next((n for n in self.tela() if parte in n["texto"]), None), segundos, 0.2)
+
     def tocar(self, *nomes, segundos=20, rolar=True):
         n = self.achar(*nomes, segundos=2 if rolar else segundos)
         if not n and rolar:
