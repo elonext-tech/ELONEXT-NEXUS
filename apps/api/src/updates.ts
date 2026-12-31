@@ -14,7 +14,9 @@ export const UPDATE = { id: '2026-12-31.5', resources: ['Beta: “tô desanimado
 const ACTION = 'atualização', name = (e: Env): string => UPDATE.id + (e.DEPLOY_COMMIT ? ' ' + e.DEPLOY_COMMIT.slice(0, 7) : '');
 const CHECKS: Array<[string, (e: Env) => Promise<unknown>]> = [['banco', (e) => db.one(e, 'SELECT 1')], ['previsão do tempo', (e) => forecast(e, place('Brasília')!, false)], ['notícias', (e) => news(e, '')], ['cargos públicos', async (e) => { if (!(await holder(e, officeAsked('presidente do Brasil')!))) throw new Error('sem resposta da Wikidata'); }]];
 /** Chamada real e mínima, uma por publicação, pelo mesmo caminho das respostas: chave guardada não é prova de que responde. */
-const gemini = async (e: Env): Promise<void> => { const g = await generate(e, await flags(e), { only: 'gemini', messages: [{ role: 'user', content: 'Responda só com o número: quanto é 6 vezes 7?' }], maxTokens: 200, needs: 'text', privateData: false, allowTraining: true, hard: false }); if (typeof g === 'string' || !/\b42\b/.test(g.text)) throw new Error(typeof g === 'string' ? g : 'errou a conta'); };
+const gemini = async (e: Env): Promise<void> => { const g = await generate(e, await flags(e), { only: 'gemini', messages: [{ role: 'user', content: 'Responda só com o número: quanto é 6 vezes 7?' }], maxTokens: 200, needs: 'text', privateData: false, allowTraining: true, hard: false }); if (typeof g === 'string' || !/\b42\b/.test(g.text)) throw new Error(typeof g !== 'string' ? 'errou a conta' : g === 'provider_failed' ? (await db.one<{ last_error: string }>(e, "SELECT last_error FROM breakers WHERE provider='gemini'"))?.last_error ?? 'sem resposta' : g === 'quota_exhausted' ? 'cota do dia' : 'desligado'); };
+/** O motivo que pode ser público: só frase pronta ou código HTTP, nunca texto de fora. */
+const REASON = /^(?:HTTP \d{3}|sem resposta|errou a conta|cota do dia|desligado)$/;
 export interface Update { version: string; at: number; ok: boolean; back: boolean; resources: string[]; checks: Array<{ name: string; ok: boolean; error?: string }> }
 
 /** Uma vez por publicação; nas outras, uma leitura. Voltar a uma versão anterior também é registrado. */
@@ -30,5 +32,5 @@ export async function updates(e: Env, limit = 20): Promise<Update[]> {
 let kept: { for: Env['DB']; until: number; v: unknown } | undefined;
 /** O que qualquer aplicativo pode saber: qual versão está no ar, desde quando e se passou na conferência. */
 export async function current(e: Env): Promise<unknown> {
-  if (kept && kept.for === e.DB && kept.until > now()) return kept.v; const u = (await updates(e, 1))[0], v = u ? { version: u.version, at: u.at, ok: u.ok, checks: u.checks.map((c) => ({ name: c.name, ok: c.ok })) } : null; kept = { for: e.DB, until: now() + 60, v }; return v;
+  if (kept && kept.for === e.DB && kept.until > now()) return kept.v; const u = (await updates(e, 1))[0], v = u ? { version: u.version, at: u.at, ok: u.ok, checks: u.checks.map((c) => ({ name: c.name, ok: c.ok, ...(c.error && REASON.test(c.error) ? { why: c.error } : {}) })) } : null; kept = { for: e.DB, until: now() + 60, v }; return v;
 }

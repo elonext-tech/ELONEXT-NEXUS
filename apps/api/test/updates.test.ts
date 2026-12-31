@@ -14,8 +14,8 @@ test('a revisão publicada vem da Cloudflare, e só quando é uma revisão', () 
   const c = (sha?: string) => configure(readFileSync('apps/api/wrangler.jsonc', 'utf8'), { d1: 'D', kv: 'K' }, [], { WORKERS_CI_COMMIT_SHA: sha }).vars.DEPLOY_COMMIT; expect(c('a'.repeat(40))).toBe('a'.repeat(40)); expect(c('x; rm')).toBeUndefined(); expect(c()).toBeUndefined();
 });
 test('com a chave do Gemini, a publicação o chama uma vez e conta se respondeu; a chave sozinha não vale como prova', async () => {
-  for (const [text, ok] of [['42', true], ['não sei', false]] as const) {
-    n = await Nexus.start({ GEMINI_API_KEY: 'chave-de-teste-gemini' }); n.net = (u) => (u.hostname.startsWith('generativelanguage') ? chat(text) : empty); await tick(); await tick();
-    expect((await n.call('GET', '/v1/capabilities')).json.update.checks.find((c: any) => c.name === 'Gemini')).toEqual({ name: 'Gemini', ok }); expect(n.calls.filter((c) => c.startsWith('generativelanguage'))).toHaveLength(1); await n.stop();
+  for (const [text, ok, why] of [['42', true, undefined], ['não sei', false, 'errou a conta'], [429, false, 'HTTP 429']] as const) {
+    n = await Nexus.start({ GEMINI_API_KEY: 'chave-de-teste-gemini' }); n.net = (u) => (u.hostname.startsWith('generativelanguage') ? (typeof text === 'number' ? { status: text, body: 'chave-de-teste-gemini' } : chat(text)) : empty); await tick(); await tick();
+    expect((await n.call('GET', '/v1/capabilities')).json.update.checks.find((c: any) => c.name === 'Gemini')).toEqual({ name: 'Gemini', ok, ...(why ? { why } : {}) }); expect(n.calls.filter((c) => c.startsWith('generativelanguage'))).toHaveLength(1); await n.stop();
   }
 });
