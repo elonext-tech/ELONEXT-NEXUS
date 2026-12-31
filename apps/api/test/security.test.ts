@@ -155,7 +155,9 @@ describe('repositório', () => {
   test('arquivo com acento no nome também é lido', () => {
     const d = mkdtempSync(join(tmpdir(), 'nx-')); try {
       const git = (...a: string[]) => execFileSync('git', ['-C', d, ...a], { stdio: 'pipe' }); git('init', '-q'); writeFileSync(join(d, 'configuração.ts'), 'const k = "gsk_' + 'a1B2'.repeat(8) + '"'); git('add', '-A');
-      for (const args of [[], ['--staged']]) { const r = spawnSync(process.execPath, [root + 'scripts/secrets.ts', ...args], { cwd: d, encoding: 'utf8' }); expect(r.status, r.stdout).toBe(1); expect(r.stderr).toContain('configuração.ts:1: Groq'); }
+      // A máquina da integração não tem identidade do Git: o teste leva a sua, e a conferência de quem assina continua valendo.
+      const env = { ...process.env, GIT_AUTHOR_NAME: 'Teste', GIT_AUTHOR_EMAIL: 'teste@example.invalid', GIT_COMMITTER_NAME: 'Teste', GIT_COMMITTER_EMAIL: 'teste@example.invalid' };
+      for (const args of [[], ['--staged']]) { const r = spawnSync(process.execPath, [root + 'scripts/secrets.ts', ...args], { cwd: d, encoding: 'utf8', env }); expect(r.status, r.stdout).toBe(1); expect(r.stderr).toContain('configuração.ts:1: Groq'); }
     } finally { rmSync(d, { recursive: true, force: true }); }
   });
   test('nenhum arquivo do repositório tem credencial', () => { const bad = files.filter((f) => !/\.(?:png|ico|icns|jar|lock)$/.test(f)).flatMap((f) => { try { return findSecrets(f, readFileSync(root + f, 'utf8')); } catch { return []; } }); expect(bad).toEqual([]); expect(files.length).toBeGreaterThan(100); });

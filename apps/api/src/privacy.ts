@@ -90,6 +90,8 @@ const spansOf = (f: Flat): Array<[number, number, Kind]> => {
   const out: Array<[number, number, Kind]> = [], add = (a: number, b: number, k: Kind): void => { out.push([f.at(a), f.at(b - 1) + 1, k]); }, common = basic(f.text);
   // As regras comuns dão os trechos sem dizer de que tipo são; o tipo só serve para separar endereço e placa, que elas não procuram.
   common.spans.forEach(([a, b]) => { const s = f.text.slice(a, b); if (/^97[89](?:\D?\d){10}$/.test(s) || /^(?:senha|password|pin|token|cvv)\s*e\s+[\p{L}]+\W*$/iu.test(s)) return; add(a, b, basic(s).kinds[0] ?? common.kinds[0]!); });
+  // Credenciais modernas e chaves privadas, inclusive um bloco ainda incompleto.
+  for (const re of [/-----BEGIN(?: [A-Z0-9]+){0,5} PRIVATE KEY-----[\s\S]*?(?:-----END(?: [A-Z0-9]+){0,5} PRIVATE KEY-----|$)/gi, /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, /\b(?:gh[usr]_|glpat-|npm_|sk_live_|rk_live_|sb_secret_|nx[dap]_|xox[rs]-)[A-Za-z0-9_-]{16,}/g, /\bBearer[ \t]+[A-Za-z0-9._~+/-]{16,}={0,2}/gi]) for (const m of f.text.matchAll(re)) add(m.index, m.index + m[0].length, 'secret');
   for (const [a, b] of loose(f.text)) add(a, b, 'cpf');
   for (const [kind, re, ok] of RULES) for (const m of f.fold.matchAll(re)) { const v = m[1] ?? m[0]; if (ok && !ok(v, m[0])) continue; const at = m.index + (m[1] === undefined ? 0 : m[0].lastIndexOf(v)); add(at, at + v.length, kind); }
   return out;
@@ -100,6 +102,8 @@ const aboutSomeone = (f: Flat): boolean => basic(f.fold.replace(PUBLIC, ' ')).pe
 const ofRecord = (k: Kind): boolean => k === 'address' || k === 'plate' || k === 'document';
 
 export function scan(raw: string): Scan { const f = flatten(raw), spans = spansOf(f); return { kinds: [...new Set(spans.map((s) => s[2]))], personal: aboutSomeone(f), spans }; }
+/** Só os trechos de senha, chave e cartão, sem a leitura de quem fala de quem: roda várias vezes durante uma resposta. */
+export const credentials = (raw: string): Array<[number, number]> => spansOf(flatten(raw)).filter((s) => s[2] === 'secret' || s[2] === 'card').map(([a, b]) => [a, b]);
 /** Para o modelo, endereço e placa ficam: a pessoa pode estar pedindo uma carta com eles. O que é guardado usa {@code all}. */
 export function redact(raw: string, all = false): string {
   const spans = spansOf(flatten(raw)).filter((s) => all || s[2] !== 'address' && s[2] !== 'plate').sort((a, b) => a[0] - b[0]); let out = '', at = 0;

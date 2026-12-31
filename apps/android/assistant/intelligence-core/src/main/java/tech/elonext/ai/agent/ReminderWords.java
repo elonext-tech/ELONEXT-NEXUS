@@ -57,10 +57,12 @@ public final class ReminderWords {
         Pattern.compile("(?iu)" + L + "(?:(?:para|pra)\\s+)?(?:depois de amanh[ãa]|amanh[ãa]|hoje)" + R),
         Pattern.compile("(?iu)" + L + "(?:(?:para|pra|no|em)\\s+)?(?:o\\s+)?dia\\s+\\d{1,2}(?:(?:\\s+de\\s+" + MONTH + ")(?:\\s+de\\s+\\d{4})?|/\\d{1,2}(?:/\\d{2,4})?)?" + R),
         Pattern.compile("(?iu)" + L + "(?:daqui\\s+a|daqui|dentro de|em)\\s+(?:\\d+|meia|um|uma|dois|" + HOURS + "|trinta|quarenta|cinquenta)\\s+(?:segundos?|minutos?|horas?|dias?|semanas?)" + R),
+        // "quinze para as oito" goes whole, before "às quinze" is taken for the hour.
+        Pattern.compile("(?iu)" + L + "(?:[àa]s?\\s+)?" + MINUTES + "(?:\\s+minutos?)?\\s+(?:para\\s+(?:[àa]s?|o)|pr[ao]s?)\\s+(?:\\d{1,2}|" + HOURS + "|meio[- ]dia|meia[- ]noite)(?:\\s+horas?)?" + PERIOD + "(?=\\s*(?:$|[.,!?;]|(?:de|do|para|pra|que|me|hoje|amanh[ãa]|depois|dia)" + R + "))"),
         Pattern.compile("(?iu)" + L + "(?:(?:para|pra)\\s+)?(?:[àa]s?)\\s+\\d{1,2}(?:\\s*:\\s*\\d{2}|\\s*h(?:oras?)?(?:\\s*\\d{2})?)?(?:\\s+e\\s+" + MINUTES + ")?" + PERIOD + R),
         // Without the accent and the word "horas", "as duas" may be two things ("lavar as duas camisas"): only when nothing it counts follows.
         Pattern.compile("(?iu)" + L + "(?:(?:para|pra)\\s+)?(?:[àa]s?)\\s+" + HOURS + "(?:\\s+horas?)?(?:\\s+e\\s+" + MINUTES + ")?" + PERIOD + "(?=\\s*(?:$|[.,!?;]|(?:de|do|da|para|pra|que|me)" + R + "))"),
-        Pattern.compile("(?iu)" + L + "(?:ao\\s+)?meio[- ]dia" + R + "|" + L + "(?:à|a)\\s+meia[- ]noite" + R),
+        Pattern.compile("(?iu)" + L + "(?:ao\\s+)?meio[- ]dia(?:\\s+e\\s+meia)?" + R + "|" + L + "(?:à|a)\\s+meia[- ]noite" + R),
     };
     private static final Pattern ASK = Pattern.compile("(?iu)^\\s*(?:por favor[, ]*)?(?:me\\s+)?(?:lembr[ae]r?(?:-me)?" + R + "|avis[ae]r?(?:-me)?" + R + "|(?:(?:cri[ae]|bot[ae]|coloc[ae]|coloque|p[oõ]e|faz|fa[cç]a|marc[ae]|marque|quero|adicion[ae])\\s+(?:a[ií]\\s+)?(?:um\\s+)?)?lembrete)(?:\\s+(?:a[ií]|me|pra mim|para mim)" + R + ")*");
     private static final Pattern EDGE = Pattern.compile("(?iu)^(?:[\\p{Punct}\\s]+|(?:de|para|pra|que|e)" + R + "(?=\\s+\\S))+|[\\p{Punct}\\s]+$");

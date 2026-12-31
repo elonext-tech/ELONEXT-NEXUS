@@ -8,7 +8,7 @@ import { randomId, sha256 } from './crypto.ts';
 import { db, now, type Env } from './env.ts';
 import { ApiError } from './http.ts';
 import { dropFlags, take } from './limits.ts';
-import { redact } from './privacy.ts';
+import { protectReport } from './dlp.ts';
 
 export const FEATURES: Record<string, string> = { 'clima.1': 'Previsão do tempo das cidades do Brasil', 'cargos.1': 'Quem é o presidente, governador ou prefeito de hoje, pela Wikidata', 'pesquisa.1': 'Pesquisa não mostra mais texto que não responde à pergunta', 'gemini.1': 'Gemini também nas respostas com fonte, e “o Gemini está funcionando?” testa na hora', 'linguagem.1': 'Entende gíria, abreviação e jeitos diferentes de pedir clima, cargo, notícia e Gemini', 'voz.1': 'Voz fraca também é transcrita, com mais frases por dia, e uma falha da voz não para mais a conversa no celular' };
 export type Channel = 'beta' | 'stable';
@@ -49,14 +49,14 @@ export async function autoBeta(e: Env, update: string, checks: Revision['checks'
 export async function channelsView(e: Env, f: Record<string, string>) {
   const all = await list(e), tester = uidOf(f) ? await db.one<{ id: string; apps: string }>(e, "SELECT a.id,(SELECT json_group_array(DISTINCT platform||' '||COALESCE(app_version,'')) FROM devices WHERE account_id=a.id) apps FROM accounts a WHERE firebase_uid=?", uidOf(f)) : null;
   const reports = await db.all<{ id: string; at: number; body: string }>(e, "SELECT id,at,body FROM client_reports WHERE json_extract(body,'$.kind')='beta' ORDER BY at DESC LIMIT 30");
-  return { features: FEATURES, beta: revisionOf(f, 'beta'), stable: revisionOf(f, 'stable'), beta_enabled: f['beta.enabled'] !== 'off', tester: { known: !!uidOf(f), account: tester?.id ?? null, apps: tester ? JSON.parse(tester.apps) : [] }, revisions: all, reports: reports.map((r) => { const b = JSON.parse(r.body); return { id: r.id, at: r.at, revision: b.revision, text: b.text }; }) };
+  return { features: FEATURES, beta: revisionOf(f, 'beta'), stable: revisionOf(f, 'stable'), beta_enabled: f['beta.enabled'] !== 'off', tester: { known: !!uidOf(f), account: tester?.id ?? null, apps: tester ? JSON.parse(tester.apps) : [] }, revisions: all, reports: reports.map((r) => { const b = protectReport(e, JSON.parse(r.body)); return { id: r.id, at: r.at, revision: b.revision, text: b.text }; }) };
 }
 interface Change { action: 'publish' | 'result' | 'promote' | 'restore'; revision?: number; features?: string[]; ok?: boolean; note?: string; expected_stable?: number }
 export async function changeChannel(e: Env, f: Record<string, string>, b: Change): Promise<{ ok: true; revision: number }> {
   if (b.action === 'publish') return { ok: true, revision: (await publishBeta(e, b.features ?? [], 'pelo painel', [], 'administrador')).revision };
   const all = await list(e), r = b.action === 'restore' && b.revision === 0 ? { ...NONE, stable_at: 1 } as Revision : all.find((x) => x.revision === b.revision); if (!r) throw new ApiError('not_found', 'Revisão não encontrada.');
   const save = (more: Partial<Revision>) => db.st(e, 'UPDATE flags SET value=json_patch(value,?) WHERE key=?', JSON.stringify(more), REV + r.revision), target = `revisão ${r.revision}`;
-  if (b.action === 'result') { const note = redact(b.note ?? ''); await e.DB.batch([save({ tested: { ok: b.ok === true, note, at: now() } }), log(e, 'administrador', b.ok ? 'teste aprovado' : 'teste reprovado', target, note)]); return { ok: true, revision: r.revision }; }
+  if (b.action === 'result') { const note = protectReport(e, b.note ?? ''); await e.DB.batch([save({ tested: { ok: b.ok === true, note, at: now() } }), log(e, 'administrador', b.ok ? 'teste aprovado' : 'teste reprovado', target, note)]); return { ok: true, revision: r.revision }; }
   const from = revisionOf(f, 'stable').revision; if (b.expected_stable !== from) throw new ApiError('conflict', 'O canal Estável mudou. Confira e tente de novo.');
   if (b.action === 'promote' && !r.tested?.ok) throw new ApiError('conflict', 'Aprove o teste desta revisão antes de promover.');
   if (b.action === 'restore' && !r.stable_at) throw new ApiError('conflict', 'Só volta uma revisão que já foi estável.');
@@ -69,7 +69,7 @@ const ABOUT = /^(?:(?:qual (?:e )?)?(?:o )?(?:meu )?canal(?: beta)?|(?:atualizar
 /** Só para a conta de teste. Null: é uma pergunta comum. */
 export async function betaTalk(e: Env, f: Record<string, string>, who: Principal, question: string): Promise<string | null> {
   if (channelOf(f, who) !== 'beta') return null; const p = revisionOf(f, 'beta'), said = question.match(REPORT)?.[1];
-  if (said) { if (!(await take(e, 'betareport:' + who.accountId, 30))) return 'Já recebi 30 relatos hoje. Tente amanhã.'; await db.run(e, 'INSERT INTO client_reports(id,account_id,platform,body,at) VALUES(?,?,?,?,?)', randomId('rp_', 6), who.accountId, who.platform, JSON.stringify({ kind: 'beta', revision: p.revision, text: redact(said.trim()), checks: [] }), now()); return `Anotei o erro na revisão ${p.revision} do Beta. Ele já aparece no painel, em Canais.`; }
+  if (said) { if (!(await take(e, 'betareport:' + who.accountId, 30))) return 'Já recebi 30 relatos hoje. Tente amanhã.'; await db.run(e, 'INSERT INTO client_reports(id,account_id,platform,body,at) VALUES(?,?,?,?,?)', randomId('rp_', 6), who.accountId, who.platform, JSON.stringify({ kind: 'beta', revision: p.revision, text: protectReport(e, said.trim()), checks: [] }), now()); return `Anotei o erro na revisão ${p.revision} do Beta. Ele já aparece no painel, em Canais.`; }
   if (!ABOUT.test(question.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim())) return null;
   return p.revision ? `Você está no canal Beta, revisão ${p.revision}, já atualizada. Em teste: ${p.features.map((x) => FEATURES[x] ?? x).join('; ') || 'nada novo'}. Para avisar de um problema, diga “reportar erro” e o que aconteceu.` : 'Você está no canal Beta, e ainda não há revisão publicada.';
 }

@@ -111,11 +111,21 @@ public final class Entities {
     private static final Pattern CLOCK = Pattern.compile("\\b(?:as |a |para as |pras )?(\\d{1,2})(?:(?: ?h ?| ?horas? ?|:)(\\d{2})?| e (meia|\\d{1,2}))?(?: (da manha|da tarde|da noite|da madrugada))?\\b");
     private static final Pattern IN_DURATION = Pattern.compile("\\b(?:em|daqui a|daqui|dentro de) (\\d+|meia) (segundos?|minutos?|horas?|dias?|semanas?)\\b");
 
+    /** "quinze para as oito": the hour said is the one still to come. */
+    private static final Pattern TO = Pattern.compile("\\b(\\d{1,2})(?: minutos?)? (?:para (?:as?|o)|pr[ao]s?) (?:(\\d{1,2})(?: horas?)?(?: (da manha|da tarde|da noite|da madrugada))?|(meio dia|meia noite))(?= *(?:$|[,.;]|(?:de|do|que|para|pra|me|hoje|amanha|depois|dia|na|no)\\b))");
+
     /** "às 7 e meia da noite" → 19:30. Returns null when no clock time is present. */
     public static LocalTime clock(String text) {
         String t = digits(text).replaceFirst("\\bas \\d+ (?!horas\\b)[a-z]{2,}s\\b(?=.*\\bas \\d)", "");     // "lavar as 2 camisas às 9": the first number counts things
+        Matcher to = TO.matcher(t);
+        if (to.find()) {
+            int less = Integer.parseInt(to.group(1)), next = to.group(4) == null ? Integer.parseInt(to.group(2)) : to.group(4).startsWith("meio") ? 12 : 24;
+            String part = to.group(3);
+            if (part != null && (part.endsWith("tarde") || part.endsWith("noite")) && next < 12) next += 12;
+            if (less > 0 && less < 60 && next < 25) return LocalTime.of((next + 23) % 24, 60 - less);
+        }
         Matcher m = Pattern.compile("\\b(?:as|a|para as|pras|ao meio dia|meio dia|meia noite)\\b.*").matcher(t);
-        if (t.contains("meio dia")) return LocalTime.NOON;
+        if (t.contains("meio dia")) return t.contains("meio dia e meia") ? LocalTime.of(12, 30) : LocalTime.NOON;
         if (t.contains("meia noite")) return LocalTime.MIDNIGHT;
         if (!m.find()) return null;
         Matcher c = CLOCK.matcher(t.substring(m.start()));

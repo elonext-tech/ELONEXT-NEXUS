@@ -97,4 +97,11 @@ class LanguageAndReasoningTest {
         assertEquals(s.length(), Text.foldSameLength(s).length());
         assertEquals("minha cor favorita e azul-ceu", Text.foldSameLength(s));
     }
+
+    @Test void theHourStillToCome() {
+        String[][] cases = {{"ligar às quinze para as oito da noite", "19:45"}, {"sair às dez pras sete", "06:50"}, {"sair às 5 para o meio-dia", "11:55"}, {"almoço meio-dia e meia", "12:30"}, {"acordar às 6 e meia", "06:30"}, {"comprar 15 para o time às 8", "08:00"}};
+        for (String[] c : cases) assertEquals(LocalTime.parse(c[1]), Entities.clock(tech.elonext.ai.util.Text.fold(c[0]).replace('-', ' ')), c[0]);
+        assertEquals("ligar para o João", tech.elonext.ai.agent.ReminderWords.title("me lembra às quinze para as oito da noite de ligar para o João"));
+        assertEquals("tomar 2 comprimidos", tech.elonext.ai.agent.ReminderWords.title("me lembra ao meio-dia e meia de tomar 2 comprimidos"));
+    }
 }

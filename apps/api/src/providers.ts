@@ -2,12 +2,13 @@ import { db, now, type Env } from './env.ts';
 import { note } from './ledger.ts';
 import { count, incident, latencyBucket, limitOf, setFlag } from './limits.ts';
 import { egress } from './http.ts';
+import { maskCredentials, protectJob, protectedStream, secretValues } from './dlp.ts';
 import type { Trace } from './live.ts';
 import { rank, signals, windowOf, type Skill } from './router.ts';
 import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
 
 export interface Message { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
-export interface Job { /** De quem é o pedido: vale o teto de chamadas por conta. */ account?: string; /** Só este provedor: para conferir se ele responde. */ only?: string; messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
+export interface Job { /** O pedido leva trechos de fonte pública: endereço de museu ou nome de autor neles não torna o pedido privado. A pergunta é classificada por quem chama. */ sourced?: boolean; /** De quem é o pedido: vale o teto de chamadas por conta. */ account?: string; /** Só este provedor: para conferir se ele responde. */ only?: string; messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
 export interface Generated { text: string; provider: string; model: string; reusable: boolean; /** Informado pelo provedor; zero quando ele não informa. */ tokens: number }
 export type NoModel = 'no_provider' | 'quota_exhausted' | 'provider_failed';
 class ProviderError extends Error { readonly status: number; readonly retryAfter: number; /** A cota é de todos os modelos da borda, não só deste. */ readonly shared: boolean; constructor(status: number, retryAfter = 0, shared = false) { super('provedor ' + status); this.status = status; this.retryAfter = retryAfter; this.shared = shared; } }
@@ -63,6 +64,8 @@ async function reserve(e: Env, p: Provider, costs: Array<[bucket: string, amount
 }
 /** Provider Router + Recovery Agent: um provedor por vez, no máximo três tentativas, sempre dentro da cota gratuita. Falhou, passa ao seguinte; só repete o mesmo se não houver outro. */
 export async function generate(e: Env, f: Record<string, string>, job: Job): Promise<Generated | NoModel> {
+  job = protectJob(e, job);
+  const protectedValues = secretValues(e);
   const can = PROVIDERS.flatMap((p) => { const m = usable(e, f, p) ? modelOf(f, p) : null; return m && m.caps.includes(job.needs) ? [{ p, m }] : []; })
     .filter(({ p, m }) => (!job.only || p.id === job.only) && (!p.trains || job.allowTraining && !job.privateData) && (!job.reusable || m.reusable));
   // Pergunta fácil fica no modelo barato da própria borda; difícil começa pelo melhor. O que se mediu hoje muda a ordem.
@@ -85,9 +88,11 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
       }
       attempts++;
       const t0 = Date.now(), end = job.trace?.hop('p-' + p.id), wait = Math.min(PATIENCE(job.maxTokens), left(), job.onDelta && line.length ? (p.prefer ? 2000 : FIRST) : TOTAL); let sent = false, first = 0, over = false, usage: Usage | undefined; const spent = (u: Usage | undefined): void => { usage = u ?? usage; };
-      const delta = job.onDelta && ((t: string) => { if (over) return; first ||= Math.max(1, Date.now() - t0); sent = true; job.onDelta!(t); });   // o que chega depois da desistência não se mistura à próxima resposta
+      const guard = job.onDelta && protectedStream(protectedValues, (t) => { if (over) return; first ||= Math.max(1, Date.now() - t0); sent = true; job.onDelta!(t); }, job.onReset);
+      const delta = guard && ((t: string) => { if (!over) guard.push(t); });   // o que chega depois da desistência não se mistura à próxima resposta
       try {
-        const text = (p.edge ? await workersAi(e, m, job, wait, spent, delta) : await openAiStyle(e, p, m, job, wait, spent, delta)).trim();
+        const raw = (p.edge ? await workersAi(e, m, job, wait, spent, delta) : await openAiStyle(e, p, m, job, wait, spent, delta)).trim();
+        const text = guard ? guard.finish(raw) : maskCredentials(raw, protectedValues);
         if (!text) throw new ProviderError(502); end?.();
         // A contagem é de falhas seguidas: um acerto a zera, mesmo que a falha seja de outro pedido que corria junto. Pausa em vigor fica: outro pode ter levado um 429 enquanto este esperava.
         if (b.open.has(p.id) || failing.has(p.id)) { failing.delete(p.id); await db.run(e, 'DELETE FROM breakers WHERE provider=? AND open_until<=?', p.id, now()); }

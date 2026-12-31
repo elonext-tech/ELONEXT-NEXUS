@@ -27,6 +27,8 @@ Gere num terminal:
 | \`INVITE_CODE\` | ${OWN[0]![1]} | \`openssl rand -hex 12\` |
 | \`ADMIN_TOKEN\` | ${OWN[1]![1]} | \`openssl rand -hex 32\` |
 | \`ADMIN_TOTP_SECRET\` | ${OWN[2]![1]} | \`openssl rand 20 \\| base32\` |
+| \`ADMIN_EMAIL\` | Conta Google que abre o painel. Sem ele, a publicação para antes de trocar a central. | o seu endereço |
+| \`BETA_EMAIL\` | Conta Google de teste, a que recebe o Beta. Também é obrigatório para publicar. | o endereço da conta de teste |
 
 ${groups.map(([need, list]) => `## ${need === 'obrigatório' ? '2. ' : need === 'recomendado' ? '3. ' : need === 'opcional' ? '4. ' : ''}${title[need]}\n\n${list.map((i) => `### ${i.label}\n\n${i.role}\n\n- **Painel:** <${i.panel}>${(i.links ?? []).map(([l, u]) => `\n- **${l}:** <${u}>`).join('')}\n- **Credenciais:** ${i.secrets.length ? i.secrets.map((s) => '`' + s + '`').join(', ') : 'nenhuma'}\n- **Custo:** ${i.free}\n\n${i.steps.map((s, n) => `${n + 1}. ${s}`).join('\n')}`).join('\n\n')}`).join('\n\n')}
 
