@@ -14,6 +14,8 @@ import { betaTalk, on } from './channels.ts';
 import { news, newsAbout } from './news.ts';
 import { forecast, place, told, weatherAsked } from './weather.ts';
 import { heldBy, holder, officeAsked } from './offices.ts';
+import { holidayAsked } from './holidays.ts';
+import { meant, ownAgenda } from './said.ts';
 import { disputeOf, readDispute } from './review.ts';
 import { publishable, redact, scan, shareable } from './privacy.ts';
 import { skillOf, windowOf } from './router.ts';
@@ -114,6 +116,12 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   const lang = req.language!, steps: string[] = [], id = randomId('an_');
   const local = (text: string, extra: Partial<Answer> = {}): Answer => { s?.delta(text); return done({ id, kind: 'answer', text, route: 'local', confidence: 1, verified: false, direct: true, citations: [], learned: false, steps, ...extra }); };
   const beta = req.attachments?.length ? null : await betaTalk(e, f, who, req.question); if (beta) { steps.push('canal:beta'); return local(beta); }
+  // Gíria, abreviação e erro de voz viram o pedido que as ferramentas abaixo já entendem.
+  if (!req.attachments?.length && on(f, who, 'linguagem.1')) {
+    if (who.platform === 'android' && ownAgenda(req.question)) return local('Sua agenda fica no celular. Diga: “o que eu tenho na agenda hoje”.', { direct: false });
+    const date = holidayAsked(req.question); if (date) { steps.push('feriado'); return local(date); }
+    const said = meant(req.question); if (said) { steps.push('linguagem'); req = { ...req, question: said, history: req.history }; }
+  }
   if (GEMINI.test(fold(req.question)) && on(f, who, 'gemini.1')) return local(await geminiNow(e, f, who), { direct: false });
   // 1-2. Intenção e comando local: não gastam rede, cota nem modelo.
   const attached = req.attachments ?? [], intent: Intent = attached.length ? { type: 'creative' } : refineAppIntent(detectIntent(req.question, !!req.history?.length)); steps.push('intent:' + intent.type);
@@ -128,7 +136,7 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   const isPrivate = privacy.kinds.length > 0 || privacy.personal || attached.length > 0;
   const common = intent.type === 'knowledge' && !contextual && !isPrivate;
   // A previsão também é da fonte, com a hora dela, e nunca do modelo. Da pergunta só saem as coordenadas da cidade.
-  const before = req.history?.at(-1), asked = req.history?.at(-2)?.text, sky = attached.length ? null : weatherAsked(before?.role === 'assistant' && before.text.startsWith(WHICH) && req.question.length <= 45 && !weatherAsked(question) ? `clima ${weatherAsked(asked ?? '')?.tomorrow ? 'amanhã ' : ''}em ${req.question.trim().replace(/^(?:em|no|na|de) /i, '').replace(/[.!?]+$/, '')}` : question), where = sky?.city ? place(sky.city) : null; if (sky && (where || !sky.city || sky.sure) && req.mode !== 'stored_only' && f['research.enabled'] !== 'off' && f['weather.enabled'] !== 'off' && on(f, who, 'clima.1')) {
+  const before = req.history?.at(-1), asked = req.history?.at(-2)?.text, sky = attached.length ? null : weatherAsked(before?.role === 'assistant' && before.text.startsWith(WHICH) && req.question.length <= 45 && !weatherAsked(question) ? `clima ${weatherAsked((on(f, who, 'linguagem.1') && meant(asked ?? '')) || (asked ?? ''))?.tomorrow ? 'amanhã ' : ''}em ${req.question.trim().replace(/^(?:em|no|na|de) /i, '').replace(/[.!?]+$/, '')}` : question), where = sky?.city ? place(sky.city) : null; if (sky && (where || !sky.city || sky.sure) && req.mode !== 'stored_only' && f['research.enabled'] !== 'off' && f['weather.enabled'] !== 'off' && on(f, who, 'clima.1')) {
     steps.push('clima:' + (where ? 'cidade' : 'sem cidade'));
     if (!where) return local(sky.city ? `Não achei a cidade “${sky.city}” no Brasil. Diga o nome completo e, se houver mais de uma, o estado: “clima em Bom Jesus PI”.` : WHICH + ' Peça assim: “clima em Itajaí”.');
     let text = '', why = 'provider_failed', at = 0;

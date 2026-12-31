@@ -21,7 +21,7 @@ test('só o login Google verificado, com o UID fixado, entra no Beta', async () 
   expect((await n.call('PATCH', '/v1/account', { channel: 'beta' }, { token: other })).status).toBe(400); expect((await n.call('GET', '/admin/v1/channels', undefined, { token: tester })).status).toBe(401);   // Beta não abre o painel
 });
 test('o recurso novo chega sozinho ao Beta e a mais ninguém', async () => {
-  await tick(); await tick(); const v = (await n.call('GET', '/admin/v1/channels', undefined, { headers })).json; expect(v).toMatchObject({ beta: { revision: 1, features: ['cargos.1', 'clima.1', 'gemini.1', 'pesquisa.1'] }, stable: { revision: 0, features: [] }, tester: { known: true } }); expect(v.revisions).toHaveLength(1); expect(JSON.stringify(v)).not.toContain(MAIL);
+  await tick(); await tick(); const v = (await n.call('GET', '/admin/v1/channels', undefined, { headers })).json; expect(v).toMatchObject({ beta: { revision: 1, features: ['cargos.1', 'clima.1', 'gemini.1', 'linguagem.1', 'pesquisa.1', 'voz.1'] }, stable: { revision: 0, features: [] }, tester: { known: true } }); expect(v.revisions).toHaveLength(1); expect(JSON.stringify(v)).not.toContain(MAIL);
   expect(await clima(tester)).toBe('MET Norway'); expect(await clima(other)).toBeNull();
 });
 test('a conta de teste pergunta pela revisão e relata erro na conversa; para os outros é pergunta comum', async () => {
