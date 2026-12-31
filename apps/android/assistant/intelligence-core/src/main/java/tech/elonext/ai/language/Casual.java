@@ -18,6 +18,11 @@ public final class Casual {
     private static final Pattern CONTENT = Pattern.compile(".*(?:^|\\s)(?:o|a|os|as|um|uma|meu|minha|pro|pra|para|ao|do|da|de|com|esse|essa|que|e|no|na|wi)$");
     private static final Pattern DICTATED = Pattern.compile(".*\\b(?:dizendo|falando|escrito|mensagem|traduz\\w*|anot\\w*|lembr\\w*|nome|chama\\w*|significa|quer dizer|disser|falar|guard\\w*|escrev\\w*)\\b.*");
 
+    /** "cê abre o zap pra mim?", "tá, liga a lanterna": an order that everyday speech tells as a statement. Only what a phone does, never "cê toca violão?". */
+    private static final Pattern ASKED = Pattern.compile("^(?:(?:ta|ta bom|ta certo|entao|agora)[ ,]+)?(?:(?:voce|vc|ce)[ ,]+)?(?=(?:abre|acende|liga|desliga|aumenta|abaixa|diminui|bota|coloca|poe) (?:ai )?(?:o|a|os|as|um|uma) \\S|abre (?:zap|ff|efe efe|insta|whats)\\b|me acorda (?:as|a|amanha|em|daqui) |toca (?:uma|a|o|um) (?:musica|som|playlist)\\b)");
+    private static final Pattern ASKS = Pattern.compile(".*\\b(?:como|quando|quem|qual|quantos?|quantas?|onde|sozinh[oa]|sempre|se|nao|nunca)\\b.*");
+    private static final Pattern AGREED = Pattern.compile("(?<= (?:para|pra) mim)[ ,]+(?:ta|ta bom|ok|viu)[ ?!.]*$");
+
     /** The request without the talk around it, case and accents kept; the same text when there is nothing safe to leave out. */
     public static String core(String said) {
         String f = Text.foldSameLength(said);
@@ -30,6 +35,13 @@ public final class Casual {
         }
         Matcher h = HEAD.matcher(Text.foldSameLength(out));
         if (h.find()) out = out.substring(h.end());
+        String now = Text.foldSameLength(out);
+        if (!DICTATED.matcher(now).matches()) {
+            Matcher a = AGREED.matcher(now);
+            if (a.find()) { out = out.substring(0, a.start()); now = now.substring(0, a.start()); }
+            Matcher o = ASKED.matcher(now);
+            if (o.find() && o.end() > 0 && !ASKS.matcher(now).matches()) out = out.substring(o.end()).replaceFirst("[ ?]+$", "");
+        }
         String t2 = Text.foldSameLength(out).replaceAll("[ ?!.]+$", "").trim();   // asked in one or two words
         return t2.equals("bateria") ? "quanto de bateria" : t2.matches("(?:a )?minha agenda(?: de hoje| hoje)?|(?:o )?que (?:eu )?tenho (?:para |pra )?hoje") ? "o que eu tenho na agenda hoje" : out;
     }

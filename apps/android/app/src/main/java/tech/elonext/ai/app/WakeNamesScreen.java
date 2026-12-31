@@ -57,14 +57,14 @@ final class WakeNamesScreen {
     private static void row(MainActivity a, Core core, LinearLayout col, TextView step, String n) {
         String how = core.voice().howCalled(n);
         boolean mine = LightNames.recorded(core, n);
-        View record = !mine && LightNames.isReady(core, n) && !LightNames.small(n) ? null : named(Ui.button(a, mine ? "Gravar de novo" : "Gravar 3 vezes", how.isEmpty(), v -> a.withMic(() -> record(a, core, step, n))), (mine ? "Gravar de novo o nome " : "Gravar 3 vezes o nome ") + n);
+        View record = named(Ui.button(a, mine ? "Gravar de novo" : "Gravar 3 vezes", how.isEmpty(), v -> a.withMic(() -> record(a, core, step, n))), (mine ? "Gravar de novo o nome " : "Gravar 3 vezes o nome ") + n);
         View out = names(core).size() < 2 ? null : named(Ui.tertiary(a, "Tirar", v -> Ui.confirm(a, "Tirar “" + n + "”?", "Deixo de responder a este nome" + (mine ? " e apago a gravação dele." : "."), "Tirar", () -> {
             List<String> left = names(core);
             left.remove(n);
             core.prefs.edit().putString("voice_wake", String.join(", ", left)).apply();
             a.refresh();
         })), "Tirar o nome " + n);
-        Ui.add(col, Ui.card(a, Ui.label(a, n), Ui.muted(a, how.isEmpty() ? NEEDS : how), record == null && out == null ? null : Ui.actions(a, record, out)));
+        Ui.add(col, Ui.card(a, Ui.label(a, n), Ui.muted(a, how.isEmpty() ? NEEDS : how), Ui.actions(a, record, out)));
     }
 
     private static View named(View v, String spoken) { v.setContentDescription(spoken); return v; }

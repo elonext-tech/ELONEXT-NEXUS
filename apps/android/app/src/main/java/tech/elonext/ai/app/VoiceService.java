@@ -175,7 +175,7 @@ public final class VoiceService extends Service {
 
     private String key() {
         VoiceStack v = core.voice();
-        return opened && over(v) && holds() ? "asking" : v.pausedByOwner() ? "paused" : v.state() == State.PAUSED ? "held" : v.muted() ? "muted" : !opened || v.opening() ? "opening" : v.handsFree() ? "on " + v.wakeNames() : "session";
+        return opened && over(v) && holds() ? "asking" : v.pausedByOwner() ? "paused" : v.state() == State.PAUSED ? "held" : v.muted() ? "muted" : !opened || v.opening() ? "opening" : v.handsFree() ? "on " + v.callableNames() : "session";
     }
 
     private void refresh() {
@@ -323,7 +323,7 @@ public final class VoiceService extends Service {
             case "muted": b.setContentTitle("Não estou ouvindo").setContentText(OtherEdition.installed(this) ? "O " + OtherEdition.label() + " pode estar com o microfone." : "Outro aplicativo está com o microfone."); break;
             case "asking": b.setContentTitle("Esperando a sua confirmação").setContentText("O microfone está desligado."); break;
             case "session": b.setContentTitle("Ouvindo você"); break;
-            default: b.setContentTitle("Pronto para ouvir").setContentText("Diga " + names(core.voice().wakeNames()) + ".").addAction(action("Pausar", PAUSE, 3));
+            default: b.setContentTitle("Pronto para ouvir").setContentText("Diga " + names(core.voice().callableNames()) + ".").addAction(action("Pausar", PAUSE, 3));
         }
         if (written != null) b.setContentTitle(written[0]).setContentText(written[1]).setStyle(new Notification.BigTextStyle().bigText(written[1]));
         return b.addAction(write()).addAction(action("Desligar", STOP, 1)).build();

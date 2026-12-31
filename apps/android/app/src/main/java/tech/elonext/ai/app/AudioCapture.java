@@ -10,6 +10,7 @@ import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.AutomaticGainControl;
 import android.media.audiofx.NoiseSuppressor;
 import android.os.Build;
+import android.os.SystemClock;
 
 import tech.elonext.ai.voice.AudioPipe;
 import tech.elonext.ai.voice.CapturePlan;
@@ -49,6 +50,10 @@ final class AudioCapture {
         default void onAlive() {}
         /** Android started or stopped delivering silence instead of the sound (another app, or the access is off). In order with the sound. */
         default void onMuted(boolean muted) {}
+        /** Distinguishes exact-zero input from a platform-confirmed mute. */
+        default void onHealth(CaptureHealth.Status status) {
+            onMuted(status == CaptureHealth.Status.NO_SIGNAL || status == CaptureHealth.Status.POLICY_MUTED);
+        }
     }
 
     /** The capture that holds the microphone. */
@@ -64,6 +69,7 @@ final class AudioCapture {
     private volatile boolean stopped;
     /** Real sound came in at least once. */
     private volatile boolean alive;
+    private final CaptureHealth health = new CaptureHealth();
     private volatile int since;
     private AudioPipe pipe;
     private final List<String> effects = new ArrayList<>();
@@ -98,16 +104,13 @@ final class AudioCapture {
         }
     }
 
-    /**
-     * Android's own word where there is one (10+); before that, a microphone that never gave a single sample other than
-     * zero since it opened. A quiet room is not that: every working microphone has some noise of its own.
-     */
-    private static boolean silenced(AudioRecord r, boolean anySound, long samples) {
+    /** The platform can explicitly report policy silencing on Android 10+. */
+    private static boolean policyMuted(AudioRecord r) {
         if (Build.VERSION.SDK_INT >= 29) {
             AudioRecordingConfiguration c = r.getActiveRecordingConfiguration();
-            if (c != null && c.isClientSilenced()) return true;
+            return c != null && c.isClientSilenced();
         }
-        return !anySound && samples > r.getSampleRate() * 3L;
+        return false;
     }
 
     /** RECORD_AUDIO must be granted by the caller (checked in the UI before starting). */
@@ -138,6 +141,7 @@ final class AudioCapture {
         }
         try { rec.startRecording(); } catch (IllegalStateException e) { release(); throw new IllegalStateException("microfone indisponível", e); }
         if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) { release(); throw new IllegalStateException("outro app está usando o microfone"); }
+        health.start(SystemClock.uptimeMillis());
         running = true;
         final AudioRecord r = rec;
         final AudioPipe line = pipe = new AudioPipe(AudioPipe.CAPACITY, new AudioPipe.Out() {
@@ -156,8 +160,7 @@ final class AudioCapture {
             short[] s = new short[block];
             float[] f = new float[block];
             String mic = null;
-            boolean muted = false, anySound = false;
-            long samples = 0;
+            CaptureHealth.Status reported = CaptureHealth.Status.OPENING;
             int reads = 0;
             String lost = null;
             // An exception here used to end the whole app; now it ends this capture and is reported.
@@ -168,15 +171,17 @@ final class AudioCapture {
                     if (!running) break;
                     if (n < 0) { lost = "leitura do microfone falhou (" + n + ")"; break; }
                     if (n == 0) { Thread.sleep(20); continue; }
-                    for (int i = 0; i < n; i++) { f[i] = s[i] / 32768f; anySound |= s[i] != 0; }
-                    samples += n;
-                    if (reads++ % 10 == 0) {      // once a second, on the thread that already reads
+                    boolean blockSound = false;
+                    for (int i = 0; i < n; i++) { f[i] = s[i] / 32768f; blockSound |= s[i] != 0; }
+                    long tick = SystemClock.uptimeMillis();
+                    if (reads++ % 10 == 0) {
                         String now = microphone(r);
                         if (!now.isEmpty() && !now.equals(mic)) { mic = now; line.run(() -> sink.onRoute(now)); }
-                        boolean quiet = silenced(r, anySound, samples);
-                        if (quiet != muted) { muted = quiet; line.run(() -> sink.onMuted(quiet)); }
+                        health.policy(policyMuted(r), tick);
                     }
-                    if (!alive && anySound && !muted) { alive = true; line.run(sink::onAlive); }
+                    CaptureHealth.Status current = health.read(tick, blockSound, n, rate);
+                    if (current != reported) { reported = current; line.run(() -> sink.onHealth(current)); }
+                    if (!alive && current == CaptureHealth.Status.FLOWING) { alive = true; line.run(sink::onAlive); }
                     float[] y = to16 == null ? f : to16.process(f, n);
                     if (mark == since && !sink.deaf()) line.write(y, to16 == null ? n : y.length);
                 }
@@ -214,7 +219,13 @@ final class AudioCapture {
     }
 
     boolean running() { return running; }
-    boolean alive() { return running && alive; }
+    boolean stalled() { return running && health.stalled(SystemClock.uptimeMillis()); }
+    boolean stable() { return running && health.stable(SystemClock.uptimeMillis()); }
+    /** Zeros in a quiet room, on an Android that says by itself when it silences, are still a microphone that works. */
+    boolean alive() {
+        CaptureHealth.Status now = health.status();
+        return running && alive && (now == CaptureHealth.Status.FLOWING || now == CaptureHealth.Status.NO_SIGNAL && Build.VERSION.SDK_INT >= 29);
+    }
 
     /** Whether this phone is really removing its own voice from the microphone; without it nobody can talk over the answer. */
     synchronized boolean cancelsEcho() {

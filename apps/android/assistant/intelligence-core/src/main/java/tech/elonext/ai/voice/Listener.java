@@ -431,6 +431,8 @@ public final class Listener {
             if (mode == Mode.PUSH_TO_TALK) { nothingHeard(); return; }
         }
         if (notForUs && ev != Endpointer.Event.NONE && ev != Endpointer.Event.START) { notForUs = false; notCalled(); return; }
+        // Too short for a sentence, and yet the name was in it: who called is answered.
+        if (was && ev == Endpointer.Event.NONE && !endpointer.inSpeech() && named >= 0) { finishTurn(false); return; }
         if (ev == Endpointer.Event.END || ev == Endpointer.Event.TOO_LONG) { tooLong = ev == Endpointer.Event.TOO_LONG; finishTurn(!tooLong); tooLong = false; }
     }
 

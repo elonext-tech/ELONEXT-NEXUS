@@ -74,6 +74,14 @@ class WakeSpotterTest {
         assertEquals(Listener.Mode.SESSION, l.mode());
     }
 
+    @Test void aNameSaidInAnInstantIsAnsweredToo() {
+        Listener l = listener("Jarvis");
+        feed(l, 0.3, 0); feed(l, 0.16, 0.99); feed(l, 1.4, 0);
+        assertEquals(1, woke);
+        assertEquals(1, called, "ouviu o nome e ficou calado");
+        assertEquals(Listener.Mode.SESSION, l.mode());
+    }
+
     @Test void speechWithoutAKnownNameIsNeverRecognized() {
         Listener l = listener("Jarvis");
         word(l, 0); feed(l, 0.1, 0); word(l, 2); feed(l, 1.4, 0);
