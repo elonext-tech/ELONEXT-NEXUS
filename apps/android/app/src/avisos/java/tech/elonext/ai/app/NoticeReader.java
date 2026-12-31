@@ -47,6 +47,7 @@ public final class NoticeReader extends NotificationListenerService {
 
     /** Null when Android has not connected the reader yet (just after the permission is given, or after an update). */
     static List<Notices.Item> items(Context c) {
+        if (!allowed(c)) return null;
         NoticeReader r = live;
         if (r == null) { requestRebind(name(c)); return null; }
         StatusBarNotification[] all;
@@ -57,16 +58,22 @@ public final class NoticeReader extends NotificationListenerService {
             Notification n = s.getNotification();
             if (s.isOngoing() || s.getPackageName().equals(c.getPackageName()) || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) continue;
             Bundle x = n.extras;
+            if (x == null) continue;
             String app = s.getPackageName();
             try { app = String.valueOf(c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(app, 0))); }
             catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* the package name is what is known */ }
             boolean message = Notification.CATEGORY_MESSAGE.equals(n.category) || x.containsKey(Notification.EXTRA_MESSAGES) || action(n) != null;
-            out.add(new Notices.Item(s.getKey(), app, s.getPackageName(), string(x.getCharSequence(Notification.EXTRA_TITLE)), string(x.getCharSequence(Notification.EXTRA_TEXT)), s.getPostTime(), message, action(n) != null));
+            out.add(new Notices.Item(s.getKey(), app, s.getPackageName(), string(x.getCharSequence(Notification.EXTRA_TITLE)), preview(x), s.getPostTime(), message, action(n) != null));
         }
         return out;
     }
 
     private static String string(CharSequence s) { return s == null ? "" : s.toString(); }
+
+    private static String preview(Bundle extras) {
+        String expanded = string(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        return expanded.isEmpty() ? string(extras.getCharSequence(Notification.EXTRA_TEXT)) : expanded;
+    }
 
     /** The notification's own "Responder", when it takes any text. */
     private static Notification.Action action(Notification n) {
@@ -77,10 +84,27 @@ public final class NoticeReader extends NotificationListenerService {
 
     /** Answers the notification with this key, the one the owner confirmed; the app that posted it is who sends. */
     static DeviceCommands.Result reply(Context c, String key, String who, String text) {
+        if (!allowed(c) || key == null || who == null || text == null || text.trim().isEmpty())
+            return new DeviceCommands.Result(false, "Não respondi: a autorização ou a mensagem mudou.");
         NoticeReader r = live;
-        StatusBarNotification[] found = r == null || key == null ? null : r.getActiveNotifications(new String[] {key});
-        Notification.Action a = found == null || found.length == 0 ? null : action(found[0].getNotification());
-        if (a == null) return new DeviceCommands.Result(false, "A mensagem de " + who + " saiu da barra de notificações, então não respondi.");
+        if (r == null) return new DeviceCommands.Result(false, "A leitura das notificações está desconectada.");
+        StatusBarNotification[] found;
+        try { found = r.getActiveNotifications(new String[] {key}); }
+        catch (SecurityException | IllegalStateException e) { return new DeviceCommands.Result(false, "O acesso às notificações não está disponível."); }
+        if (found == null || found.length != 1)
+            return new DeviceCommands.Result(false, "A notificação saiu da barra; não respondi.");
+        StatusBarNotification sb = found[0];
+        Notification n = sb.getNotification();
+        Bundle x = n.extras;
+        if (x == null || sb.isOngoing() || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0)
+            return new DeviceCommands.Result(false, "A notificação mudou; não respondi.");
+        String title = string(x.getCharSequence(Notification.EXTRA_TITLE));
+        Notices.Item current = new Notices.Item(key, sb.getPackageName(), sb.getPackageName(), title,
+            preview(x), sb.getPostTime(), true, true);
+        Notification.Action a = action(n);
+        if (a == null || Notices.secret(current) || !who.equals(tech.elonext.ai.util.Text.clip(title.trim(), 60)) ||
+            !sb.getPackageName().equals(a.actionIntent.getCreatorPackage()))
+            return new DeviceCommands.Result(false, "A conversa ou a ação de resposta mudou; peça de novo.");
         Bundle results = new Bundle();
         for (RemoteInput i : a.getRemoteInputs()) if (i.getAllowFreeFormInput()) results.putCharSequence(i.getResultKey(), text);
         Intent fill = new Intent();

@@ -2,7 +2,7 @@
 """Peças que só o emulador usa. Nada daqui entra no APK entregue nem no Git.
 
   preparar.py bibliotecas PASTA   bibliotecas de voz em x86_64: PASTA/x86_64/*.so, para -Ppoco.emulator.libs=PASTA
-  preparar.py modelos PASTA       detector, reconhecedor e voz pequenos do catálogo, na forma que o aplicativo reconhece em files/models
+  preparar.py modelos PASTA       o reconhecedor pequeno do catálogo, na forma que o aplicativo reconhece em files/models
 
 Tudo tem SHA-256 conferido: o das bibliotecas está aqui; o dos modelos, em app/src/main/assets/models.json.
 """
@@ -15,8 +15,9 @@ BIBLIOTECAS = {
     "libonnxruntime.so": "087e84297cad64acb823c3d901d6e0cc934e91add7cdb20da802cd1c0bea5c3e",
     "libsherpa-onnx-jni.so": "1dc24c88fb364f1022a5217b70ab3bc3c9cae3120ae2e1ed358e1f68ed120b04",
 }
-# Os menores do catálogo que ouvem e falam: provam o caminho, não a precisão da voz entregue.
-MODELOS = ["silero-vad-v5", "whisper-base-int8", "espeak-ng-data-pt", "piper-pt-br-cadu-medium"]
+# O detector de fala e a voz TITAN já vêm no APK. Quem escreve o pedido no aparelho da pessoa é o reconhecimento do celular, que esta imagem não tem:
+# aqui o menor do catálogo faz o papel dele. Prova o caminho, não a precisão.
+MODELOS = ["whisper-base-int8"]
 
 
 def sha256(caminho):

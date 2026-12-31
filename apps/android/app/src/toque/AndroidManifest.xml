@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Só entra com -PelonextRestrito=true. O Play Protect bloqueia arquivo que declare este serviço: não use em APK
+     instalado fora da Google Play, e leia docs/app/PLAY_PROTECT.md antes de enviar à Play. O serviço só existe para o Android
+     depois que o dono o liga nas configurações dele. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service android:name="tech.elonext.ai.app.ScreenTouch" android:exported="false" android:label="@string/assistant_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/screen_touch" />
+        </service>
+    </application>
+</manifest>

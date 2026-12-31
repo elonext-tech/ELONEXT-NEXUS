@@ -101,6 +101,10 @@ def main():
                 elif f["sha256"] in publicos: baixa(publicos[f["sha256"]], onde(f), f["sha256"])
                 else: sys.exit(f"falta {id}/{f['path']} em guardados/, ou não confere. Copie a pasta do repositório POCO, revisão c24a662")
             print("pronto, sem refazer:", id, flush=True); continue
+        for f in [f for f in faltam if "original" in f]:     # o mesmo modelo, com os pesos guardados em 8 bits
+            o = f["original"]; de = baixa(o["url"], os.path.join(obra, id, "original-" + f["path"]), o["sha256"]); os.makedirs(os.path.dirname(onde(f)), exist_ok=True)
+            roda("leve.py", de, onde(f)); faltam.remove(f)
+            if not certo(onde(f), f["sha256"], f["sizeBytes"]): sys.exit(f"{id}/{f['path']} saiu diferente do catálogo: {sha(onde(f))}")
         fontes = (ouvir if id == OUVIR[0] else falar)(todos, obra, {f["path"] for f in faltam}) if id in (OUVIR[0], FALAR[0]) else None
         for f in faltam:
             if fontes is None: baixa(f["url"], onde(f), f["sha256"]); continue

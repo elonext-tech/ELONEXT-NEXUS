@@ -25,10 +25,13 @@ class ManifestTest {
                 assertTrue(s.packs.isEmpty() && s.ramMb > 0 && !s.license.isEmpty(), s.id);
                 continue;
             }
-            if (s.isBundle()) for (ModelSpec.FileSpec f : s.files)
-                assertTrue(f.url.matches("https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+|https://media\\.githubusercontent\\.com/media/[^/]+/[^/]+/[0-9a-f]{40}/.+")
-                    || f.url.startsWith("https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/"), "URL fixada em commit ou versão: " + f.url);
-            else assertTrue(s.url.matches("https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+")
+            if (s.isBundle()) for (ModelSpec.FileSpec f : s.files) {
+                // Made smaller here: it only exists in the app, and says which fixed file it came from.
+                String from = f.original.isEmpty() ? f.url : f.original;
+                assertTrue(f.original.isEmpty() != f.url.isEmpty(), s.id + "/" + f.path);
+                assertTrue(from.matches("https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+|https://media\\.githubusercontent\\.com/media/[^/]+/[^/]+/[0-9a-f]{40}/.+")
+                    || from.startsWith("https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/"), "URL fixada em commit ou versão: " + from);
+            } else assertTrue(s.url.matches("https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/.+")
                     || s.url.equals("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"), "URL fixada em commit: " + s.url);
             // TITAN took the place of the older voices in every pack; those, and the phoneme data only they use, stay listed for whoever installed them.
             if (!s.id.startsWith("piper-") && !s.id.startsWith("kokoro-") && !s.id.equals("espeak-ng-data-pt")) assertFalse(s.packs.isEmpty(), "pacote ausente: " + s.id);

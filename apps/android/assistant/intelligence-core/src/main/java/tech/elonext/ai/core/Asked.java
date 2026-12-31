@@ -35,6 +35,11 @@ public final class Asked {
     public final long until;
     /** What is held inside: the same question keeps the same one. */
     final Object held;
+    /** {who, app, text} of a message that waits for the yes; null for every other question. Only for the screen: it is never logged or kept. */
+    public final String[] draft;
+    /** What is written on the button of the yes. */
+    public String yesLabel() { return draft == null ? kind.yesLabel : "Enviar"; }
 
-    Asked(Kind kind, String text, long until, Object held) { this.kind = kind; this.text = text; this.until = until; this.held = held; }
+    Asked(Kind kind, String text, long until, Object held) { this(kind, text, until, held, null); }
+    Asked(Kind kind, String text, long until, Object held, String[] draft) { this.kind = kind; this.text = text; this.until = until; this.held = held; this.draft = draft; }
 }

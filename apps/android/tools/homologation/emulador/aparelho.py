@@ -91,11 +91,12 @@ class Aparelho:
             if durante: durante()
             return self.eventos(id_).get("resposta")
         if not self.esperar(olhar, segundos, 0.2): raise Falha("sem resposta em %d s para: %s" % (segundos, texto))
-        fim = time.monotonic() + 6 * self.folga     # a voz começa junto com a resposta ou pouco depois
+        # Mudo é não falar. Atrasado é outra coisa, e o tempo aparece: com o emulador ocupado a TITAN pode não ficar pronta, e a voz do celular assume.
+        fim = time.monotonic() + 20 * self.folga
         while time.monotonic() < fim and not (visto["som"] and visto["capsula"]): olhar(); time.sleep(0.2)
         ev = self.eventos(id_)
         via, intencao, resposta = ev["resposta"]["texto"].split("|", 2)
-        r = {"pedido": texto, "ms": ev["resposta"]["ms"], "som_ms": ev.get("som", {}).get("ms"), "via": via, "intencao": intencao, "resposta": resposta, "erro": ev.get("erro", {}).get("texto"),
+        r = {"id": id_, "pedido": texto, "ms": ev["resposta"]["ms"], "som_ms": ev.get("som", {}).get("ms"), "via": via, "intencao": intencao, "resposta": resposta, "erro": ev.get("erro", {}).get("texto"),
              "telas": [a["intent"] for a in L.aberturas(self.registro("-s", "ActivityTaskManager:I", "ActivityManager:I")) if a["hora"] >= int(desde)], **visto}
         self.anotar("pedidos.jsonl", json.dumps(r, ensure_ascii=False) + "\n", "a")
         return r
@@ -172,6 +173,10 @@ class Aparelho:
                 for n in t:
                     if nome in (n["texto"], n["fala"]) or n["id"].endswith("/" + nome): return n
         return self.esperar(agora, segundos, 0.7)
+
+    def achar_parte(self, parte, segundos=20):
+        """O primeiro controle cujo texto contém esta parte."""
+        return self.esperar(lambda: next((n for n in self.tela() if parte in n["texto"]), None), segundos, 0.2)
 
     def tocar(self, *nomes, segundos=20, rolar=True):
         n = self.achar(*nomes, segundos=2 if rolar else segundos)

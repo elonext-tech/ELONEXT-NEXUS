@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 /// Tamanhos em pontos lógicos: a cápsula sozinha e a janela com o painel aberto.
 pub const CAP: (f64, f64) = (88.0, 50.0);
 pub const PANEL: (f64, f64) = (320.0, 560.0);
+/// Onde a cápsula fica dentro do cartão de vidro.
+pub const INSIDE: (f64, f64) = (8.0, 6.0);
 const TOP: f64 = 6.0;
 
 /// Um monitor: área útil em pixels da tela e a escala.
@@ -50,6 +52,17 @@ impl Places {
     }
     /// De volta ao alto e ao centro, no monitor em que ela está.
     pub fn center(&mut self, all: &[Screen]) { if let Some(k) = self.screen(all).map(|s| s.key.clone()) { self.at.remove(&k); } }
+
+    /// Cartão de vidro: nunca mais de um quinto da altura útil nem mais largo que a tela. Devolve o canto da janela e o tamanho em pontos.
+    /// `None`: não cabe com leitura, e quem chama abre a janela principal.
+    pub fn glass(&self, all: &[Screen]) -> Option<((i32, i32), (f64, f64))> {
+        let (s, (cx, cy)) = (self.screen(all)?, self.spot(all)?);
+        let (sw, sh) = (f64::from(s.w) / s.scale, f64::from(s.h) / s.scale);
+        let size = ((sw * 0.34).clamp(420.0, 620.0).min(sw - 24.0).floor(), (sh * 0.2).min(196.0).floor());
+        if size.0 < 360.0 || size.1 < 132.0 { return None; }
+        let (w, h) = ((size.0 * s.scale).floor() as i32, (size.1 * s.scale).floor() as i32);
+        Some(((hold(cx + s.px(CAP.0) / 2 - w / 2, s.x, s.w, w), hold(cy - s.px(INSIDE.1), s.y, s.h, h)), size))
+    }
 
     /// Janela com o painel: canto da janela e, em pontos lógicos, onde a cápsula fica dentro dela para não sair do lugar.
     /// Sem espaço embaixo, o painel abre para cima; sem espaço nos dois lados, a janela sobe o que faltar.
@@ -152,6 +165,21 @@ mod tests {
             assert_eq!((wx + s.px(ox), wy + s.px(oy)), p.spot(&all).unwrap());
             assert!(wx >= s.x && wy >= s.y && wx + s.px(PANEL.0) <= s.x + s.w && wy + s.px(PANEL.1) <= s.y + s.h, "{x} {y}");
         }
+    }
+    #[test]
+    fn cartao_nunca_passa_de_um_quinto_da_altura() {
+        for (w, h, scale) in [(1920, 1040, 1.0), (1366, 728, 1.0), (2560, 1400, 2.0), (3840, 2080, 1.5), (5120, 1400, 1.0), (1920, 1032, 1.25)] {
+            let all = [Screen { key: "A".into(), x: -300, y: 40, w, h, scale, primary: true }];
+            for (x, y) in [(500, 46), (-300, 40), (w - 400, h - 60)] {
+                let mut p = Places::default(); assert!(p.drop_at(&all, x, y));
+                let ((wx, wy), (a, b)) = p.glass(&all).unwrap();
+                let (pw, ph) = ((a * scale) as i32, (b * scale) as i32);
+                assert!(ph * 5 <= h, "{w}x{h}: {ph}"); assert!((360.0..=620.0).contains(&a));
+                assert!(wx >= -300 && wy >= 40 && wx + pw <= w - 300 && wy + ph <= h + 40, "{w}x{h}");
+            }
+        }
+        let low = [Screen { key: "A".into(), x: 0, y: 0, w: 1366, h: 728, scale: 1.5, primary: true }];
+        assert_eq!(Places::default().glass(&low), None, "sem leitura, sem cartão");
     }
     #[test]
     fn painel_no_meio_de_tela_baixa_sobe_para_caber() {

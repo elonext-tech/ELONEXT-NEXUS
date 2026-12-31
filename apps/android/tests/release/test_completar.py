@@ -28,7 +28,7 @@ class Completar(unittest.TestCase):
         todos = catalogo(); sys.path.insert(0, MODELOS); import refazer
         for i in FABRICA + OPCIONAIS:
             m = todos[i]; de = dict((refazer.OUVIR, refazer.FALAR)).get(i)
-            for f in refazer.arquivos(todos[de] if de else m): s.assertTrue(f.get("url", "").startswith("https://"), i)
+            for f in refazer.arquivos(todos[de] if de else m): o = f.get("original", f); s.assertTrue(o.get("url", "").startswith("https://") and len(o["sha256"]) == 64, i); s.assertFalse("original" in f and "url" in f, i)
         s.assertEqual(OPCIONAIS, [refazer.OUVIR[0]]); s.assertIn(refazer.FALAR[0], FABRICA)
     def test_o_que_e_lido_de_dentro_vem_dentro(s):
         """Lido do APK (direct) e fora dele seria um recurso que nunca funciona."""

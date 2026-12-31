@@ -44,8 +44,11 @@ public final class ModelSpec {
     /** One file of a multi-file model, at a relative path inside the model directory. */
     public static final class FileSpec {
         public final String path, url, sha256;
+        /** Where the file it was made from is, when tools/release/modelos made it smaller; "" for the others. */
+        public final String original;
         public final long sizeBytes;
         FileSpec(Map<String, Object> m, String owner, boolean noAddress) {
+            original = Json.str(Json.map(m, "original"), "url", "");
             path = req(m, "path"); url = noAddress ? "" : req(m, "url"); sha256 = req(m, "sha256").toLowerCase(Locale.ROOT);
             sizeBytes = Json.num(m, "sizeBytes", -1);
             if (!path.matches("[A-Za-z0-9._!-]+(/[A-Za-z0-9._!-]+)*") || path.contains("..")) throw new IllegalArgumentException(owner + ": caminho inválido " + path);
@@ -66,7 +69,7 @@ public final class ModelSpec {
         List<FileSpec> fs = new ArrayList<>();
         for (Object o : Json.list(m, "files")) {
             @SuppressWarnings("unchecked") Map<String, Object> fm = (Map<String, Object>) o;
-            fs.add(new FileSpec(fm, Json.str(m, "id", "?"), inApp || pack != null));
+            fs.add(new FileSpec(fm, Json.str(m, "id", "?"), inApp || pack != null || fm.containsKey("original")));     // "original": made smaller by tools/release/modelos, it only exists in the app
         }
         files = Collections.unmodifiableList(fs);
         dependsOn = Json.strings(m, "dependsOn"); packs = Json.strings(m, "packs");

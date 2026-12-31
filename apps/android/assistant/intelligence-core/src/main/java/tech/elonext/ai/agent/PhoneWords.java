@@ -83,6 +83,15 @@ public final class PhoneWords {
             String d = firstOf(m);
             return DeviceCommands.of(Kind.CALENDAR, "range", d == null || d.equals("hoje") ? "today" : d.equals("amanha") ? "tomorrow" : "week");
         }
+        MessageOrders.Reply scopedReply = MessageOrders.reply(raw);
+        if (scopedReply != null) {
+            Map<String, String> args = new LinkedHashMap<>();
+            args.put("app", scopedReply.app); args.put("name", scopedReply.name); args.put("text", scopedReply.text);
+            return new Command(Kind.REPLY, args, true);
+        }
+        MessageOrders.Read scoped = MessageOrders.read(raw, null);
+        if (scoped != null) return DeviceCommands.of(Kind.NOTICES, "action", "read", "app", scoped.app,
+            "person", scoped.person, "mode", scoped.mode, "messages", "true");
         if (PLAYING.matcher(t).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "playing");
         if ((m = COUNT.matcher(t)).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "count", "app", m.group(1));
         if (IMPORTANT.matcher(t).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "important");

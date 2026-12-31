@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The agents of the ELONEXT as what they are: one coordinator, six specialists and twelve subagents, all logical roles of
- * the same process and the same shared model (never nineteen models or processes). The coordinator is the deterministic
+ * The agents of the ELONEXT as what they are: one coordinator, six specialists and thirteen subagents, all logical roles of
+ * the same process and the same shared model (never twenty models or processes). The coordinator is the deterministic
  * router of {@code Intelligence}; a simple command goes interpreter → executor → confirmation and calls nobody else.
  * This class names the roles and keeps which of them really took part in each of the last answers, read from the answer
  * itself (route, tools, sources, model), so the history can never show an agent that did not work.
@@ -42,6 +42,7 @@ public final class Team {
         VISAO(Kind.SUBAGENT, "Visão", "Entende imagens quando você pede"),
         VOZ(Kind.SUBAGENT, "Voz", "Ouve e fala"),
         ANDROID(Kind.SUBAGENT, "Controle do Android", "Aplicativos, mídia, alarmes e ajustes"),
+        MENSAGENS(Kind.SUBAGENT, "Mensagens", "Consulta local de notificações autorizadas e seleção da conversa"),
         SEGURANCA(Kind.SUBAGENT, "Segurança", "Permissões e confirmações"),
         DESEMPENHO(Kind.SUBAGENT, "Desempenho e diagnóstico", "Memória, calor e bateria");
 
@@ -169,6 +170,7 @@ public final class Team {
             String id = t.toLowerCase(Locale.ROOT);
             if (id.startsWith("grounding")) in.add(Role.SUPERVISOR);
             else if (id.startsWith("math") || id.startsWith("units") || id.startsWith("data.stats") || id.startsWith("datetime")) in.add(Role.MATEMATICA);
+            else if (id.equals("device:notices") || id.equals("device:reply")) in.add(Role.MENSAGENS);
             else if (id.startsWith("device")) in.add(Role.ANDROID);
             else if (id.startsWith("governor")) in.add(Role.DESEMPENHO);
             else if (id.startsWith("dev.")) in.add(Role.PROGRAMACAO);

@@ -17,10 +17,10 @@ class TeamTest {
         return new Response("1", route, "x", intent, 1, sources, Arrays.asList(tools), null, null, 5, null);
     }
 
-    @Test void theTeamIsOneCoordinatorSixSpecialistsAndTwelveSubagents() {
+    @Test void theTeamIsOneCoordinatorSixSpecialistsAndThirteenSubagents() {
         Map<Kind, Integer> n = new EnumMap<>(Kind.class);
         for (Role x : Role.values()) n.merge(x.kind, 1, Integer::sum);
-        assertEquals(1, n.get(Kind.COORDINATOR)); assertEquals(6, n.get(Kind.SPECIALIST)); assertEquals(12, n.get(Kind.SUBAGENT));
+        assertEquals(1, n.get(Kind.COORDINATOR)); assertEquals(6, n.get(Kind.SPECIALIST)); assertEquals(13, n.get(Kind.SUBAGENT));
     }
 
     @Test void aSimpleCommandDoesNotCallEverybody() {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Só entra com -PelonextAvisos=true ou -PelonextRestrito=true. O Play Protect bloqueia arquivo que declare este serviço: não use em APK
+     instalado fora da Google Play, e leia docs/app/PLAY_PROTECT.md antes de enviar à Play. O serviço só existe para o Android
+     depois que o dono o liga nas configurações dele. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service android:name="tech.elonext.ai.app.NoticeReader" android:exported="false" android:label="@string/assistant_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+    </application>
+</manifest>

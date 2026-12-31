@@ -577,7 +577,7 @@ public final class MainActivity extends Activity {
         head.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         card.addView(head);
         tech.elonext.ai.core.Asked.Kind k = pending.kind;
-        Button yes = Ui.primary(this, k.yesLabel, v -> answerPending(k.yes)), no = Ui.secondary(this, k.noLabel, v -> answerPending(k.no));
+        Button yes = Ui.primary(this, pending.yesLabel(), v -> answerPending(k.yes)), no = Ui.secondary(this, k.noLabel, v -> answerPending(k.no));
         yes.setBackground(Ui.pressable(this, tech.elonext.ai.design.Palette.ORANGE, 0)); yes.setTextColor(tech.elonext.ai.design.Palette.ON_ORANGE);
         no.setBackground(Ui.pressable(this, 0xFF222D27, 0xFF445149)); no.setTextColor(tech.elonext.ai.design.Palette.IVORY);
         card.addView(Ui.actions(this, yes, no));
@@ -1170,7 +1170,7 @@ public final class MainActivity extends Activity {
         why.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 14));
         Button no = Ui.tertiary(this, q.kind.noLabel, v -> { if (!busy) ask(q.kind.no); });
         no.setTextColor(Ui.TEXT);
-        LinearLayout card = Ui.panel(this, head, why, Ui.wide(this, 0, q.kind.yesLabel, v -> { if (!busy) ask(q.kind.yes); }), no);
+        LinearLayout card = Ui.panel(this, head, why, Ui.wide(this, 0, q.yesLabel(), v -> { if (!busy) ask(q.kind.yes); }), no);
         no.setLayoutParams(Ui.full());
         LinearLayout.LayoutParams lp = Ui.full();
         lp.topMargin = Ui.dp(this, 8);

@@ -260,11 +260,14 @@ public class ThermalController(
 
     /** O contrato proíbe exceção, mas um serviço de fabricante pode surpreender: vira ausência de leitura registrada. */
     private inline fun <T> safely(source: String, absent: T, call: () -> T): T = try {
-        call().also { synchronized(lock) { failures -= source } }
+        call().also { worked(source) }
     } catch (_: RuntimeException) {
-        synchronized(lock) { failures += source }
+        failed(source)
         absent
     }
+    // Fora da função embutida: trava dentro daquele try vira código que o Android recusa ao carregar a classe (VerifyError).
+    private fun worked(source: String) { synchronized(lock) { failures -= source } }
+    private fun failed(source: String) { synchronized(lock) { failures += source } }
 
     private fun release(handle: AutoCloseable?) { safely("ouvinte", Unit) { handle?.close() } }
 

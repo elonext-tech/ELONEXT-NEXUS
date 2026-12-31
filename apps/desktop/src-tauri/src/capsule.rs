@@ -1,6 +1,6 @@
 //! A cápsula sobre os outros programas: aparece quando a janela principal sai da frente e some quando ela volta
 //! ou, no Windows, quando outro programa está em tela cheia.
-use crate::{place::{stroll, Places, Screen, CAP, PANEL}, status, temp};
+use crate::{place::{stroll, Places, Screen, CAP, INSIDE, PANEL}, status, temp};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, sync::Mutex, thread, time::{Duration, Instant, SystemTime}};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewWindow};
@@ -11,7 +11,14 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 #[serde(default)]
 struct Kept { places: Places, muted: bool }
 #[derive(Default, Clone)]
-pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, quiet: bool, #[cfg_attr(not(windows), allow(dead_code))] seen: Vec<Screen>, panel: bool, inside: (f64, f64), dragged: Option<Instant>, moves: u64, walk: u64, kept: Kept }
+pub struct Capsule { state: String, ready: bool, pub front: bool, capturing: bool, quiet: bool, #[cfg_attr(not(windows), allow(dead_code))] seen: Vec<Screen>, panel: bool, card: Option<Card>, inside: (f64, f64), dragged: Option<Instant>, moves: u64, walk: u64, kept: Kept }
+/// O que a janela principal pede para mostrar em vidro. O texto só passa por aqui: não é gravado nem registrado.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Card { id: u64, title: String, #[serde(default)] under: Option<String>, #[serde(default)] text: Option<String>, #[serde(default)] weather: Option<serde_json::Value>, #[serde(default)] ask: Option<Ask> }
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Ask { yes: String, no: String }
+#[derive(Serialize, Clone)]
+struct Glass { card: Card, at: (f64, f64) }
 pub struct Ghost(Mutex<Capsule>);
 impl Default for Ghost { fn default() -> Self { Self(Mutex::new(Capsule { front: true, ..Default::default() })) } }
 #[derive(Serialize, Clone)]
@@ -60,11 +67,12 @@ fn screens(w: &WebviewWindow) -> Vec<Screen> {
 }
 /// Põe a janela no tamanho e no lugar certos e devolve onde a cápsula fica dentro dela.
 fn arrange(app: &AppHandle) -> (f64, f64) {
-    let Some((w, (places, panel))) = window(app).zip(read(app, |c| (c.kept.places.clone(), c.panel))) else { return (0.0, 0.0) };
+    let Some((w, (places, panel, card))) = window(app).zip(read(app, |c| (c.kept.places.clone(), c.panel, c.card.is_some()))) else { return (0.0, 0.0) };
     let all = screens(&w);
-    let (spot, inside) = if panel { places.panel(&all).map_or((None, (0.0, 0.0)), |(p, i)| (Some(p), i)) } else { (places.spot(&all), (0.0, 0.0)) };
+    let glass = if card && !panel { places.glass(&all) } else { None };
+    let (spot, inside) = if let Some((p, _)) = glass { (Some(p), INSIDE) } else if panel { places.panel(&all).map_or((None, (0.0, 0.0)), |(p, i)| (Some(p), i)) } else { (places.spot(&all), (0.0, 0.0)) };
     change(app, |c| { c.dragged = None; c.inside = inside; });
-    let (a, b) = if panel { PANEL } else { CAP };
+    let (a, b) = if let Some((_, size)) = glass { size } else if panel { PANEL } else { CAP };
     let size = LogicalSize::new(a, b);
     // A posição vem antes: em outro monitor a escala muda, e o tamanho precisa ser o de lá.
     let go = |p: Option<(i32, i32)>| if let Some((x, y)) = p { let _ = w.set_position(PhysicalPosition::new(x, y)); };
@@ -78,11 +86,12 @@ pub fn cover(app: &AppHandle, f: impl FnOnce(&mut Capsule)) {
     let Some((c, w)) = change(app, |c| { f(c); c.clone() }).zip(window(app)) else { return };
     let visible = w.is_visible();
     if c.ready && !c.front && !c.state.is_empty() && !fullscreen() {
-        if !visible.unwrap_or(true) { arrange(app); let _ = w.show(); crate::stay::rest(app); listen_mute(app); }
+        if !visible.unwrap_or(true) { arrange(app); let _ = w.show(); crate::stay::rest(app); listen_mute(app); glass(app); }
     } else if visible.unwrap_or(true) {
         let _ = w.hide();
         crate::stay::rest(app);
-        if change(app, |c| std::mem::take(&mut c.panel)) == Some(true) { let _ = app.emit_to("ghost", "closed", ()); }
+        // De volta à janela principal, a pergunta continua lá; no cartão ela não fica. Em tela cheia, volta depois.
+        if change(app, |c| { let open = c.panel || c.card.is_some(); c.panel = false; if c.front { c.card = None; } open }) == Some(true) { let _ = app.emit_to("ghost", "closed", ()); }
     }
 }
 /// Um monitor saiu, entrou, mudou de escala ou de resolução: confere o lugar e o tamanho de novo.
@@ -94,6 +103,7 @@ fn rescue(app: &AppHandle) {
     let Some((true, panel)) = change(app, |c| (changed(&mut c.seen, all), c.panel)) else { return };
     let at = arrange(app);
     if panel { let _ = app.emit_to("ghost", "inside", at); }
+    glass(app);
 }
 /// Guarda os monitores de agora e diz se mudaram. A primeira leitura não é mudança.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -203,12 +213,35 @@ pub fn ghost_stroll(app: AppHandle) -> bool {
             thread::sleep(Duration::from_millis(33));
         }
         // Interrompido: quem arrastou ou abriu o painel já decidiu o lugar; nos outros casos ela volta ao seu.
-        if read(&app, |c| c.dragged.is_none() && !c.panel && Some(c.walk) == mine) == Some(true) { let a = app.clone(); let _ = app.run_on_main_thread(move || { arrange(&a); }); }
+        if read(&app, |c| c.dragged.is_none() && !c.panel && c.card.is_none() && Some(c.walk) == mine) == Some(true) { let a = app.clone(); let _ = app.run_on_main_thread(move || { arrange(&a); }); }
     });
     true
 }
 /// Em repouso, à vista, com o painel fechado e sem ninguém arrastando.
-fn resting(c: &Capsule) -> bool { !c.front && !c.panel && !c.capturing && c.state == "idle" && c.dragged.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) }
+fn resting(c: &Capsule) -> bool { !c.front && !c.panel && c.card.is_none() && !c.capturing && c.state == "idle" && c.dragged.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) }
+/// Desenha o cartão que estiver guardado. Se não couber com leitura, a pergunta fica só na janela principal e a cápsula segue mostrando que algo espera um sim.
+fn glass(app: &AppHandle) {
+    let Some((w, (Some(card), places))) = window(app).zip(read(app, |c| (c.card.clone(), c.kept.places.clone()))) else { return };
+    if !w.is_visible().unwrap_or(false) { return; }
+    if places.glass(&screens(&w)).is_none() { change(app, |c| c.card = None); arrange(app); let _ = app.emit_to("ghost", "closed", ()); return; }
+    change(app, |c| c.panel = false);
+    let at = arrange(app);
+    let _ = app.emit_to("ghost", "card", Glass { card, at });
+}
+/// Da janela principal. Com ela na frente, resposta não vira cartão; a pergunta espera ela sair da frente.
+#[tauri::command]
+pub fn ghost_card(app: AppHandle, card: Option<Card>) {
+    let had = change(&app, |c| { let had = c.card.is_some(); c.card = card.filter(|k| !c.front || k.ask.is_some()); (had, c.card.is_some()) });
+    match had { Some((_, true)) => glass(&app), Some((true, false)) => { let _ = app.emit_to("ghost", "closed", ()); arrange(&app); } _ => {} }
+}
+/// Do cartão. Vale uma vez, só para a pergunta que está na tela; `None` é só fechar.
+#[tauri::command]
+pub fn ghost_answer(app: AppHandle, id: u64, yes: Option<bool>) {
+    let took = change(&app, |c| taken(c, id)).flatten();
+    arrange(&app);
+    if let Some((yes, w)) = took.filter(|k| k.ask.is_some()).and(yes).zip(app.get_webview_window("main")) { let _ = w.eval(format!("window.__elonextAnswer?.({id},{yes})")); }
+}
+fn taken(c: &mut Capsule, id: u64) -> Option<Card> { c.card.take_if(|k| k.id == id) }
 /// Abre ou fecha o painel e diz onde a cápsula fica dentro da janela.
 #[tauri::command]
 pub fn ghost_panel(app: AppHandle, open: bool) -> (f64, f64) { change(&app, |c| c.panel = open); arrange(&app) }
@@ -286,6 +319,15 @@ mod tests {
         let c = Capsule { state: "idle".into(), ..Default::default() };
         assert!(resting(&c));
         for busy in [Capsule { state: "listening".into(), ..c.clone() }, Capsule { capturing: true, ..c.clone() }, Capsule { panel: true, ..c.clone() }, Capsule { front: true, ..c.clone() }, Capsule { dragged: Some(Instant::now()), ..c.clone() }] { assert!(!resting(&busy)); }
+    }
+    #[test]
+    fn o_cartao_responde_uma_vez_e_so_pela_pergunta_da_tela() {
+        let card = Card { id: 7, title: "Enviar para Contato A".into(), under: None, text: Some("Texto de teste".into()), weather: None, ask: Some(Ask { yes: "Enviar".into(), no: "Cancelar".into() }) };
+        let mut c = Capsule { state: "idle".into(), card: Some(card), ..Default::default() };
+        assert!(!resting(&c), "não passeia com pergunta aberta");
+        assert!(taken(&mut c, 6).is_none() && c.card.is_some(), "toque atrasado de outra pergunta");
+        assert!(taken(&mut c, 7).is_some());
+        assert!(taken(&mut c, 7).is_none(), "segundo toque não envia de novo");
     }
     #[test]
     fn microfone_desligado_so_troca_o_repouso() {

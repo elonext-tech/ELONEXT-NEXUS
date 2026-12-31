@@ -12,6 +12,8 @@ def emulator = providers.gradleProperty('poco.emulator').orNull == 'true'
 def emulatorLibs = emulator ? providers.gradleProperty('poco.emulator.libs').orNull : null
 // Leitura de notificações e acessibilidade ficam fora do APK: o Play Protect bloqueia arquivo que as declare (docs/app/PLAY_PROTECT.md).
 def restricted = providers.gradleProperty('elonextRestrito').orNull == 'true'
+// Só a leitura de notificações, sem acessibilidade: a edição candidata à Google Play.
+def notices = restricted || providers.gradleProperty('elonextAvisos').orNull == 'true'
 android {
     namespace = 'tech.elonext.ai.app'
     compileSdk = libs.versions.compileSdk.get().toInteger()
@@ -51,16 +53,25 @@ android {
     }
     sourceSets {
         if (emulatorLibs) main { jniLibs.directories.add(new File(emulatorLibs).absolutePath) }
-        main { java.directories.add(restricted ? 'src/restrito/java' : 'src/direto/java'); if (restricted) res.directories.add('src/restrito/res') }
-        test { kotlin.directories.add(restricted ? 'src/testRestrito/kotlin' : 'src/testDireto/kotlin') }
+        main {
+            java.directories.add(notices ? 'src/avisos/java' : 'src/semAvisos/java'); java.directories.add(restricted ? 'src/toque/java' : 'src/semToque/java')
+            if (restricted) res.directories.add('src/toque/res')
+        }
+        test {
+            if (!notices) kotlin.directories.add('src/testDireto/kotlin')
+            if (notices) kotlin.directories.add('src/testAvisos/kotlin')
+            if (restricted) kotlin.directories.add('src/testRestrito/kotlin')
+        }
     }
     buildTypes {
         // Instala ao lado do aplicativo assinado, sem tocar nos dados dele.
         // Não depurável: vai para um celular com dados pessoais, e a medição fica igual à do aplicativo final.
-        debug { debuggable = false; applicationIdSuffix = '.homologacao'; versionNameSuffix = '-homologacao'; manifestPlaceholders['appLabel'] = 'ELONEXT TESTE'; manifestPlaceholders['homeLabel'] = 'ELONEXT TESTE' }
+        debug { debuggable = false; applicationIdSuffix = '.homologacao'; versionNameSuffix = '-homologacao'; manifestPlaceholders['appLabel'] = 'ELONEXT TESTE'; manifestPlaceholders['homeLabel'] = 'ELONEXT TESTE'
+            if (emulator) { minifyEnabled = true; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'encolher.pro', 'encolher-emulador.pro'; testProguardFiles 'encolher-testes.pro' } }     // o emulador prova o aplicativo encolhido, como o que se entrega
         if (project.hasProperty('elonextUnsigned')) debug.signingConfig = null   // quem assina é o computador que guarda as chaves
         release {
-            minifyEnabled = false
+            minifyEnabled = true     // só tira das bibliotecas o que ninguém chama: regras em encolher.pro
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'encolher.pro'
             if (signRelease) signingConfig = signingConfigs.release
         }
     }
@@ -75,7 +86,10 @@ android {
     lint { abortOnError = true; checkReleaseBuilds = true; disable 'GradleDependency', 'OldTargetApi', 'SetTextI18n', 'HardcodedText', 'UseCompoundDrawables', 'ObsoleteSdkInt', 'AndroidGradlePluginVersion', 'NewerVersionAvailable' }
 }
 // Soma ao manifesto do tipo, em vez de trocá-lo: assim a entrada dos testes continua fechada também aqui.
-if (restricted) androidComponents { onVariants(selector().all()) { it.sources.manifests.addStaticManifestFile('src/restrito/AndroidManifest.xml') } }
+if (notices) androidComponents { onVariants(selector().all()) {
+    it.sources.manifests.addStaticManifestFile('src/avisos/AndroidManifest.xml')
+    if (restricted) it.sources.manifests.addStaticManifestFile('src/toque/AndroidManifest.xml')
+} }
 kotlin { compilerOptions { jvmTarget = JvmTarget.JVM_17; allWarningsAsErrors = true } }
 tasks.withType(JavaCompile).configureEach { options.compilerArgs += ['-Xlint:all,-options,-serial,-deprecation,-classfile,-processing', '-Werror'] }
 dependencies {

@@ -8,6 +8,8 @@ export const themes: { dark: Theme; light: Theme } = {
   dark: { bg: '#101514', surface: '#161C1B', raised: '#1D2422', line: '#2B3431', text: '#F2F4F1', soft: '#A3AFA9', accent: '#FF973F', onAccent: '#191B18', success: '#9ED0B1', warning: '#FF973F', danger: '#F19986' },
   light: { bg: '#F2F4F1', surface: '#FFFFFF', raised: '#EAE7E0', line: '#D3CFC6', text: '#101514', soft: '#50545A', accent: '#A64B00', onAccent: '#FFFFFF', success: '#256B3C', warning: '#A64B00', danger: '#B3261E' },
 };
+/** GHOST ONE em vidro sobre outros programas: os números de GlassPanel.java, no Android. No máximo um quinto da altura útil. Sem desfoque do sistema, quase sólido. */
+export const glass = { tint: 'rgba(18,28,25,.97)', soft: '#C4D2CA', edge: 'rgba(196,210,202,.38)', inner: 'rgba(242,244,241,.1)', open: '220ms' } as const;
 export const scale = { 'text-xl': '26px', 'text-l': '20px', 'text-m': '16px', 'text-s': '15px', 'text-xs': '12.5px', 'radius-card': '22px', 'radius-control': '13px', target: '48px', gap: '8px', font: 'Inter, system-ui, sans-serif', title: 'Manrope, system-ui, sans-serif', 'motion-touch': '120ms', 'motion-move': '240ms', 'motion-panel': '300ms', ease: 'cubic-bezier(.2,.8,.2,1)' };
 /** Peças que só o design oficial pode preencher. Vazias, as telas usam texto e o espaço não aparece. */
 export interface Identity { status: 'provisório' | 'oficial'; /** Logotipo A */ logo: string | null; /** Ícones do Android em traços de 24 x 24. O segundo traço é o detalhe que acende na aba aberta. */ icons: Record<string, readonly [string, string?]>; /** Robô original, em quadros: carregado só depois da tela; com movimento reduzido, fica parado em cada estado */ robot: { load(): Promise<{ mount(el: HTMLCanvasElement): { state(s: RobotState): void; level(v: number): void; gesture(g: import('./ghost.ts').Gesture): void; stop(): void } }> } | null }
@@ -25,10 +27,12 @@ export const identity: Identity = { status: 'oficial', logo: '/logo.svg', icons:
 const vars = (o: Record<string, string>): string => Object.entries(o).map(([k, v]) => `--${k}:${v}`).join(';');
 /** O logotipo é um molde: as letras têm a cor do texto e o X, de 70,6% a 86% da largura, é sempre laranja. */
 const logo = `linear-gradient(90deg,var(--text) 70.6%,${themes.dark.accent} 0 86%,var(--text) 0)`;
-export const css = (): string => `:root{color-scheme:dark;${vars(themes.dark)};${vars(scale)};--logo:${logo}}
+export const css = (): string => `:root{color-scheme:dark;${vars(themes.dark)};${vars(scale)};${vars(Object.fromEntries(Object.entries(glass).map(([k, v]) => ['glass-' + k, v])))};--logo:${logo}}
 @media(prefers-color-scheme:light){:root:not([data-theme=dark]){color-scheme:light;${vars(themes.light)}}}
 :root[data-theme=light]{color-scheme:light;${vars(themes.light)}}
 @media(prefers-reduced-motion:reduce){:root{--motion-touch:0ms;--motion-move:0ms;--motion-panel:0ms}}
+/* O vidro é escuro nos dois temas, então as letras e os botões dele também são os do escuro. */
+.glass{color-scheme:dark;${vars(themes.dark)}}
 /* Cápsula do GHOST ONE: a do Android, no mesmo tamanho. O desenho inteiro está em ghost.ts. */
 /* A faixa atrás dela é opaca: ao rolar, o texto passa por baixo, sem ficar coberto pela metade. */
 .robot{position:sticky;top:-16px;z-index:1;margin:-16px 0 0;padding-top:16px;background:var(--bg);pointer-events:none}.robot canvas{display:block;width:88px;height:50px;margin:0 auto}

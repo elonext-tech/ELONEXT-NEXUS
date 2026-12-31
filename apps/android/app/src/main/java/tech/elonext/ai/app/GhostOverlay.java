@@ -19,25 +19,24 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 import tech.elonext.ai.design.GhostGesture;
 import tech.elonext.ai.design.GhostState;
-import tech.elonext.ai.design.Palette;
+import tech.elonext.ai.design.GlassPanel;
 import tech.elonext.ai.governor.VisualPolicy;
 import tech.elonext.ai.util.Text;
 
 /**
  * GHOST ONE over other apps: one small window with {@link GhostPill}, only with the owner's permission ("Sobrepor a outros
  * apps") and only while the listening service runs. Android's own chip shows an icon and a text and accepts no drawing, so
- * this is where the character moves. It sits below the status bar, never on it, moves where the owner drags it, and opens
- * a second small window only for a question that waits for a yes or for an answer the owner asked for. It opens no microphone: the state and the levels come from the one that is open.
+ * this is where the character moves. It sits below the status bar, never on it, moves where the owner drags it, and becomes
+ * a panel of glass ({@link GhostGlass}), a fifth of the screen at most, only for a question that waits for a yes or for an answer the owner asked for. It opens no microphone: the state and the levels come from the one that is open.
  */
 final class GhostOverlay {
     static final String PREF = "ghost_overlay", RESTING = "ghost_overlay_resting", CARDS = "ghost_overlay_cards";
     private static final String X = "ghost_overlay_x", Y = "ghost_overlay_y";
 
     /** What a touch means; the service that owns the voice decides. */
-    interface Touch { void tap(GhostState s); void answer(String word); default void closed() {} }
+    interface Touch { void tap(GhostState s); void answer(String word); default void closed() {} default void edited(tech.elonext.ai.core.Asked q, String text) {} }
 
     static boolean allowed(Context c) { return Settings.canDrawOverlays(c); }
     static boolean on(Context c) {
@@ -55,10 +54,11 @@ final class GhostOverlay {
     private final Handler main = new Handler(Looper.getMainLooper());
     private FrameLayout root;
     private GhostPill pill;
-    private View question;
-    private WindowManager.LayoutParams lp, below;
+    /** The panel, and the character inside it: while it is open the capsule itself is out of the way. */
+    private GhostGlass question;
+    private WindowManager.LayoutParams lp;
     private String asked;
-    private boolean bars = true, still, reading, leaving, last;
+    private boolean bars = true, still, reading, leaving, last, editing;
     /** A card still being read after the listening ended. */
     private static GhostOverlay parting;
     private final Runnable read = this::close;
@@ -74,6 +74,8 @@ final class GhostOverlay {
         if (s == null || demo != null && demo.over != this) { hide(); return; }
         if (root == null && !attach()) return;
         pill.show(s);
+        if (question != null) question.pill.show(s);
+        if (editing) { place(); return; }     // nothing closes what is being written
         if (reading && s != GhostState.THINKING && s != GhostState.CONFIRM) {   // the time to read counts from the end of the speech
             if (s == GhostState.RESPONDING) { leaving = false; main.removeCallbacks(read); }
             else if (!leaving) { leaving = true; main.postDelayed(read, LINGER); }
@@ -81,12 +83,12 @@ final class GhostOverlay {
         place();
     }
 
-    void gesture(GhostGesture g) { if (pill != null) pill.gesture(g); }
+    void gesture(GhostGesture g) { if (pill != null) (question != null ? question.pill : pill).gesture(g); }
     void afterwards(GhostGesture g) { if (pill != null) pill.afterwards(g); }
-    void level(float v) { GhostPill p = pill; if (p != null) p.level(v); }
+    void level(float v) { GhostGlass q = question; GhostPill p = q != null ? q.pill : pill; if (p != null) p.level(v); }
 
     /** Animations off, saving battery, hot or in a game: the picture of each state, without the movement. */
-    private boolean still() {
+    boolean still() {
         long now = SystemClock.uptimeMillis();
         if (now - looked > 15_000) {
             looked = now;
@@ -135,7 +137,7 @@ final class GhostOverlay {
     /** At rest it leaves the way free: landscape and full screen belong to the video or the game. */
     private void place() {
         if (root == null) return;
-        if (last) { root.setVisibility(View.GONE); return; }     // only the card, with nobody listening behind it
+        if (last || question != null) { root.setVisibility(View.GONE); return; }     // the panel has the character inside
         boolean rest = !pill.state().open(), wide = c.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         root.setVisibility(rest && (wide || !bars) ? View.GONE : View.VISIBLE);
     }
@@ -169,59 +171,68 @@ final class GhostOverlay {
         int side = Math.max(0, (m.widthPixels - root.getWidth()) / 2), low = Math.max(0, m.heightPixels - 3 * root.getHeight());
         lp.x = Math.round(Math.max(-side, Math.min(side, x))); lp.y = Math.round(Math.max(0, Math.min(low, y)));
         wm.updateViewLayout(root, lp);
-        if (question != null) { below.x = lp.x; below.y = lp.y + root.getHeight(); wm.updateViewLayout(question, below); }
     }
 
     private void remove(View v) {
         try { wm.removeViewImmediate(v); } catch (IllegalArgumentException e) { /* Android already took it away */ }
     }
 
-    private void openApp() {
+    void tapped(GhostState s) { touch.tap(s); }
+
+    void openApp() {
         c.startActivity(new Intent(c, MainActivity.class).putExtra("screen", "conversa").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     /** The only panel that opens by itself: something waits for a yes. {@code null} takes the question away. */
-    void ask() { ask(null, "", "", "", ""); }
-    void ask(String text) { ask(text, "Confirmar", "confirmo", "Cancelar", "cancela"); }
-    void ask(tech.elonext.ai.core.Asked q) { ask(q.text, q.kind.yesLabel, q.kind.yes, q.kind.noLabel, q.kind.no); }
+    void ask() { ask(null, null, "", "", "", ""); }
+    void ask(String text) { ask(null, text, "Confirmar", "confirmo", "Cancelar", "cancela"); }
+    void ask(tech.elonext.ai.core.Asked q) { ask(q, q.text, q.yesLabel(), q.kind.yes, q.kind.noLabel, q.kind.no); }
 
-    private void ask(String text, String yesLabel, String yesWord, String noLabel, String noWord) {
-        if (root == null || !reading && java.util.Objects.equals(text, asked)) return;
+    private void ask(tech.elonext.ai.core.Asked q, String text, String yesLabel, String yesWord, String noLabel, String noWord) {
+        if (root == null || editing || !reading && java.util.Objects.equals(text, asked)) return;
         clear();
         asked = text;
         if (text == null) return;
-        LinearLayout card = shell(GhostState.CONFIRM);
-        android.widget.TextView words = Ui.text(c, Text.clip(text, 160), 14, Palette.IVORY, false);
-        words.setMaxLines(4); words.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        card.addView(words);
-        Button yes = Ui.primary(c, yesLabel, v -> touch.answer(yesWord)), no = dark(noLabel, v -> touch.answer(noWord));
-        yes.setBackground(Ui.pressable(c, Palette.ORANGE, 0)); yes.setTextColor(Palette.ON_ORANGE);
-        // A window of another app over this one must not be able to steal the yes.
-        yes.setFilterTouchesWhenObscured(true);
-        card.addView(Ui.actions(c, yes, no));
-        card.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
-        if (!under(card)) asked = null;
+        String[] draft = q == null ? null : q.draft;
+        GhostGlass card = new GhostGlass(this, c, draft == null ? "Confirmar" : "Enviar para " + (draft[0].isEmpty() ? "esta conversa" : draft[0]), draft == null ? null : (draft[1].isEmpty() ? "" : draft[1] + " · ") + "Posso enviar?", GhostState.CONFIRM);
+        card.words(draft == null ? text : draft[2]);     // the whole text of a message, never a part of it
+        Button yes = card.main(yesLabel, v -> touch.answer(yesWord)), no = card.dark(noLabel, v -> touch.answer(noWord));
+        card.buttons(yes, draft == null ? null : card.dark("Editar", v -> edit(q)), no);
+        card.alert();
+        if (!open(card, GlassPanel.DRAFT)) asked = null;
     }
 
-    private LinearLayout shell(GhostState s) {
-        LinearLayout card = Ui.stack(c);
-        card.setBackground(GhostCapsule.shell(c, s, 20));
-        card.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 8));
-        return card;
+    /** The text of the message in a field. What comes out is another question, with its own yes. */
+    private void edit(tech.elonext.ai.core.Asked q) {
+        clear();
+        editing = true; asked = q.text;
+        GhostGlass card = new GhostGlass(this, c, "Editar mensagem", "Para " + q.draft[0], GhostState.CONFIRM);
+        android.widget.EditText field = card.field(q.draft[2]);
+        card.buttons(card.main("Revisar", v -> {
+            String t = field.getText().toString().trim();
+            if (t.isEmpty()) return;
+            editing = false; clear(); touch.edited(q, t);
+        }), card.dark("Cancelar", v -> { editing = false; clear(); touch.answer(q.kind.no); }));
+        if (!open(card, GlassPanel.DRAFT)) { editing = false; asked = null; }
     }
 
-    private boolean under(View card) {
-        pill.measure(0, 0);
-        below = window(Math.min(Ui.dp(c, 300), c.getResources().getDisplayMetrics().widthPixels - Ui.dp(c, 32)), lp.x, lp.y + pill.getMeasuredHeight());
-        if (!add(card, below)) return false;
+    private boolean open(GhostGlass card, int readable) {
+        try { card.show(core.prefs.getInt(Y, 0), readable); }
+        catch (WindowManager.BadTokenException | SecurityException | IllegalStateException e) {
+            core.ai.audit.record("voice", "app", "o Android não deixou mostrar o painel: " + e.getClass().getSimpleName());
+            return false;
+        }
         question = card;
+        card.pill.show(pill.state());
+        place();
         return true;
     }
 
     private void clear() {
         main.removeCallbacks(read);
-        if (question != null) remove(question);
-        question = null; asked = null; reading = leaving = false;
+        GhostGlass q = question;
+        question = null; asked = null; reading = leaving = editing = false;
+        if (q != null) { q.dismiss(); place(); }
     }
 
     /** After the speech, the time a card stays; and the shortest answer worth reading instead of only hearing. */
@@ -239,26 +250,16 @@ final class GhostOverlay {
     }
 
     /** The answer to what was just asked, to read without opening the app. It leaves by itself. */
-    void result(String heading, String text) {
-        if (root == null || heading == null) return;
+    void result(String heading, String text) { result(heading, text, null); }
+    void result(String heading, String text, tech.elonext.ai.knowledge.DayNews.Weather w) {
+        if (root == null || heading == null || editing) return;
         clear();
-        LinearLayout card = shell(GhostState.IDLE);
-        android.widget.TextView top = Ui.text(c, heading, 12, Palette.ORBITAL, true), words = Ui.text(c, Text.clip(text, 900), 14, Palette.IVORY, false);
-        if (Build.VERSION.SDK_INT >= 28) top.setAccessibilityHeading(true);
-        words.setMaxLines(8); words.setMovementMethod(new android.text.method.ScrollingMovementMethod());
-        words.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 6));
-        words.setImportantForAccessibility(core.voice().spokenAnswers() ? View.IMPORTANT_FOR_ACCESSIBILITY_YES : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-        card.addView(top); card.addView(words);
-        Button shut = dark("Fechar", v -> close());
-        card.addView("Notícias".equals(heading) ? Ui.actions(c, dark("Próxima", v -> touch.answer("próxima notícia")), dark("Abrir", v -> touch.answer("abre essa notícia")), shut) : Ui.actions(c, shut));
-        reading = under(card);
-    }
-
-    private Button dark(String label, View.OnClickListener l) {
-        Button b = Ui.secondary(c, label, l);
-        b.setBackground(Ui.pressable(c, 0xFF222D27, 0xFF445149)); b.setTextColor(Palette.IVORY);
-        b.setFilterTouchesWhenObscured(true);
-        return b;
+        GhostGlass card = new GhostGlass(this, c, w == null ? heading : w.city, null, GhostState.IDLE);
+        if (w != null) card.weather(w); else card.words(Text.clip(text, 900));
+        card.quiet(core.voice().spokenAnswers());
+        card.shut(v -> close());
+        if ("Notícias".equals(heading)) card.buttons(card.dark("Próxima", v -> touch.answer("próxima notícia")), card.dark("Abrir", v -> touch.answer("abre essa notícia")));
+        reading = open(card, w == null ? GlassPanel.DRAFT : GlassPanel.WEATHER);
     }
 
     boolean reading() { return reading; }

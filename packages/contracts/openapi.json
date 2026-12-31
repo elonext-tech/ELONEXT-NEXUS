@@ -3930,6 +3930,9 @@
        "maxLength": 60
       },
       "maxItems": 20
+     },
+     "weather": {
+      "$ref": "#/components/schemas/Weather"
      }
     },
     "required": [
@@ -3946,6 +3949,125 @@
      "latency_ms"
     ],
     "additionalProperties": true
+   },
+   "WeatherHour": {
+    "type": "object",
+    "properties": {
+     "at": {
+      "type": "string",
+      "maxLength": 30
+     },
+     "currentC": {
+      "type": "number"
+     },
+     "condition": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "precipitationMm": {
+      "type": "number"
+     },
+     "rainProbabilityPct": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "at"
+    ],
+    "additionalProperties": true,
+    "description": "O que a fonte não informa vem nulo."
+   },
+   "Weather": {
+    "type": "object",
+    "properties": {
+     "version": {
+      "type": "integer"
+     },
+     "place": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "day": {
+      "type": "string",
+      "maxLength": 10,
+      "enum": [
+       "today",
+       "tomorrow"
+      ]
+     },
+     "sky": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "at": {
+      "type": "string",
+      "maxLength": 30
+     },
+     "currentC": {
+      "type": "number"
+     },
+     "condition": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "feelsLikeC": {
+      "type": "number"
+     },
+     "minC": {
+      "type": "number"
+     },
+     "maxC": {
+      "type": "number"
+     },
+     "humidityPct": {
+      "type": "number"
+     },
+     "windKmh": {
+      "type": "number"
+     },
+     "precipitationMm": {
+      "type": "number"
+     },
+     "rainProbabilityPct": {
+      "type": "number"
+     },
+     "updatedAt": {
+      "type": "string",
+      "maxLength": 30
+     },
+     "fetchedAt": {
+      "type": "string",
+      "maxLength": 30
+     },
+     "stale": {
+      "type": "boolean"
+     },
+     "source": {
+      "type": "string",
+      "maxLength": 40
+     },
+     "nextHours": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/WeatherHour"
+      },
+      "maxItems": 3
+     }
+    },
+    "required": [
+     "version",
+     "place",
+     "day",
+     "at",
+     "minC",
+     "maxC",
+     "updatedAt",
+     "fetchedAt",
+     "stale",
+     "source"
+    ],
+    "additionalProperties": true,
+    "description": "Estimativa da previsão, não medição. O que a fonte não informa vem nulo."
    },
    "SearchRequest": {
     "type": "object",

@@ -80,15 +80,70 @@ public final class Notices {
         return null;
     }
 
-    /** The newest conversation that accepts an answer, from this person when one is named; null when none or more than one person fits. */
-    public static Item toReply(List<Item> all, String name) {
+    /** Package-based WhatsApp scope: never infer the app from sender or displayed title. */
+    public static boolean matchesApp(Item i, String app) {
+        String w = Text.fold(app);
+        if (w.isEmpty()) return true;
+        if (w.matches("whatsapp|zap|zapzap|whats|wpp|whatsapp messenger"))
+            return "com.whatsapp".equals(i.pkg);
+        if (w.matches("whatsapp business|zap business|zap comercial"))
+            return "com.whatsapp.w4b".equals(i.pkg);
+        return w.equals(Text.fold(i.app)) || w.equals(Text.fold(i.pkg));
+    }
+
+    private static boolean matchesPerson(Item i, String person) {
+        String w = String.join(" ", Text.words(person));
+        String actual = String.join(" ", Text.words(i.who));
+        return w.isEmpty() || (" " + actual + " ").contains(" " + w + " ");
+    }
+
+    /** Local-only snapshot. A sender label may be a conversation/group, not a verified person. */
+    public static List<Item> messages(List<Item> all, String app, String person) {
+        List<Item> result = new ArrayList<>();
+        if (all == null) return result;
+        Set<String> seen = new HashSet<>();
+        List<Item> sorted = new ArrayList<>(all);
+        sorted.sort((x, y) -> Long.compare(y.at, x.at));
+        for (Item i : sorted)
+            if (i.message && i.key != null && matchesApp(i, app) && matchesPerson(i, person) &&
+                !secret(i) && seen.add(i.key)) result.add(i);
+        return result;
+    }
+
+    /** Summarise only the visible notification previews, not an entire chat. */
+    public static String scoped(List<Item> all, String app, String person, String mode) {
+        List<Item> l = messages(all, app, person);
+        if (l.isEmpty()) return "Não encontrei mensagens visíveis" +
+            (person == null ? "" : " de " + Text.clip(person, 60)) + " nas notificações agora.";
+        StringBuilder out = new StringBuilder("Nas notificações disponíveis:");
+        int limit = "full".equals(mode) ? 1200 : 160;
+        for (Item i : l.subList(0, Math.min(MAX, l.size()))) {
+            String who = i.who.isEmpty() ? i.app : Text.clip(i.who, 60);
+            out.append("\n• ").append(who);
+            if (!"senders".equals(mode) && !i.text.isEmpty()) {
+                out.append(": ").append(Text.clip(i.text, limit));
+                if (i.text.length() > limit) out.append(" [prévia limitada]");
+            }
+        }
+        if (l.size() > MAX) out.append("\nHá mais ").append(l.size() - MAX).append(" notificações.");
+        return out.toString();
+    }
+
+    /** A named recipient must resolve to exactly one notification key, even across equal labels.
+     * No name means explicitly asking for the newest notification, never a guessed person.
+     */
+    public static Item toReply(List<Item> all, String name, String app) {
         Item best = null;
-        String want = name == null ? null : Text.fold(name).trim();
-        for (Item i : all) {
-            if (!i.canReply || !i.message || secret(i) || want != null && !(" " + Text.fold(i.who) + " ").contains(" " + want + " ")) continue;
-            if (want != null && best != null && !Text.fold(best.who).equals(Text.fold(i.who))) return null;   // two people called Ana: never guess
-            if (best == null || i.at > best.at) best = i;
+        for (Item i : messages(all, app, name)) {
+            if (!i.canReply || i.who.isEmpty()) continue;
+            if (best != null && name != null && !name.trim().isEmpty()) return null;
+            if (best == null) best = i;
         }
         return best;
+    }
+
+    /** The newest conversation that accepts an answer, from this person when one is named; null when none or more than one person fits. */
+    public static Item toReply(List<Item> all, String name) {
+        return toReply(all, name, null);
     }
 }

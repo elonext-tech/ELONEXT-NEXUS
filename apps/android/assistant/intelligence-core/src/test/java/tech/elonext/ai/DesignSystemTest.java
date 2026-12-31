@@ -200,4 +200,14 @@ class DesignSystemTest {
             assertEquals(g.face() != RobotState.IDLE && g.face() != RobotState.SILENT, g.open(), g.name());
         }
     }
+
+    @Test void oPainelNuncaPassaDeUmQuintoDaTela() {
+        for (int w = 240; w <= 1400; w += 20) for (int h = 240; h <= 1400; h += 20) for (float f : new float[] {.85f, 1, 1.3f, 2}) {
+            tech.elonext.ai.design.GlassPanel.Size z = tech.elonext.ai.design.GlassPanel.size(w, h, f, tech.elonext.ai.design.GlassPanel.DRAFT);
+            assertTrue(z.compact || z.height <= h * .2, w + "x" + h); assertTrue(z.width <= 420 && z.width <= w * .94 && z.width <= w - 24, w + "x" + h);
+        }
+        assertFalse(tech.elonext.ai.design.GlassPanel.size(393, 820, 1, tech.elonext.ai.design.GlassPanel.DRAFT).compact);
+        assertTrue(tech.elonext.ai.design.GlassPanel.size(393, 820, 2, tech.elonext.ai.design.GlassPanel.DRAFT).compact, "letra enorme: oferece o aplicativo");
+        assertTrue(tech.elonext.ai.design.GlassPanel.size(851, 393, 1, tech.elonext.ai.design.GlassPanel.WEATHER).compact, "deitado");
+    }
 }

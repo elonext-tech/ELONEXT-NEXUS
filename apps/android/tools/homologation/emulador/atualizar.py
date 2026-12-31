@@ -152,14 +152,38 @@ def fotografa():
     return tudo
 
 
+def ajustes_da_pessoa():
+    """Configuração feita, nomes de ativação, velocidade da voz e cápsula escolhidos: no arquivo de ajustes, com o aplicativo parado, como as telas gravam."""
+    adb("shell", "am", "force-stop", P); time.sleep(1); arq = CASA + "/shared_prefs/elonext.xml"; dono = adb("shell", "stat -c %u:%g " + arq).strip()
+    novos = {"setup_done": '<boolean name="setup_done" value="true" />', "voice_wake": '<string name="voice_wake">Elonext, Zeca, ' + CHAMADO + '</string>', "voice_speed": '<float name="voice_speed" value="1.15" />',
+             "voice_speak": '<boolean name="voice_speak" value="true" />', "learning_paused": '<boolean name="learning_paused" value="true" />'}
+    x = adb("shell", "cat " + arq)
+    for k in novos: x = re.sub(r'\s*<\w+ name="' + k + r'"(?:[^>]*/>|.*?</\w+>)', "", x)
+    with tempfile.NamedTemporaryFile("w", suffix=".xml", encoding="utf-8", delete=False) as f: f.write(x.replace("</map>", "".join(novos.values()) + "</map>"))
+    adb("push", f.name, arq); os.remove(f.name); adb("shell", f"chown {dono} {arq}; chmod 660 {arq}; restorecon {arq}")
+
+
+def todos_os_ajustes():
+    """Cada ajuste de cada arquivo do aplicativo, pelo nome."""
+    r = {}
+    for n in adb("shell", f"ls {CASA}/shared_prefs").split():
+        x = adb("shell", f"cat {CASA}/shared_prefs/{n}", certo=False)
+        if x.strip().startswith("<?xml"):
+            for e in ET.fromstring(x): r[n[:-4] + ":" + e.get("name")] = sorted(i.text or "" for i in e) if e.tag == "set" else e.get("value") or e.text or ""
+    return r
+
+
+def relogio(v): return isinstance(v, str) and re.fullmatch(r"1[6-9]\d{11}", v) is not None
+
+
 def main():
     antiga, nova = sys.argv[1:]; adb("root", certo=False); time.sleep(3); adb("wait-for-device"); adb("uninstall", P, certo=False); adb("logcat", "-c", certo=False)
     adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
     if not instala(antiga): sys.exit("a versão antiga não instalou")
     abre(); entrada = tem_entrada(); print("dados criados", "pela entrada de teste" if entrada else "pela tela: esta versão não tem a entrada de teste")
-    if entrada: [pede(t) for t in PEDIDOS]
+    if entrada: ajustes_da_pessoa(); abre(); [pede(t) for t in ["me chama de " + NOME, *PEDIDOS]]
     else: usa_a_tela()
-    antes, nasceu, de = fotografa(), pacote("firstInstallTime"), pacote("versionName")
+    antes, ajustes, nasceu, de = fotografa(), todos_os_ajustes(), pacote("firstInstallTime"), pacote("versionName")
     guardado = lambda f: [t for t in ("azul", "pao", "contrato") if any(t in sem_acento(l) for k, ls in f.items() if k != CONTEUDO and not re.search("history|message|event|diag", k) for l in ls)]
     print("antes:", de, {k: len(v) for k, v in antes.items() if v and k != CONTEUDO}); tinha = guardado(antes)
     if not tinha: desiste("a versão antiga não guardou nada: a prova não valeria")
@@ -167,13 +191,22 @@ def main():
     if not entrada and (vazio or not {("nome da pessoa", NOME), ("setup_done", "true")} <= {tuple(x) for x in antes[CONTEUDO]["ajustes"]} or not any(CHAMADO in str(x[1]) for x in antes[CONTEUDO]["ajustes"])):
         desiste("a versão antiga não guardou tudo o que a prova compara; vazio: " + str(vazio))
     if not instala(nova): desiste("FALHOU: a versão nova não instala por cima")
-    abre(); pede("qual é a minha cor favorita"); depois, para = fotografa(), pacote("versionName"); erros = []
+    abre(); pede("qual é a minha cor favorita"); depois, agora, para = fotografa(), todos_os_ajustes(), pacote("versionName"); erros = []
     print("depois:", para, {k: len(v) for k, v in depois.items() if v and k != CONTEUDO})
     if pacote("firstInstallTime") != nasceu: erros.append("o Android tratou como instalação nova")
     if de == para: erros.append("a versão não mudou")
     for t in tinha:
         if t not in guardado(depois): erros.append("sumiu o que falava de " + t)
     print("guardado depois:", depois[CONTEUDO]); erros += perdas(antes[CONTEUDO], depois[CONTEUDO])
+    # O que as provas de cima não nomeiam: toda linha de toda tabela e todo ajuste. O que a versão nova muda de propósito aparece aqui para ser lido.
+    for k, v in antes.items():
+        if k == CONTEUDO: continue
+        resto = list(depois.get(k, [])); foi = [l for l in v if not (l in resto and (resto.remove(l) or True))]
+        if foi: print(f"tabela {k}: {len(v)} linhas antes, {len(depois.get(k, []))} depois; {len(foi)} não estão iguais; a primeira: {foi[0][:160]}")
+    for k, v in ajustes.items():
+        if k not in agora: erros.append("ajuste sumiu: " + k)
+        elif agora[k] != v and not (relogio(v) and relogio(agora[k])): print("ajuste diferente:", k, str(v)[:80], "→", str(agora[k])[:80])
+    print(f"ajustes: {len(ajustes)} antes, {sum(agora.get(k) == v for k, v in ajustes.items())} iguais depois")
     queda = [l for l in adb("logcat", "-d", "-b", "crash", certo=False).splitlines() if P in l]
     if queda: erros.append("caiu: " + queda[0][:200])
     if not adb("shell", "pidof", P, certo=False).strip(): abre()

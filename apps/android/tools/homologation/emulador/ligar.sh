@@ -22,11 +22,11 @@ hw.keyboard=yes
 hw.mainKeys=no
 hw.audioInput=yes
 hw.audioOutput=yes
-disk.dataPartition.size=4G
+disk.dataPartition.size=6G
 FIM
 fi
 partir() {
-nohup "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port 5554 -no-window -no-boot-anim -no-snapshot -no-metrics \
+nohup "$ANDROID_HOME/emulator/emulator" -avd "$avd" -port 5554 -grpc 8554 -no-window -no-boot-anim -no-snapshot -no-metrics \
   -gpu swiftshader_indirect -camera-back none -camera-front none "${idioma[@]}" "$@" >> "$log" 2>&1 &
 emulador=$!
 }

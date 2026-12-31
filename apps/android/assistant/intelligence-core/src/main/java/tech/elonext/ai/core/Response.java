@@ -18,26 +18,32 @@ public final class Response {
     public final String understood;
     /** The question this answer leaves open for a yes or a no, or null. */
     public final Asked asked;
+    /** The forecast the text was written from, for the card; or null. It lives in memory only. */
+    public final tech.elonext.ai.knowledge.DayNews.Weather weather;
 
     public Response(String requestId, Route route, String text, String intent, double confidence, List<String> sources, List<String> tools,
                     Map<String, Object> action, String model, long latencyMs, String engineStats) {
-        this(requestId, route, text, intent, confidence, sources, tools, action, model, latencyMs, engineStats, null, null);
+        this(requestId, route, text, intent, confidence, sources, tools, action, model, latencyMs, engineStats, null, null, null);
     }
 
     private Response(String requestId, Route route, String text, String intent, double confidence, List<String> sources, List<String> tools,
-                     Map<String, Object> action, String model, long latencyMs, String engineStats, String understood, Asked asked) {
+                     Map<String, Object> action, String model, long latencyMs, String engineStats, String understood, Asked asked, tech.elonext.ai.knowledge.DayNews.Weather weather) {
         this.requestId = requestId; this.route = route; this.text = text; this.intent = intent; this.confidence = confidence;
         this.sources = sources == null ? Collections.<String>emptyList() : Collections.unmodifiableList(sources);
         this.tools = tools == null ? Collections.<String>emptyList() : Collections.unmodifiableList(tools);
-        this.action = action; this.model = model; this.latencyMs = latencyMs; this.engineStats = engineStats; this.understood = understood; this.asked = asked;
+        this.action = action; this.model = model; this.latencyMs = latencyMs; this.engineStats = engineStats; this.understood = understood; this.asked = asked; this.weather = weather;
     }
 
     public Response withUnderstood(String u) {
-        return new Response(requestId, route, text, intent, confidence, sources, tools, action, model, latencyMs, engineStats, u, asked);
+        return new Response(requestId, route, text, intent, confidence, sources, tools, action, model, latencyMs, engineStats, u, asked, weather);
+    }
+
+    Response withWeather(tech.elonext.ai.knowledge.DayNews.Weather w) {
+        return new Response(requestId, route, text, intent, confidence, sources, tools, action, model, latencyMs, engineStats, understood, asked, w);
     }
 
     public Response withText(String t) {
-        return new Response(requestId, route, t, intent, confidence, sources, tools, action, model, latencyMs, engineStats, understood, asked);
+        return new Response(requestId, route, t, intent, confidence, sources, tools, action, model, latencyMs, engineStats, understood, asked, weather);
     }
 
     static final String TOUCH = "touch";
@@ -45,7 +51,7 @@ public final class Response {
     public boolean needsTouch() { return TOUCH.equals(intent) && asked != null; }
 
     Response withAsked(Asked q) {
-        return q == asked ? this : new Response(requestId, route, text, intent, confidence, sources, tools, action, model, latencyMs, engineStats, understood, q);
+        return q == asked ? this : new Response(requestId, route, text, intent, confidence, sources, tools, action, model, latencyMs, engineStats, understood, q, weather);
     }
 
     public Map<String, Object> toMap() {

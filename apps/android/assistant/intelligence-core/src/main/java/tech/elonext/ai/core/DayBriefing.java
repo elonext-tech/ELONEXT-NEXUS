@@ -78,7 +78,8 @@ public final class DayBriefing {
         if ((m = WEATHER.matcher(plain)).matches()) {
             String where = m.group(2) == null ? city() : as(raw, m.group(2));
             if (where.isEmpty()) return ai.reply(req, t0, Response.Route.CLARIFY, "De qual cidade? Diga, por exemplo, \"minha cidade é Campinas\", e eu guardo.", "weather", 1, null, null);
-            return say(req, t0, weather(where, "amanha".equals(m.group(1)) || "amanha".equals(m.group(3)) ? now.toLocalDate().plusDays(1) : now.toLocalDate(), now));
+            shown = null;
+            return say(req, t0, weather(where, "amanha".equals(m.group(1)) || "amanha".equals(m.group(3)) ? now.toLocalDate().plusDays(1) : now.toLocalDate(), now)).withWeather(shown);
         }
         if ((m = WORLD.matcher(plain)).matches()) {
             if ("brasil".equals(m.group(1))) return say(req, t0, brazil(5, now));
@@ -188,10 +189,14 @@ public final class DayBriefing {
         return b.toString();
     }
 
+    /** The forecast just told, for the card of the same answer. */
+    private DayNews.Weather shown;
+
     private String weather(String where, LocalDate day, ZonedDateTime now) {
         try {
             DayNews.Weather w = news.weather(where, day, now.getZone());
             if (w == null) return "Não achei a cidade \"" + where + "\". Diga o nome completo.";
+            shown = w;
             return w.text(now.toLocalDate()) + " Fonte: MET Norway, atualizado " + when(w.updated, now) + ".";
         } catch (IOException | IllegalArgumentException e) { return "não consegui a previsão agora (" + why(e) + ")."; }
     }

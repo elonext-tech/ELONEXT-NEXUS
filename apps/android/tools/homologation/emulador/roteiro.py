@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prova o ELONEXT TESTE num Android emulado, pelo ADB, e guarda a evidência.
 
-  roteiro.py --serial emulator-5554 --novo app-debug.apk --testes app-debug-androidTest.apk --modelos PASTA --saida PASTA [--antigo anterior.apk] [--so prova1,prova2] [--folga 1]
+  roteiro.py --serial emulator-5554 --novo app-debug.apk --testes app-debug-androidTest.apk --modelos PASTA --saida PASTA [--falas PASTA] [--antigo anterior.apk] [--so prova1,prova2] [--folga 1]
 
 Cada prova termina em passou, falhou, medido ou não testado. "Não testado" não é aprovado. Emulador não é celular: tempo, memória e quadros daqui
 servem para comparar uma versão com a outra. Sai com 1 se alguma prova falhou.
@@ -10,6 +10,7 @@ import argparse, json, os, re, subprocess, sys, time, traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import leituras as L
+import chamados
 from aparelho import CODIGO, PACOTE, VIZINHO, Aparelho, Falha, SemProva
 
 META_COMANDO_MS, META_INSTALADO_MB = 1000, 150
@@ -40,7 +41,7 @@ def por_modelos(a, pasta):
     dono = a.sh("stat", "-c", "%u", casa).strip()
     a.sh("mkdir", "-p", casa + "/files/models")
     a.adb("push", pasta + "/.", casa + "/files/models/", prazo=600)
-    a.sh("chown", "-R", dono + ":" + dono, casa + "/files"); a.sh("restorecon", "-R", casa + "/files", prazo=120)
+    a.sh("chown", "-R", dono + ":" + dono, casa + "/files"); a.sh("chcon", "-R", a.sh("stat", "-c", "%C", casa).strip(), casa + "/files", prazo=120)     # a etiqueta desta instalação; restorecon às vezes põe a de uma anterior
 
 
 def pronto(a):
@@ -53,11 +54,15 @@ def pronto(a):
         a.tocar("Pular tudo", segundos=40)
         exigir(a.esperar(lambda: a.estado()["configurado"], 15), "a configuração não terminou")
     # "ouve" também vale pelo reconhecedor do próprio Android, que algumas imagens trazem: as provas precisam do detector e da voz de teste.
-    tem = lambda: (lambda x: x["ouve_o_nome"] and x["voz_propria"])(a.estado())
+    tem = lambda: (lambda x: x["ouve_o_nome"] and x["voz_propria"] and x["ouvido_proprio"])(a.estado())
     if not tem():
         por_modelos(a, a.modelos)
         a.abrir()
-        if not a.esperar(tem, 180, 3): raise SemProva("o reconhecedor de teste não foi aceito pelo aplicativo")
+        if not a.esperar(tem, 180, 3):
+            print("    voz:", {k: a.estado().get(k) for k in ("ouve_o_nome", "voz_propria", "ouvido_proprio", "preparando", "modo_seguro", "quedas")})
+            print("    pasta:", a.sh("ls", "-lRn", "/data/data/" + PACOTE + "/files/models")[:3500])
+            print("    registro:", "\n".join(l for l in a.registro("--pid=" + a.pid()).splitlines() if re.search(r" [WEF] ", l))[-3500:], flush=True)
+            raise SemProva("o reconhecedor de teste não foi aceito pelo aplicativo")
 
 
 def escutar(a):
@@ -196,6 +201,9 @@ def verdade(a):
     return "; ".join(achados)
 
 
+chamados.registrar(prova, exigir, escutar, pronto, desligar)
+
+
 # -------------------------------------------------------------------- pedidos
 
 @prova("Pedidos por voz com outro aplicativo na frente")
@@ -213,13 +221,13 @@ def pedidos(a):
             r = a.falar(texto); time.sleep(1.5); na_frente = a.frente()[0]
             problema = []
             if not r["capsula"]: problema.append("sem cápsula")
-            if not r["som"]: problema.append("sem som")
+            if not r["som"]: problema.append("sem som (o aplicativo marcou o som em %s ms; respondeu %r; %s)" % (r["som_ms"], r["resposta"][:60], a.estado()["etapa"]))
             if r["via"] in ("ERROR", "REFUSE"): problema.append("recusou")
             if isinstance(quer, tuple) and na_frente not in quer: problema.append("na frente ficou " + na_frente)
             if quer == "tela" and not r["telas"]:
                 sem.append(texto + ": nenhum aplicativo desta imagem atende (" + r["resposta"][:80] + ")"); problema = []
             if texto.startswith("quanto") and "20" not in r["resposta"] and "vinte" not in r["resposta"]: problema.append("conta errada: " + r["resposta"][:60])
-            linhas.append("%s: %d ms%s" % (texto, r["ms"], "" if not problema else ", " + ", ".join(problema)))
+            linhas.append("%s: %d ms, voz em %s ms%s" % (texto, r["ms"], r["som_ms"], "" if not problema else ", " + ", ".join(problema)))
             falhas += [texto + ": " + p for p in problema]; a.foto("pedido-%d" % len(linhas)); a.calar()
         exigir(a.estado()["lembretes"] >= lembretes, "o lembrete não foi guardado")
     finally: a.guardar_filme(filme, "pedidos")
@@ -228,6 +236,18 @@ def pedidos(a):
     a.foto("lembrete"); a.anotar("resultado.txt", "\n".join(linhas + sem))
     exigir(not falhas, "; ".join(falhas))
     return "; ".join(linhas) + ("" if not sem else ". Não testado: " + "; ".join(sem))
+
+
+@prova("Busca com som, 8 vezes")
+def busca_com_som(a):
+    escutar(a); a.sh("cmd", "media_session", "volume", "--stream", "3", "--set", "8"); mudas = []
+    for n in range(8):
+        a.vizinho(); r = a.falar("pesquisa receita de bolo no google")
+        if not r["som"]:
+            mudas.append("%d: o aplicativo marcou o som em %s ms, erro %s" % (n + 1, r["som_ms"], r["erro"])); a.foto("muda-%d" % (n + 1))
+            a.anotar("muda-%d.txt" % (n + 1), a.registro("-t", "400")); print("    MUDA", json.dumps(a.estado(), ensure_ascii=False)); print("\n".join("    | " + l[:200] for l in a.registro("-t", "4000").splitlines() if re.search(r"ELX|elonext|AudioTrack|AudioFocus|MediaFocus", l))[-6000:], flush=True)
+        a.calar()
+    exigir(not mudas, "%d de 8 sem som: %s" % (len(mudas), "; ".join(mudas))); return "8 de 8 com som"
 
 
 @prova("Ligação e mensagem pedem confirmação")
@@ -509,7 +529,7 @@ def executar(a, escolhidas):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for n, o in (("serial", True), ("novo", True), ("testes", True), ("modelos", True), ("saida", True), ("antigo", False), ("so", False)): p.add_argument("--" + n, required=o)
+    for n, o in (("serial", True), ("novo", True), ("testes", True), ("modelos", True), ("saida", True), ("antigo", False), ("falas", False), ("so", False)): p.add_argument("--" + n, required=o)
     p.add_argument("--folga", type=float, default=1.0, help="multiplica as esperas; use 8 ou mais sem aceleração")
     o = p.parse_args()
     if not o.serial.startswith("emulator-"): raise SystemExit("só para emulador: este roteiro usa root e apaga os dados do ELONEXT TESTE")
@@ -519,6 +539,7 @@ def main():
     os.makedirs(o.saida, exist_ok=True)
     a = Aparelho(o.serial, os.path.abspath(o.saida), o.folga)
     a.novo, a.antigo, a.modelos, a.medidas = o.novo, o.antigo, os.path.abspath(o.modelos), {}
+    a.falas = os.path.abspath(o.falas) if o.falas else None
     a.iniciar()
     r = a.adb("install", "-r", "-t", o.testes, prazo=300)
     if "Success" not in r: raise SystemExit("o aplicativo vizinho não instalou: " + r)
