@@ -91,7 +91,8 @@ class Aparelho:
             if durante: durante()
             return self.eventos(id_).get("resposta")
         if not self.esperar(olhar, segundos, 0.2): raise Falha("sem resposta em %d s para: %s" % (segundos, texto))
-        fim = time.monotonic() + 6 * self.folga     # a voz começa junto com a resposta ou pouco depois
+        # Mudo é não falar. Atrasado é outra coisa, e o tempo aparece: com o emulador ocupado a TITAN pode não ficar pronta, e a voz do celular assume.
+        fim = time.monotonic() + 20 * self.folga
         while time.monotonic() < fim and not (visto["som"] and visto["capsula"]): olhar(); time.sleep(0.2)
         ev = self.eventos(id_)
         via, intencao, resposta = ev["resposta"]["texto"].split("|", 2)

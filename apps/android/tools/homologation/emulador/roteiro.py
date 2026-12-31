@@ -222,15 +222,12 @@ def pedidos(a):
             problema = []
             if not r["capsula"]: problema.append("sem cápsula")
             if not r["som"]: problema.append("sem som (o aplicativo marcou o som em %s ms; respondeu %r; %s)" % (r["som_ms"], r["resposta"][:60], a.estado()["etapa"]))
-            if not r["som"]:     # calado de vez ou só atrasado? o registro diz
-                print("    MUDA", json.dumps(a.estado(), ensure_ascii=False), a.sh("uptime").strip(), flush=True); time.sleep(12); ev = a.eventos(r["id"]); print("    12 s depois:", json.dumps(ev.get("som"), ensure_ascii=False), json.dumps(a.estado(), ensure_ascii=False))
-                print("\n".join("    | " + l[:230] for l in a.registro("-t", "6000").splitlines() if re.search(r"ELX|elonext|elx|AudioTrack|MediaFocus|AudioManager|requestAudioFocus", l))[-14000:], flush=True)
             if r["via"] in ("ERROR", "REFUSE"): problema.append("recusou")
             if isinstance(quer, tuple) and na_frente not in quer: problema.append("na frente ficou " + na_frente)
             if quer == "tela" and not r["telas"]:
                 sem.append(texto + ": nenhum aplicativo desta imagem atende (" + r["resposta"][:80] + ")"); problema = []
             if texto.startswith("quanto") and "20" not in r["resposta"] and "vinte" not in r["resposta"]: problema.append("conta errada: " + r["resposta"][:60])
-            linhas.append("%s: %d ms%s" % (texto, r["ms"], "" if not problema else ", " + ", ".join(problema)))
+            linhas.append("%s: %d ms, voz em %s ms%s" % (texto, r["ms"], r["som_ms"], "" if not problema else ", " + ", ".join(problema)))
             falhas += [texto + ": " + p for p in problema]; a.foto("pedido-%d" % len(linhas)); a.calar()
         exigir(a.estado()["lembretes"] >= lembretes, "o lembrete não foi guardado")
     finally: a.guardar_filme(filme, "pedidos")
