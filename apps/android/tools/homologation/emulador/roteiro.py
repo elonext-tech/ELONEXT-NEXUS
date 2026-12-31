@@ -41,7 +41,7 @@ def por_modelos(a, pasta):
     dono = a.sh("stat", "-c", "%u", casa).strip()
     a.sh("mkdir", "-p", casa + "/files/models")
     a.adb("push", pasta + "/.", casa + "/files/models/", prazo=600)
-    a.sh("chown", "-R", dono + ":" + dono, casa + "/files"); a.sh("restorecon", "-R", casa + "/files", prazo=120)
+    a.sh("chown", "-R", dono + ":" + dono, casa + "/files"); a.sh("chcon", "-R", a.sh("stat", "-c", "%C", casa).strip(), casa + "/files", prazo=120)     # a etiqueta desta instalação; restorecon às vezes põe a de uma anterior
 
 
 def pronto(a):

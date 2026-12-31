@@ -74,7 +74,7 @@ def registrar(prova, exigir, escutar, pronto, desligar):
         x = re.sub(r'\s*<string name="voice_wake">.*?</string>', "", x).replace("</map>", '<string name="voice_wake">%s</string></map>' % lista)
         local = os.path.join(a.atual, "ajustes.xml")
         with open(local, "w", encoding="utf-8") as f: f.write(x)
-        a.adb("push", local, arq); a.sh("chown", dono, arq); a.sh("chmod", "660", arq); a.sh("restorecon", arq); os.remove(local)
+        a.adb("push", local, arq); a.sh("chown", dono, arq); a.sh("chmod", "660", arq); a.sh("chcon", a.sh("stat", "-c", "%C", "/data/data/" + PACOTE).strip(), arq); os.remove(local)
 
     def anotado(a, desde):
         """O que a sonda viu desde aquele instante do aparelho: (hora, evento, texto)."""
