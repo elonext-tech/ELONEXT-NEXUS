@@ -516,7 +516,7 @@ def executar(a, escolhidas):
         except Exception as e: detalhe, resultado = "erro no roteiro: %s: %s" % (type(e).__name__, e), "falhou"; a.anotar("erro.txt", traceback.format_exc())
         try:
             quedas = a.quedas()
-            if quedas: a.anotar("quedas.txt", "\n\n".join(quedas)); detalhe, resultado = "o aplicativo fechou ou travou: " + quedas[0][:200] + ". " + detalhe, "falhou"
+            if quedas: a.anotar("quedas.txt", "\n\n".join(quedas)); print("   queda:", a.adb("logcat", "-d", "-b", "crash", "-v", "time")[-6000:], flush=True); detalhe, resultado = "o aplicativo fechou ou travou: " + quedas[0][:200] + ". " + detalhe, "falhou"
             if resultado != "passou": a.foto("no-fim")
             if resultado in ("falhou", "não testado"):
                 try: print("   fatos:", a.fatos(), flush=True)
