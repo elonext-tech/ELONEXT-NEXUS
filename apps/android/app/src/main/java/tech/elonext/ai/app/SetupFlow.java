@@ -49,7 +49,7 @@ final class SetupFlow {
 
     private void go(int to) {
         step = to;
-        if (step >= STEPS) { core.prefs.edit().putBoolean("setup_done", true).remove("setup_step").apply(); a.show(tech.elonext.ai.design.Navigation.HOME); return; }
+        if (step >= STEPS) { core.prefs.edit().putBoolean("setup_done", true).remove("setup_step").apply(); a.show(tech.elonext.ai.design.Navigation.HOME); a.teachName(); return; }
         core.prefs.edit().putInt("setup_step", step).apply();
         draw();
     }

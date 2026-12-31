@@ -14,14 +14,14 @@ import { listReviews, resolveReview } from './review.ts';
 import { feedback } from './feedback.ts';
 import { ApiError, BASE_HEADERS, json, problem, readBody } from './http.ts';
 import { ingest, safeBody, search, type NewItem } from './knowledge.ts';
-import { changeChannel, channelsView, mine } from './channels.ts';
+import { changeChannel, channelOf, channelsView, mine } from './channels.ts';
 import { recordUpdate, current, updates } from './updates.ts';
 import { audit, burst, count, flags, latencyBucket, setFlag, take } from './limits.ts';
 import { diagnose, diagnostics } from './diagnostics.ts';
 import { advance, homologation, homologationOpen } from './homologation.ts';
 import { exportPage, maintain, restore } from './maintenance.ts';
 import { changeOperation, createOperation, listOperations } from './operations.ts';
-import { begin, changeRelease, download, latest, listReleases, pieces, published, putPart } from './releases.ts';
+import { begin, changeRelease, download, firstTo, latest, listReleases, pieces, published, putPart } from './releases.ts';
 import { announce, attested, buildPart, origin, pending, putBuildPart, type Build } from './builds.ts';
 import { changePersonality, chosen, personalityView, previewPersonality } from './personality.ts';
 import { changePublisher, pair, publisher, publishers } from './publisher.ts';
@@ -91,6 +91,8 @@ async function askStream(c: Call): Promise<Response> {
 }
 
 const device = (h: (c: Call, who: Principal) => Promise<Response>): Handler => async (c) => h(c, await principal(c.e, c.r));
+/** Conta de teste: vê antes o que ainda não foi para todos. */
+const tests = async (e: Env, who: Principal): Promise<boolean> => channelOf(await flags(e), who) === 'beta';
 const owner = (h: Handler): Handler => async (c) => { await admin(c.e, c.r); return h(c); };
 /** Ação sensível do painel: além de entrar, o código de 6 dígitos precisa ser recente. */
 const sensitive = (h: Handler): Handler => async (c) => { await confirmed(c.e, c.r); return h(c); };
@@ -126,16 +128,16 @@ const ROUTES: Record<string, Record<string, Handler>> = {
   }) },
   '/v1/feedback': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'FeedbackRequest', 100 * KB); if (!(await take(c.e, 'fb:' + who.accountId, 100))) throw new ApiError('rate_limited', '', 3600); return once(c, who, raw, () => feedback(c.e, who, body)); }) },
   '/v1/sync': { POST: device(async (c, who) => { const { body, raw } = await readBody<any>(c.r, 'SyncRequest', 1000 * KB); if (!(await take(c.e, 'sync:' + who.accountId, 60, 1, 60))) throw new ApiError('rate_limited', '', 60); return once(c, who, raw, () => sync(c.e, who, body)); }) },
-  '/v1/updates': { GET: device(async (c) => json(await latest(c.e, c.url.searchParams))) },
-  '/v1/updates/:id': { GET: device((c, who) => download(c.e, who.accountId, c.id, c.r)) },
+  '/v1/updates': { GET: device(async (c, who) => json(await latest(c.e, c.url.searchParams, await tests(c.e, who)))) },
+  '/v1/updates/:id': { GET: device(async (c, who) => download(c.e, who.accountId, c.id, c.r, false, await tests(c.e, who))) },
   // Página oficial: lista e arquivo sem conta. O limite por endereço e o total do dia protegem a cota gratuita de leitura.
-  '/v1/updates/:id/pieces': { GET: async (c) => { const mine = !!c.r.headers.get('authorization') && !!(await principal(c.e, c.r)); return json(await pieces(c.e, c.id, !mine)); } },
+  '/v1/updates/:id/pieces': { GET: async (c) => { const who = c.r.headers.get('authorization') ? await principal(c.e, c.r) : null; return json(await pieces(c.e, c.id, !who, !!who && await tests(c.e, who))); } },
   '/v1/downloads': { GET: async (c) => json(await published(c.e)) },
   '/v1/downloads/:id': { GET: async (c) => download(c.e, await address(c.r), c.id, c.r, true) },
   '/v1/publisher/pair': { POST: async (c) => { const { body } = await readBody<{ name: string }>(c.r, 'PublisherPair', KB); return json(await pair(c.e, c.r, body.name)); } },
   '/v1/publisher': { GET: async (c) => { const p = await publisher(c.e, c.r, true); return json({ ...p, ...(p.state === 'on' ? await pending(c.e, c.url.searchParams.get('platform') ?? 'android') : {}) }); } },
   '/v1/publisher/builds/:id': { GET: signer((c) => buildPart(c.e, c.id)) },
-  '/v1/publisher/releases': { POST: signer(async (c) => json(await begin(c.e, (await readBody<any>(c.r, 'AdminRelease', 40 * KB)).body))) },
+  '/v1/publisher/releases': { POST: signer(async (c) => { const { body } = await readBody<any>(c.r, 'AdminRelease', 40 * KB); return json(await begin(c.e, { ...body, channel: firstTo(body) })); }) },
   '/v1/publisher/releases/:id': { PUT: signer(async (c) => json(await putPart(c.e, c.id, c.url.searchParams.get('part'), c.r))), POST: signer(async (c, who) => { const { action } = (await readBody<any>(c.r, 'PublisherAction', KB)).body; if (action === 'publish') await attested(c.e, c.id); return json(await changeRelease(c.e, c.id, action, 'assinador ' + who)); }) },
   '/v1/publisher/packs': { POST: async (c) => { const by = await packer(c.e, c.r); return json(await beginPack(c.e, by, (await readBody<any>(c.r, 'PublisherPack', 24 * KB)).body)); } },
   '/v1/publisher/packs/:id': { PUT: async (c) => json(await putPackPart(c.e, await packer(c.e, c.r), c.id, c.url.searchParams.get('part'), c.r)), POST: async (c) => { const by = await packer(c.e, c.r); return json(await changePack(c.e, by, c.id, (await readBody<any>(c.r, 'PublisherPackAction', KB)).body.action)); } },

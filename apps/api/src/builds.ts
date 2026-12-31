@@ -46,9 +46,9 @@ export async function attested(e: Env, id: string): Promise<void> {
   const v = await db.one<{ platform: string; channel: string; version_name: string; sha256: string; parts: string }>(e, 'SELECT platform,channel,version_name,sha256,parts FROM releases WHERE id=?', id); if (!v || v.platform === 'android') return;
   const b = await waiting(e, v.platform, v.channel), h = (JSON.parse(v.parts) as { h?: string[] }).h; if (!b || b.sha256 !== v.sha256 || b.version_name !== v.version_name || b.hashes.join() !== h?.join()) throw new ApiError('forbidden', 'Este arquivo não é a compilação aprovada que a central recebeu para este canal e versão.');
 }
-/** O que falta assinar: compilações mais novas que a publicada do mesmo pacote e canal. Versão retirada também conta, para não voltar sozinha. */
+/** O que falta assinar: compilações mais novas que a publicada do mesmo pacote, no Android em qualquer canal, porque o oficial começa no Beta. Versão retirada também conta, para não voltar sozinha. */
 export async function pending(e: Env, platform: string): Promise<{ builds: Build[] }> {
   const out: Build[] = [];
-  for (const c of ['stable', 'beta']) { const b = await waiting(e, platform, c); if (b && !(await db.one(e, "SELECT 1 FROM releases WHERE platform=? AND package=? AND channel=? AND status<>'uploading' AND version_code>=? LIMIT 1", platform, b.package, c, b.version_code))) out.push(b); } return { builds: out };
+  for (const c of ['stable', 'beta']) { const b = await waiting(e, platform, c); if (b && !(await db.one(e, "SELECT 1 FROM releases WHERE platform=? AND package=? AND (channel=? OR platform='android') AND status<>'uploading' AND version_code>=? LIMIT 1", platform, b.package, c, b.version_code))) out.push(b); } return { builds: out };
 }
 export async function buildPart(e: Env, hash: string): Promise<Response> { const b = await kv(e).get('build-part:' + hash, { type: 'arrayBuffer' }); if (!b) throw new ApiError('not_found'); return new Response(b, { headers: { ...BASE_HEADERS, 'content-type': 'application/octet-stream' } }); }

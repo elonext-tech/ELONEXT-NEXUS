@@ -15,6 +15,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -108,6 +109,39 @@ class VoiceStatesTest {
         level = 50
         until("o som chegou e nada mudou") { core.background.state() == State.LISTENING }
         assertTrue("$seen", "ouvindo" in seen)
+    }
+
+    /** O defeito do 0.22.2: só a NEXUS podia ouvir, o microfone ia para o Android, e o que ele não entendia se perdia. */
+    @Test fun oSomCapturadoVaiANexusQuandoSoElaPodeOuvir() {
+        val got = Collections.synchronizedList(ArrayList<Int>())
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/transcribe") { x -> got += x.requestBody.readBytes().size; val b = """{"text":"clima em Itajaí"}""".toByteArray(); x.responseHeaders.add("Content-Type", "application/json"); x.sendResponseHeaders(200, b.size.toLong()); x.responseBody.use { it.write(b) } }
+        server.start()
+        val ladder = VoiceStack::class.java.getDeclaredField("ears").apply { isAccessible = true }.get(voice)
+        val steps = tech.elonext.ai.voice.EarLadder::class.java.getDeclaredField("ears").apply { isAccessible = true }.get(ladder) as List<*>
+        val nexus = steps.first { (it as tech.elonext.ai.voice.EarLadder.Ear).id() == "nexus" }
+        val tokens = object : tech.elonext.nexus.NexusClient.TokenStore { override fun load() = "nxd_teste"; override fun save(t: String?) {} }
+        val client = tech.elonext.nexus.NexusClient("http://127.0.0.1:${server.address.port}", tokens, null, java.util.function.LongSupplier { System.currentTimeMillis() })
+        fun put(n: String, v: Any) = nexus!!.javaClass.getDeclaredField(n).apply { isAccessible = true }.set(nexus, v)
+        val fields = listOf("client", "allowed", "online").associateWith { nexus!!.javaClass.getDeclaredField(it).apply { isAccessible = true }.get(nexus)!! }
+        try {
+            put("client", java.util.function.Supplier { client }); put("allowed", java.util.function.BooleanSupplier { true }); put("online", java.util.function.BooleanSupplier { true })
+            phone()     // o reconhecimento comum do celular também está permitido, e neste Android só ouve pelo próprio microfone
+            voice.control { voice.start(false) }
+            level = 50; until("não ouviu") { core.background.state() == State.LISTENING }
+            level = 9000; Thread.sleep(120); level = 50
+            until("o pedido não chegou") { "clima em Itajaí" in said }
+            assertEquals("uma vez só, sem repetir a fala", 1, got.size); assertTrue("foi som de verdade: $got", got[0] > 16000)
+            assertNull("o microfone não foi entregue ao Android", ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+            // Conversa contínua: depois de cada resposta a próxima fala é ouvida sem toque e sem o nome.
+            until("o turno não terminou") { core.background.state() == State.STOPPED }
+            voice.control { voice.openSession() }
+            for (turn in 2..4) {
+                until("a conversa não voltou a ouvir no turno $turn: ${core.background.state()}") { core.background.state() == State.LISTENING }
+                speak(); until("o turno $turn não chegou: $said") { got.size == turn && said.count { it == "clima em Itajaí" } == turn }
+            }
+            assertTrue("a conversa continua aberta", voice.sessionOpen())
+        } finally { fields.forEach { (n, v) -> put(n, v) }; server.stop(0) }
     }
 
     /** Another app keeps the microphone, or the phone gives only zeros: what is answered is still shown, and "ready to hear" is not said. */
@@ -394,6 +428,11 @@ class VoiceStatesTest {
         for (x in b) { val h = maxOf(x.minimumHeight, x.height, (x as? android.widget.TextView)?.minHeight ?: 0); assertTrue("${x.contentDescription}: ${h / d} dp", h >= 48 * d) }
         assertTrue(views.any { it.accessibilityLiveRegion == android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE })
         assertEquals("Falta gravar: Aurora", WakeNamesScreen.summary(voice))
+        val p = core.ai.personality(); val before = p.assistantName
+        try {
+            p.assistantName = "Aurora"; core.ai.setPersonality(p); assertTrue("o nome escolhido não é ouvido e ninguém avisou", a.teachName())
+            p.assistantName = "Jarvis"; core.ai.setPersonality(p); assertFalse(a.teachName())
+        } finally { p.assistantName = before; core.ai.setPersonality(p) }
         assertEquals("Voz", tech.elonext.ai.design.Navigation.backFrom(WakeNamesScreen.SCREEN))
     }
 

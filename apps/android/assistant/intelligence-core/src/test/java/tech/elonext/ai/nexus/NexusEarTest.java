@@ -57,10 +57,9 @@ class NexusEarTest {
         assertTrue(heads.isEmpty());
     }
 
-    @Test void moreThanFifteenSecondsIsNotSent() {
-        ladder.transcribe(new float[17 * 16000], 16000);
-        assertTrue(ladder.trouble().contains("15 segundos"));
-        assertTrue(heads.isEmpty());
+    @Test void ofALongSoundOnlyTheFirstFifteenSecondsGo() {
+        assertEquals("que horas são", ladder.transcribe(new float[27 * 16000], 16000), "com barulho em volta o fim da fala não é notado: o pedido está no começo");
+        assertEquals(44 + 15 * 32000, bodies.get(0).length); bodies.clear();
         assertEquals("que horas são", ladder.transcribe(new float[15 * 16000 + 4000], 16000), "a sobra de silêncio é cortada");
         assertEquals(44 + 15 * 32000, bodies.get(0).length);
     }

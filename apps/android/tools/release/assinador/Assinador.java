@@ -84,7 +84,7 @@ public final class Assinador {
     static void entregar(String servidor, Path pasta, Path apk, String soma, String novidades) throws Exception {
         registro = pasta.resolve("registro.txt"); String[] l = linhas(4); ApkSigner.SignerConfig oficial = chave(Path.of(l[1]), l[2], l[3].toCharArray());
         if (!hex(apk).equals(soma)) throw new Recusa("o APK do kit não é o que foi conferido."); Path junto = pasta.resolve("junto.tmp"), pronto = pasta.resolve("ELONEXT.apk");
-        try { doAndroid(apk, PACOTE, -1); juntar(apk, pasta, junto); assina(junto, pronto, oficial, CERT); envia(servidor, l[0], pronto, "android", "stable", null, novidades); diz("PUBLICADO o ELONEXT oficial. SHA-256 " + hex(pronto)); } finally { Files.deleteIfExists(junto); }
+        try { doAndroid(apk, PACOTE, -1); juntar(apk, pasta, junto); assina(junto, pronto, oficial, CERT); envia(servidor, l[0], pronto, "android", "stable", null, novidades); diz("PUBLICADO o ELONEXT oficial, só na conta de teste. SHA-256 " + hex(pronto)); } finally { Files.deleteIfExists(junto); }
     }
     /** O que está dentro do APK: o aplicativo do canal, a versão anunciada (-1 não confere) e nada de depuração. */
     static void doAndroid(Path apk, String pacote, long codigo) throws Exception {
@@ -115,7 +115,7 @@ public final class Assinador {
                 doAndroid(leve, pacote, codigo);
                 juntar(leve, pasta, junto); if (canal.equals("stable")) assina(junto, pronto, oficial, CERT); else assina(junto, pronto, deTeste(pasta), CERT_TESTE);
             } else Files.move(leve, pronto, StandardCopyOption.REPLACE_EXISTING);
-            envia(servidor, credencial, pronto, plataforma, canal, nome, (String) b.get("notes")); diz("PUBLICADA " + plataforma + " " + nome + " no canal " + canal + ". SHA-256 " + hex(pronto));
+            envia(servidor, credencial, pronto, plataforma, canal, nome, (String) b.get("notes")); diz("PUBLICADA " + plataforma + " " + nome + (plataforma.equals("android") ? " só para a conta de teste" : " no canal " + canal) + ". SHA-256 " + hex(pronto));
         } finally { Files.deleteIfExists(leve); Files.deleteIfExists(junto); }
     }
     /** A resposta de um envio pode se perder e a repetição ser recusada: aí vale o que está no ar, pela soma. */

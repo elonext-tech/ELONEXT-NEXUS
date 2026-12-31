@@ -11,14 +11,16 @@ import java.util.function.Supplier;
 
 /**
  * Recognition at the central, the last step of the ladder: only with the owner's permission for the voice, only for what
- * was said to the assistant ({@link EarLadder} holds back the rest), up to 15 seconds. Nothing is kept on either side.
+ * was said to the assistant ({@link EarLadder} holds back the rest), the first 15 seconds of it: with noise
+ * around, the end of the speech may never be noticed, and the request is at its beginning. Nothing is kept on either side.
  */
 public final class NexusEar implements EarLadder.Ear {
     static final int WAIT_MS = 8_000;
     private final Supplier<NexusClient> client;
-    private final BooleanSupplier allowed;
+    private final BooleanSupplier allowed, online;
 
-    public NexusEar(Supplier<NexusClient> client, BooleanSupplier allowed) { this.client = client; this.allowed = allowed; }
+    public NexusEar(Supplier<NexusClient> client, BooleanSupplier allowed) { this(client, allowed, () -> true); }
+    public NexusEar(Supplier<NexusClient> client, BooleanSupplier allowed, BooleanSupplier online) { this.client = client; this.allowed = allowed; this.online = online; }
 
     @Override public String id() { return "nexus"; }
     @Override public boolean local() { return false; }
@@ -28,6 +30,7 @@ public final class NexusEar implements EarLadder.Ear {
         if (!allowed.getAsBoolean()) return "a voz pela NEXUS está desligada";
         NexusClient c = client.get();
         if (c == null || !c.registered()) return "o aplicativo não está conectado à NEXUS";
+        if (!online.getAsBoolean()) return "o celular está sem internet";
         return c.voiceReady() ? null : c.ready() ? "a transcrição da NEXUS está em descanso; volta sozinha" : "a NEXUS não respondeu há pouco";
     }
 
@@ -35,7 +38,6 @@ public final class NexusEar implements EarLadder.Ear {
         NexusClient c = client.get();
         if (c == null || !allowed.getAsBoolean()) throw new EarLadder.Unheard("a voz pela NEXUS está desligada", false);
         int most = NexusClient.TRANSCRIBE_SECONDS * rate;
-        if (pcm.length > most + rate) throw new EarLadder.Unheard("a fala passou de " + NexusClient.TRANSCRIBE_SECONDS + " segundos", false);
         try { return c.transcribe(Wav.write16(pcm.length > most ? java.util.Arrays.copyOf(pcm, most) : pcm, rate), allowed.getAsBoolean(), WAIT_MS); }
         catch (NexusException e) {
             if (e.status == 404 || e.status == 501) throw new EarLadder.Unheard("a NEXUS ainda não transcreve voz", true);

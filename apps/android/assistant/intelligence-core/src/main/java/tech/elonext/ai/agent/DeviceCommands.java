@@ -186,6 +186,7 @@ public final class DeviceCommands {
     static final Pattern SEARCH = Pattern.compile("^(?:pesquis[ae]|pesquisar|procur[ae]|procurar|busc[ae]|buscar)(?: por| sobre)? (.{2,120}?) (?:na internet|no google|na web|no navegador)$");
     static final Pattern SEARCH2 = Pattern.compile("^(?:pesquis[ae]|pesquisar|procur[ae]|procurar|busc[ae]|buscar) (?:na internet|no google|na web|no navegador)(?: por| sobre)? (.{2,120})$");
     static final Pattern ALARM = Pattern.compile("^(?:cri[ae]|criar|coloqu[ae]|coloca|colocar|defin[ae]|definir|program[ae]|programar|bot[ae]|ativ[ae]|me acord[ae])(?: um)?(?: alarme)? (?:para |pras |pra |as |a )?(?:as )?(\\d{1,2})(?:(?::| e | horas e |h)(\\d{1,2}))?(?: horas?| h)?(?: (?:da|de) (manha|tarde|noite))?(?: minutos?)?$");
+    static final Pattern ALARM_IN = Pattern.compile("^(?:(?:cri[ae]|criar|coloqu[ae]|coloca|colocar|bot[ae]|botar|poe|marc[ae]|marcar|program[ae]|programar)(?: um)? (?:alarme|despertador)|(?:alarme|despertador)|me (?:acord[ae]|chama))(?: (?:para|pra))? (?:daqui(?: a)?|dentro de|em) (\\d{1,3}) (minutos?|min|horas?)$");
     static final Pattern TIMER = Pattern.compile("^(?:(?:cri[ae]|criar|coloqu[ae]|coloca|colocar|bot[ae]|botar|inici[ae]|iniciar|marc[ae]|marcar|program[ae]|programar)(?: um)? )?(?:timer|time(?= de \\d)|temporizador|cronometro)(?: de| para| por)? (\\d{1,4}) (segundos?|minutos?|horas?)$");
     static final Pattern DIAL = Pattern.compile("^(?:liga|ligue|ligar|disca|disque|discar|telefona|telefone|telefonar) (?:para o |para |pro |pra )?(?:numero |o numero )?(1[0-9]{2}|\\+?[0-9][0-9 ()-]{6,19})$");
 
@@ -419,6 +420,10 @@ public final class DeviceCommands {
         if (direct != null) return direct;
         Map<String, String> house = tech.elonext.ai.home.HomePhrases.parse(t, false);
         if (house != null) return home(house);
+        if ((m = ALARM_IN.matcher(t)).matches()) {   // "alarme pra daqui 10 minutos" is not ten o'clock
+            long s = Long.parseLong(m.group(1)) * (m.group(2).startsWith("hora") ? 3600 : 60);
+            return s < 60 || s > 24 * 3600 ? null : new Command(Kind.TIMER, Collections.singletonMap("seconds", String.valueOf(s)), false);
+        }
         if (t.contains("alarme") && (m = ALARM.matcher(t)).matches()) {
             int h = Integer.parseInt(m.group(1)), min = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
             if ("tarde".equals(m.group(3)) || "noite".equals(m.group(3))) { if (h < 12) h += 12; }

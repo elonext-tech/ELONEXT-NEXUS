@@ -15,6 +15,7 @@ final class WakeNamesScreen {
     private WakeNamesScreen() {}
 
     static final String SCREEN = Navigation.WAKE_NAMES;
+    private static final int STEP = View.generateViewId();
     static final String NEEDS = "Ainda não ouço este nome. Grave 3 vezes para eu aprender.";
 
     private static List<String> names(Core core) { return WakeWord.names(core.prefs.getString("voice_wake", null)); }
@@ -33,6 +34,7 @@ final class WakeNamesScreen {
         sv.addView(col);
         TextView step = Ui.label(a, "");
         step.setVisibility(View.GONE);
+        step.setId(STEP);
         step.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Ui.add(col, Ui.card(a, Ui.body(a, "Com o assistente ativado, diga um destes nomes e eu respondo. Nome curto acerta menos; gravar a sua voz ajuda.")));
         col.addView(step);
@@ -46,6 +48,7 @@ final class WakeNamesScreen {
             if (n.length() > 40) { other.setError("Use até 40 letras."); return; }
             core.answersTo(n);
             a.refresh();
+            if (core.voice().howCalled(n).isEmpty()) Ui.confirm(a, "Ensinar o nome “" + n + "”", NEEDS, "Gravar agora", () -> a.withMic(() -> record(a, core, a.findViewById(STEP), n)));
         })));
         Ui.add(col, Ui.muted(a, "Da gravação fica só uma lista de números, neste celular. O som é descartado. Os números são apagados quando você tira o nome."));
         return sv;

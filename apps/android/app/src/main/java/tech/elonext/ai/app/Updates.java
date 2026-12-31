@@ -23,8 +23,8 @@ import tech.elonext.nexus.NexusUpdate;
 
 /**
  * New versions of the app itself: it says there is one and opens the official page in the browser. Nothing is fetched or installed from
- * inside the app; Android refuses another signature, and memories, settings and accounts stay. No account is needed and nothing about
- * the phone is sent. The test edition is another app with its own channel, seen only by a phone linked to an account.
+ * inside the app; Android refuses another signature, and memories, settings and accounts stay. No account is needed, and what is asked
+ * says nothing about the phone. With an account linked, NEXUS is asked too: it alone knows who receives a version before everyone. The test edition is another app with its own channel, seen only by a phone linked to an account.
  */
 final class Updates {
     static final String SCREEN = "Atualizações", CHANNEL = "updates";
@@ -34,14 +34,14 @@ final class Updates {
 
     private final Core core;
     private final Context app;
-    private final NexusReleases releases;
+    private final NexusReleases releases, mine;
     volatile Step step = Step.IDLE;
     volatile List<NexusUpdate> all = Collections.emptyList();
     volatile String said = "";
     private volatile boolean looked;
     private volatile Runnable onChange;
 
-    Updates(Core core, Context c, String server) { this.core = core; app = c.getApplicationContext(); releases = official(app) ? new NexusReleases(server) : new NexusReleases(server, () -> core.nexus.tokens.load()); }
+    Updates(Core core, Context c, String server) { this.core = core; app = c.getApplicationContext(); mine = new NexusReleases(server, () -> core.nexus.tokens.load()); releases = official(app) ? new NexusReleases(server) : mine; }
 
     boolean tells() { return core.prefs.getBoolean(TELL, true); }
     static boolean official(Context c) { return AppEdition.isOfficial(c.getPackageName()); }
@@ -52,6 +52,9 @@ final class Updates {
     /** Blocks: only off the screen's thread. */
     NexusUpdate look() throws IOException {
         all = releases.published(app.getPackageName(), Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS, !official(app)); looked = true;
+        if (releases != mine && core.nexus.tokens.load() != null) try {
+            for (NexusUpdate u : mine.published(app.getPackageName(), Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS, true)) if (NexusReleases.newer(all, u.versionCode - 1) == null) { List<NexusUpdate> l = new java.util.ArrayList<>(all); l.add(0, u); all = l; }
+        } catch (IOException e) { /* what is for everyone was already found */ }
         return newer();
     }
 
@@ -66,8 +69,9 @@ final class Updates {
     }
 
     /** The official page, in the browser: nothing is fetched or installed from inside the app. */
-    static final String PAGE = "/baixar";
-    static void openPage(MainActivity a) { PermissionCenter.open(a, new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.NEXUS_URL + PAGE))); }
+    static final String PAGE = "/baixar", ACCOUNT = "/app#ajustes";
+    static void openPage(MainActivity a) { openPage(a, PAGE); }
+    private static void openPage(MainActivity a, String page) { PermissionCenter.open(a, new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.NEXUS_URL + page))); }
 
     // ------------------------------------------------------------------ once a day, a notice
     static void schedule(Context c) {
@@ -128,8 +132,9 @@ final class Updates {
         if (n != null) {
             LinearLayout card = Ui.card(a, Ui.label(a, "Versão " + n.versionName + ("beta".equals(n.channel) ? " Beta" : "") + " disponível"));
             if (!n.notes.isEmpty()) card.addView(Ui.body(a, n.notes.replaceAll("(?m)^- ", "• ")));
-            card.addView(Ui.muted(a, "A versão nova fica na página oficial. Instale por cima desta: memórias, conta e ajustes continuam."));
-            card.addView(Ui.actions(a, Ui.button(a, "Abrir a página oficial", true, v -> openPage(a))));
+            boolean early = official(a) && "beta".equals(n.channel);
+            card.addView(Ui.muted(a, (early ? "Esta versão é só da sua conta, por enquanto. Entre com ela na página que vai abrir e toque em Baixar, em Aplicativos." : "A versão nova fica na página oficial.") + " Instale por cima desta: memórias, conta e ajustes continuam."));
+            card.addView(Ui.actions(a, Ui.button(a, early ? "Abrir a minha conta" : "Abrir a página oficial", true, v -> openPage(a, early ? ACCOUNT : PAGE))));
             Ui.add(col, card);
         }
         if (!said.isEmpty()) Ui.add(col, Ui.body(a, said));

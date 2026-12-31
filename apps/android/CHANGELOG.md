@@ -9,6 +9,14 @@
 - Quem é o presidente, tempo, preço e notícia são perguntados à NEXUS primeiro, e a resposta não fica guardada como se valesse para sempre.
 - "Quantos app tenho no celular" conta os aplicativos.
 - A tela só diz "Pronto. É só chamar" quando o nome escolhido pode mesmo ser ouvido; senão, diz que falta gravar o nome.
+- Voz: o som captado vai primeiro a quem pode entendê-lo, inclusive a NEXUS. Antes, quando só ela podia ouvir, o microfone era entregue ao Android e a fala se perdia. Quem devolve vazio duas vezes passa para o fim da fila por um dia.
+- Fala com mais de 15 segundos não é mais jogada fora: os 15 primeiros são transcritos.
+- Nome escolhido: ao ativar o assistente ou trocar o nome, o aplicativo já leva à gravação das três amostras quando o nome precisa delas.
+- Entende "alarme pra daqui 10 minutos", "manda oi pra Maria no zap", "toca Zé Neto", "tira do silencioso", "tá quanto minha bateria", "onde eu estou", "o que chegou aí", "responde ele que eu já vou" e "me chamo Ana".
+- O que o Android não permite (bloquear a tela, apagar avisos de outros aplicativos) é dito, com o caminho para fazer.
+- "Boa noite" é respondido com boa noite a qualquer hora.
+- Conta: uma falha passageira do cofre de chaves do Android não desconecta mais o celular da NEXUS.
+- Atualização: a versão nova chega primeiro à conta de teste e aparece no próprio aplicativo.
 
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.2
 

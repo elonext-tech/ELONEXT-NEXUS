@@ -2636,7 +2636,7 @@ public final class Intelligence implements AutoCloseable {
         }
         if (Intents.GREETING.equals(intent) && conf >= 0.5 && norm.split(" ").length <= 4) {
             int h = now.getHour();
-            String g = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+            String g = norm.contains("boa noite") ? "Boa noite" : norm.contains("boa tarde") ? "Boa tarde" : norm.contains("bom dia") || h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
             String who = personality.ownerTreatment.isEmpty() ? "" : ", " + personality.ownerTreatment;
             return reply(req, t0, Response.Route.RULE, g + who + "! Em que posso ajudar?", intent, conf, null, null);
         }

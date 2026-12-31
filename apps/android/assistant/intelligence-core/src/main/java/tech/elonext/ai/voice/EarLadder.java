@@ -19,7 +19,8 @@ import java.util.function.LongSupplier;
  * The ways this phone has to write down what was said, in order: the owner's pack, the recognizer of Android, the central.
  * Each piece of speech goes to the first one that can take it and, if that one fails, to the next, never to two at once.
  * One that fails rests a little and is tried again later by itself. One that answers "nothing" is not believed alone:
- * the same speech goes to the next one, and who twice in a row understood nothing where another understood rests. What leaves the phone ({@link Ear#local} false) only ever gets speech already addressed to the assistant.
+ * the same speech goes to the next one, and who twice in a row understood nothing where
+ * another understood goes to the end of the line for a day, also after the app is closed ({@link #keeps}). What leaves the phone ({@link Ear#local} false) only ever gets speech already addressed to the assistant.
  */
 public final class EarLadder implements SpeechEngines.Recognizer {
     public interface Ear {
@@ -61,9 +62,9 @@ public final class EarLadder implements SpeechEngines.Recognizer {
     /** How many times in a row it understood nothing where the next one did. */
     static final int DEAF_AFTER = 2;
 
-    private static final class Rest { int deaf; int failures; long until; String lasting; Future<?> stuck; }
+    private static final class Rest { int deaf; int failures; long until, deafUntil; long last() { return Math.max(until, deafUntil); } String lasting; Future<?> stuck; }
 
-    static final long REST_MS = 30_000, MAX_REST_MS = 600_000, LET_GO_MS = 400;
+    static final long REST_MS = 30_000, MAX_REST_MS = 600_000, LET_GO_MS = 400, DEAF_MS = 24 * 3_600_000L;
     static final String LATE = "demorou demais para responder", BROKE = "parou de funcionar", NOTHING = "não entendeu nada";
 
     private final List<Ear> ears;
@@ -82,8 +83,15 @@ public final class EarLadder implements SpeechEngines.Recognizer {
     }
     public EarLadder(BooleanSupplier addressed, LongSupplier clock, Ear... ears) { this(Arrays.asList(ears), addressed, clock); }
 
+    /** Told how long that one stays at the end of the line; 0 when it heard again. */
+    public interface Memory { void deaf(String id, long ms); }
+    private volatile Memory memory = (id, ms) -> {};
+    public void keeps(Memory m) { memory = m; }
+    /** What was found before the app was closed. */
+    public synchronized void deaf(String id, long ms) { for (Ear e : ears) if (e.id().equals(id) && ms > 0) rests.get(e).deafUntil = clock.getAsLong() + Math.min(DEAF_MS, ms); }
+
     /** Something changed (a pack, a permission, an account, the network): what had given up may try again. */
-    public synchronized void refresh() { for (Rest r : rests.values()) { r.deaf = 0; r.failures = 0; r.until = 0; r.lasting = null; } }
+    public synchronized void refresh() { for (Rest r : rests.values()) { r.failures = 0; r.until = 0; r.lasting = null; } }
 
     private synchronized String why(Ear e) {
         Rest r = rests.get(e);
@@ -98,9 +106,12 @@ public final class EarLadder implements SpeechEngines.Recognizer {
         List<Ear> now = new ArrayList<>(), resting = new ArrayList<>();
         for (Ear e : ears) {
             if (!toUs && !e.local() || why(e) != null) continue;
-            synchronized (this) { (rests.get(e).until > clock.getAsLong() ? resting : now).add(e); }
+            synchronized (this) { (rests.get(e).last() > clock.getAsLong() ? resting : now).add(e); }
         }
-        if (now.isEmpty() && !resting.isEmpty()) { synchronized (this) { resting.sort((a, b) -> Long.compare(rests.get(a).until, rests.get(b).until)); } return resting; }
+        synchronized (this) {
+            if (now.isEmpty()) { resting.sort((a, b) -> Long.compare(rests.get(a).last(), rests.get(b).last())); return resting; }
+            for (Ear e : resting) if (rests.get(e).until <= clock.getAsLong()) now.add(e);     // it answers, only badly: still better than nobody
+        }
         return now;
     }
 
@@ -131,7 +142,7 @@ public final class EarLadder implements SpeechEngines.Recognizer {
         List<Try> log = new ArrayList<>();
         String last = null;
         boolean toUs = addressed.getAsBoolean(), listened = false;
-        List<Ear> nothing = new ArrayList<>();
+        List<Ear> missed = new ArrayList<>();
         int stop = stopped.get();
         for (Ear e : usable(toUs)) {
             if (stopped.get() != stop) return "";
@@ -144,11 +155,14 @@ public final class EarLadder implements SpeechEngines.Recognizer {
                 log.add(new Try(e.id(), empty ? NOTHING : "", clock.getAsLong() - t0));
                 if (!listened || !empty) used = e.id();
                 listened = true;
-                if (empty) { nothing.add(e); continue; }
+                if (empty) { missed.add(e); continue; }
+                List<Ear> deaf = new ArrayList<>(); boolean back;
                 synchronized (this) {
-                    rests.get(e).deaf = 0;
-                    for (Ear d : nothing) { Rest r = rests.get(d); if (++r.deaf >= DEAF_AFTER) r.until = clock.getAsLong() + MAX_REST_MS; }
+                    Rest mine = rests.get(e); mine.deaf = 0; back = mine.deafUntil != 0; mine.deafUntil = 0;
+                    for (Ear d : missed) { Rest r = rests.get(d); if (++r.deaf >= DEAF_AFTER) { r.deafUntil = clock.getAsLong() + DEAF_MS; deaf.add(d); } }
                 }
+                if (back) memory.deaf(e.id(), 0);
+                for (Ear d : deaf) memory.deaf(d.id(), DEAF_MS);
                 trouble = null; tries = log;
                 return text;
             } catch (Unheard x) { why = x.getMessage(); lasting = x.lasting; }

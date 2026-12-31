@@ -62,7 +62,7 @@ public final class ReminderWords {
         Pattern.compile("(?iu)" + L + "(?:(?:para|pra)\\s+)?(?:[àa]s?)\\s+" + HOURS + "(?:\\s+horas?)?(?:\\s+e\\s+" + MINUTES + ")?" + PERIOD + "(?=\\s*(?:$|[.,!?;]|(?:de|do|da|para|pra|que|me)" + R + "))"),
         Pattern.compile("(?iu)" + L + "(?:ao\\s+)?meio[- ]dia" + R + "|" + L + "(?:à|a)\\s+meia[- ]noite" + R),
     };
-    private static final Pattern ASK = Pattern.compile("(?iu)^\\s*(?:por favor[, ]*)?(?:me\\s+)?(?:lembr[ae]r?(?:-me)?|avis[ae]r?(?:-me)?|(?:(?:cri[ae]|bot[ae]|coloc[ae]|coloque|p[oõ]e|faz|fa[cç]a|marc[ae]|marque|quero|adicion[ae])\\s+(?:a[ií]\\s+)?(?:um\\s+)?)?lembrete)(?:\\s+(?:a[ií]|me|pra mim|para mim)" + R + ")*");
+    private static final Pattern ASK = Pattern.compile("(?iu)^\\s*(?:por favor[, ]*)?(?:me\\s+)?(?:lembr[ae]r?(?:-me)?" + R + "|avis[ae]r?(?:-me)?" + R + "|(?:(?:cri[ae]|bot[ae]|coloc[ae]|coloque|p[oõ]e|faz|fa[cç]a|marc[ae]|marque|quero|adicion[ae])\\s+(?:a[ií]\\s+)?(?:um\\s+)?)?lembrete)(?:\\s+(?:a[ií]|me|pra mim|para mim)" + R + ")*");
     private static final Pattern EDGE = Pattern.compile("(?iu)^(?:[\\p{Punct}\\s]+|(?:de|para|pra|que|e)" + R + "(?=\\s+\\S))+|[\\p{Punct}\\s]+$");
     private static final Pattern LOOSE = Pattern.compile("(?iu)" + L + "me\\s+(?:lembr[ae]|avis[ae])" + R);
 

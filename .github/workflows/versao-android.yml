@@ -11,7 +11,7 @@ on:
     paths: ['apps/android/**', '.github/workflows/versao-android.yml']
   workflow_dispatch:
     inputs:
-      oficial_aprovado: { description: 'Só na main. O proprietário aprovou esta versão para assinar com a chave oficial e publicar', type: boolean, default: false }
+      oficial_aprovado: { description: 'Só na main. O proprietário aprovou assinar esta versão com a chave oficial. Ela vai só para a conta de teste; liberar para todos é no painel', type: boolean, default: false }
 permissions:
   contents: read
 concurrency:
