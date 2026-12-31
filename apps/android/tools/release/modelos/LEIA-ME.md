@@ -1,6 +1,6 @@
 # Modelos compactos do APK
 
-Dois modelos entram no APK depois de compactados aqui. Nada foi treinado: só mudou a forma de guardar os pesos.
+Estes modelos entram no APK depois de compactados aqui. Nada foi treinado: só mudou a forma de guardar os pesos.
 
 | Modelo | Origem | O que muda | Licença |
 |---|---|---|---|
@@ -16,6 +16,19 @@ python3 enxugar_voz.py text_encoder.int8.onnx saida/text_encoder.int8.onnx
 
 A calibração usa o FLEURS `dev` (CC-BY-4.0). As falas da prova nunca entram nela. Cada resultado só vale depois da
 mesma prova do original: `HumanCommandsIT` para ouvir e `OwnVoicesIT` para falar. Medidas em `reports/app/`.
+
+## Pesos em 8 bits, conta em 32
+
+`leve.py ORIGINAL SAIDA` guarda cada peso em 8 bits, com uma escala por canal, e o modelo os devolve a 32 bits ao abrir. No catálogo, `original` diz de onde sai cada um. Medido no computador (x86), não no celular:
+
+| Modelo | No APK, antes | Depois | Original | Leve |
+|---|---|---|---|---|
+| `campplus-sv-en-16k` | 27,2 MB | 6,6 MB | dono recusado em 1,5 s: 3 de 49 | 3 de 49, também com o cadastro feito pelo original |
+| `vision-objects-yolox-tiny` | 18,8 MB | 4,4 MB | 128 fotos do COCO: certeza certa em 311 de 331 | 311 de 331 |
+| `ocr-ppocr-latin/rec` | 7,3 MB | 1,8 MB | 0,31 % de letras erradas | 0,32 % |
+| `ocr-ppocr-latin/ori` | 6,3 MB | 1,6 MB | as quatro posições da folha certas | as quatro certas |
+
+Mãos, corpo, rosto e o detector de linhas ficaram como eram: mudavam mais o resultado do que economizavam.
 
 ## As falas da calibração
 

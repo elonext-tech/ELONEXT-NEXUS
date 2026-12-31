@@ -5,7 +5,10 @@ import type { Env } from './env.ts';
 import { AGENT, egress, readText } from './http.ts';
 
 export interface Place { name: string; uf: string; lat: string; lon: string }
-export interface Forecast { place: Place; tomorrow: boolean; sky: string; min: number; max: number; rain: number; from: number | null; updated: number }
+export interface Forecast { place: Place; tomorrow: boolean; sky: string; min: number; max: number; rain: number; from: number | null; updated: number; card: WeatherCard }
+/** Os números da mesma previsão, para o cartão. É estimativa da fonte, não medição; o que ela não informa vem nulo. */
+export interface WeatherHour { at: string; currentC: number | null; condition: string | null; precipitationMm: number | null; rainProbabilityPct: number | null }
+export interface WeatherCard extends WeatherHour { version: 1; place: string; day: 'today' | 'tomorrow'; sky: string; feelsLikeC: number | null; minC: number; maxC: number; humidityPct: number | null; windKmh: number | null; updatedAt: string; fetchedAt: string; stale: boolean; source: 'MET Norway'; nextHours: WeatherHour[] }
 const DAY = '(hoje|agora|amanha)', ASK = '(?:(?:me )?(?:fal[ae]|diz|diga|mostr[ae]|ve|veja|quero saber)(?: me)? )?';
 const IN = new RegExp(`^${ASK}(?:(?:qual|como)(?: e| esta| vai estar| vai ficar| fica| ta)? (?:a |o )?(?:previsao(?: do tempo)?|tempo|clima)|(?:a )?previsao(?: do tempo)?|(?:o )?clima(?: do tempo)?|(?:o )?tempo(?= (?:(?:para|de) )?(?:hoje|agora|amanha|em)\\b)|(?:sera que )?vai chover|vai fazer (?:sol|frio|calor)|(?:qual )?(?:e )?(?:a )?temperatura)(?: (?:para|pra|de))?(?: ${DAY})?(?: (?:em|no|na) (.{2,40}?))?(?: ${DAY})?$`);
 const OF = new RegExp(`^${ASK}(?:qual (?:e )?)?(?:a |o )?(?:clima(?: do tempo)?|previsao do tempo)(?: ${DAY})? (?:de|para|pra) (.{2,40}?)(?: ${DAY})?$`);
@@ -32,10 +35,22 @@ const ZONE: Record<string, string> = { AC: 'America/Rio_Branco', AM: 'America/Ma
 const zoneOf = (p: Place): string => ZONE[p.uf] ?? 'America/Sao_Paulo';
 const local = (t: number, zone: string): { day: string; hour: number } => { const s = new Date(t).toLocaleString('sv-SE', { timeZone: zone }); return { day: s.slice(0, 10), hour: Number(s.slice(11, 13)) }; };
 const SKY: Array<[RegExp, string]> = [[/thunder/, 'possibilidade de trovoadas'], [/^heavyrain/, 'chuva forte'], [/^lightrain/, 'chuva fraca'], [/^rain/, 'chuva'], [/snow|sleet/, 'neve'], [/^clearsky/, 'céu limpo'], [/^fair/, 'poucas nuvens'], [/^partlycloudy/, 'sol entre nuvens'], [/^cloudy/, 'nublado'], [/^fog/, 'neblina']];
-const H = 3_600_000, FRESH = 30 * 60_000, OLD = 48 * H, kept = new Map<string, { at: number; body: any }>();
+const H = 3_600_000, FRESH = 15 * 60_000, AGED = 6 * H, OLD = 48 * H, kept = new Map<string, { at: number; body: any }>();
 
+const range = (x: unknown, a: number, b: number): number | null => (typeof x === 'number' && Number.isFinite(x) && x >= a && x <= b ? x : null);
+const tenth = (x: number | null, by = 1): number | null => (x === null ? null : Math.round(x * by * 10) / 10);
+/** A hora mais perto de {@code at} e as três seguintes. Tudo sai da resposta que já veio: nenhuma consulta a mais. */
+function cardOf(body: any, w: Omit<Forecast, 'card'>, at: number, now: number, fetchedAt: number): WeatherCard {
+  const rows = ((Array.isArray(body.properties.timeseries) ? body.properties.timeseries : []) as any[]).map((x) => ({ t: Date.parse(x?.time), d: x?.data })).filter((x) => Number.isFinite(x.t)).sort((a, b) => a.t - b.t);
+  const near = rows.filter((x) => Math.abs(x.t - at) <= H).sort((a, b) => Math.abs(a.t - at) - Math.abs(b.t - at))[0], d = near?.d?.instant?.details;
+  const hour = (x: { t: number; d: any }): WeatherHour => ({ at: new Date(x.t).toISOString(), currentC: tenth(range(x.d?.instant?.details?.air_temperature, -100, 80)), condition: /^[a-z_]{1,60}$/.test(x.d?.next_1_hours?.summary?.symbol_code ?? '') ? x.d.next_1_hours.summary.symbol_code : null,
+    precipitationMm: range(x.d?.next_1_hours?.details?.precipitation_amount, 0, 500), rainProbabilityPct: range(x.d?.next_1_hours?.details?.probability_of_precipitation, 0, 100) });
+  return { version: 1, place: `${w.place.name} (${w.place.uf})`, day: w.tomorrow ? 'tomorrow' : 'today', sky: w.sky, ...(near ? hour(near) : { at: new Date(at).toISOString(), currentC: null, condition: null, precipitationMm: null, rainProbabilityPct: null }),
+    feelsLikeC: null, minC: w.min, maxC: w.max, humidityPct: range(d?.relative_humidity, 0, 100), windKmh: tenth(range(d?.wind_speed, 0, 150), 3.6), updatedAt: new Date(w.updated).toISOString(), fetchedAt: new Date(fetchedAt).toISOString(), stale: now - w.updated > AGED,
+    source: 'MET Norway', nextHours: near ? rows.filter((x) => x.t > near.t && x.t <= near.t + 3 * H).slice(0, 3).map(hour) : [] };
+}
 export async function forecast(e: Env, p: Place, tomorrow: boolean, signal?: AbortSignal, now = Date.now()): Promise<Forecast> {
-  const key = `lat=${Number(p.lat).toFixed(2)}&lon=${Number(p.lon).toFixed(2)}`, old = kept.get(key); let body = old && now - old.at < FRESH ? old.body : null;
+  const key = `lat=${Number(p.lat).toFixed(2)}&lon=${Number(p.lon).toFixed(2)}`, old = kept.get(key); let body = old && now - old.at < FRESH ? old.body : null, fetched = body ? old!.at : now;
   if (!body) {
     // A fonte pede um nome que a identifique e um endereço de contato: é o do site público, nunca o de uma pessoa.
     const r = await egress('https://api.met.no/weatherapi/locationforecast/2.0/compact?' + key, { headers: { 'user-agent': e.HTTP_USER_AGENT ?? AGENT, accept: 'application/json' }, timeoutMs: 5000, ...(signal ? { signal } : {}) });
@@ -52,7 +67,8 @@ export async function forecast(e: Env, p: Place, tomorrow: boolean, signal?: Abo
     if (typeof code === 'string' && Math.abs(hour - 14) < far) { far = Math.abs(hour - 14); sky = SKY.find(([re]) => re.test(code))?.[1] ?? 'tempo variável'; }
   }
   if (min > max) throw new Error('sem previsão para esse dia');
-  return { place: p, tomorrow, sky, min: Math.round(min), max: Math.round(max), rain, from, updated };
+  const w = { place: p, tomorrow, sky, min: Math.round(min), max: Math.round(max), rain, from, updated };
+  return { ...w, card: cardOf(body, w, now + (tomorrow ? 24 * H : 0), now, fetched) };
 }
 export function told(w: Forecast): string {
   const rain = w.rain < 0.5 ? 'sem chuva prevista' : `chuva prevista${w.from === null ? '' : ` a partir das ${w.from}h`}${w.rain >= 10 ? ', forte' : ''}`, at = new Date(w.updated).toLocaleString('pt-BR', { timeZone: zoneOf(w.place), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' às');

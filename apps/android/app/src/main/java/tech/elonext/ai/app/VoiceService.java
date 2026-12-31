@@ -259,6 +259,11 @@ public final class VoiceService extends Service {
             }
         }
         @Override public void closed() { refresh(); }
+        /** Still waiting, the text changes in the same question; after its time, it is asked from the start. */
+        @Override public void edited(tech.elonext.ai.core.Asked q, String text) {
+            String t = text.replaceAll("\\s+", " ");
+            answer(core.ai.left(q) > 0 ? "muda para " + t : "responde " + q.draft[0] + " no " + q.draft[1] + " dizendo " + t);
+        }
         @Override public void answer(String word) { if (core.voice().reply(word)) { question = null; if (over != null) over.ask(); } else toast("Ainda estou no pedido anterior. Toque de novo em instantes."); }
     };
 
@@ -266,7 +271,7 @@ public final class VoiceService extends Service {
     private void card(tech.elonext.ai.core.Response r) {
         String heading = GhostOverlay.heading(r);
         if (over == null || heading == null || ElxApp.visible || !core.prefs.getBoolean(GhostOverlay.CARDS, true) || getSystemService(android.app.KeyguardManager.class).isDeviceLocked()) return;
-        over.result(heading, r.text);
+        over.result(heading, r.text, r.weather);
     }
 
     /** The answer nobody heard: the whole of it to read or, where a card cannot be, where to find it. */
@@ -277,7 +282,7 @@ public final class VoiceService extends Service {
         boolean own = r.route == tech.elonext.ai.core.Response.Route.MEMORY;     // what is remembered about the owner is not shown over other apps
         if (own || !cards()) { notice("Já respondi. Abra o ELONEXT para ler."); trouble = null; return; }
         String heading = GhostOverlay.heading(r);
-        over.result(heading == null ? "Resposta" : heading, r.text);
+        over.result(heading == null ? "Resposta" : heading, r.text, r.weather);
     }
 
     /** The place for a card, also when the capsule was resting out of the screen. */

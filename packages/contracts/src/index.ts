@@ -8,6 +8,7 @@ export interface Schema {
 }
 const str = (maxLength: number, o: Schema = {}): Schema => ({ type: 'string', maxLength, ...o });
 const int = (o: Schema = {}): Schema => ({ type: 'integer', ...o });
+const num: Schema = { type: 'number' };
 const bool: Schema = { type: 'boolean' };
 const list = (items: Schema, maxItems: number): Schema => ({ type: 'array', items, maxItems });
 const ref = (n: string): Schema => ({ $ref: `#/components/schemas/${n}` });
@@ -30,8 +31,11 @@ export const schemas: Record<string, Schema> = {
     id: str(64), kind: str(20, { enum: ['answer', 'command', 'unavailable'] }), text: str(20_000), language: str(5),
     route: str(20, { enum: ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'] }), confidence: { type: 'number', minimum: 0, maximum: 1 },
     verified: { type: 'boolean', description: 'Verdadeiro só quando a resposta foi conferida contra as fontes citadas.' }, direct: { type: 'boolean', description: 'O primeiro trecho responde sozinho.' },
-    citations: list(ref('Citation'), 10), command: ref('Command'), model: str(120), learned: bool, notice: str(500), latency_ms: int(), steps: list(str(60), 20),
+    citations: list(ref('Citation'), 10), command: ref('Command'), model: str(120), learned: bool, notice: str(500), latency_ms: int(), steps: list(str(60), 20), weather: ref('Weather'),
   }, ['id', 'kind', 'text', 'language', 'route', 'confidence', 'verified', 'direct', 'citations', 'learned', 'latency_ms'])),
+  WeatherHour: open(obj({ at: str(30), currentC: num, condition: str(60), precipitationMm: num, rainProbabilityPct: num }, ['at'], 'O que a fonte não informa vem nulo.')),
+  Weather: open(obj({ version: int(), place: str(120), day: str(10, { enum: ['today', 'tomorrow'] }), sky: str(60), at: str(30), currentC: num, condition: str(60), feelsLikeC: num, minC: num, maxC: num, humidityPct: num, windKmh: num, precipitationMm: num, rainProbabilityPct: num,
+    updatedAt: str(30), fetchedAt: str(30), stale: bool, source: str(40), nextHours: list(ref('WeatherHour'), 3) }, ['version', 'place', 'day', 'at', 'minC', 'maxC', 'updatedAt', 'fetchedAt', 'stale', 'source'], 'Estimativa da previsão, não medição. O que a fonte não informa vem nulo.')),
   SearchRequest: obj({ query: str(500, { minLength: 1 }), limit: int({ minimum: 1, maximum: 20 }), topic: str(40), cursor: str(20, { pattern: '^\\d*$' }) }, ['query']),
   SearchResponse: open(obj({ items: list(open(obj({ id: int(), title: str(500), excerpt: str(4000), url: str(2000), source: str(200), license: str(100), topic: str(40), confidence: { type: 'number' }, verified_at: int() }, ['id', 'title', 'excerpt'])), 20), next_cursor: str(20) }, ['items'])),
   FeedbackRequest: obj({ answer_id: str(64, { minLength: 1 }), verdict: str(10, { enum: ['good', 'wrong', 'outdated', 'unsafe', 'unhelpful'], description: 'unhelpful (não foi útil) só é registrado; wrong, outdated e unsafe abrem revisão. Avaliar de novo substitui a avaliação anterior.' }), comment: str(1000),

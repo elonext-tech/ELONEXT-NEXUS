@@ -71,6 +71,27 @@ class DayBriefingTest {
         assertTrue(asked.contains("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=38.71&lon=-9.14"), asked.toString());
     }
 
+    private tech.elonext.ai.knowledge.DayNews.Weather card(String q) { now[0] += 1000; return ai.handle(Request.text(q), null).weather; }
+
+    @Test void oCartaoDoClimaSoTemOQueAFonteDisse() {
+        pages.put("api.met.no", pages.get("api.met.no").replace("\"air_temperature\"", "\"relative_humidity\":81.6,\"wind_speed\":5.0,\"air_temperature\""));
+        tech.elonext.ai.knowledge.DayNews.Weather w = card("como está o tempo em Campinas?");
+        assertEquals("Campinas (SP)", w.city); assertEquals(20, w.min); assertEquals(30, w.max);
+        assertEquals(20, w.now); assertEquals(82, w.humidity); assertEquals(18, w.windKmh, "5 m/s são 18 km/h"); assertFalse(w.stale);
+        assertEquals(3, w.next.size()); for (int i = 1; i < 3; i++) assertEquals((w.next.get(0)[0] + i) % 24, w.next.get(i)[0]);
+        assertNull(card("que horas são?"), "outro assunto não leva o cartão junto");
+        assertNull(card("como está o tempo em Cidadequenaoexiste?"));
+    }
+
+    @Test void oCartaoNaoInventaOQueFaltaEAvisaQuandoEstaVelho() {
+        tech.elonext.ai.knowledge.DayNews.Weather w = card("como está o tempo em Campinas?");
+        assertNull(w.humidity); assertNull(w.windKmh);
+        now[0] += 7 * 3_600_000L;
+        assertTrue(card("como está o tempo em Campinas?").stale);
+        now[0] += 3 * 86_400_000L;
+        assertNull(card("como está o tempo em Campinas?"), "previsão vencida não vira cartão");
+    }
+
     @Test void previsaoAntigaOuSemRedeNaoViraResposta() {
         now[0] += 3 * 86_400_000L;
         assertTrue(say("vai chover em Campinas").contains("não consegui a previsão"));

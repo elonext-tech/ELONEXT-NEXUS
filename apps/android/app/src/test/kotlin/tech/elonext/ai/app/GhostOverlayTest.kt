@@ -24,13 +24,14 @@ import java.time.Duration
 
 /** A cápsula sobre outros aplicativos: só com permissão, pequena, com um único lugar na tela e sem abrir painel sozinha. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 36], application = Application::class)
+@Config(sdk = [28, 36], application = Application::class, qualifiers = "w393dp-h851dp-xhdpi")
 class GhostOverlayTest {
     private val app: Application get() = RuntimeEnvironment.getApplication()
     private val touched = mutableListOf<String>()
     private val over by lazy { GhostOverlay(app, object : GhostOverlay.Touch {
         override fun tap(s: GhostState) { touched += s.name }
         override fun answer(word: String) { touched += word }
+        override fun edited(q: tech.elonext.ai.core.Asked, text: String) { touched += "editado: $text" }
     }) }
     private fun windows(): List<View> = (Shadow.extract(app.getSystemService(WindowManager::class.java)) as ShadowWindowManagerImpl).views
     private fun all(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
@@ -72,7 +73,7 @@ class GhostOverlayTest {
         ShadowSettings.setCanDrawOverlays(true)
         over.show(GhostState.CONFIRM); over.ask("Apagar o alarme das 7h?")
         assertEquals(2, windows().size)
-        assertTrue("a pergunta fica abaixo da cápsula", (windows()[1].layoutParams as WindowManager.LayoutParams).y > (windows()[0].layoutParams as WindowManager.LayoutParams).y)
+        assertEquals("o robô está no painel, uma vez só", View.GONE, windows()[0].visibility); assertEquals(1, all(windows()[1]).filterIsInstance<GhostPill>().size)
         all(windows()[1]).filterIsInstance<Button>().first { it.text == "Confirmar" }.performClick()
         assertEquals(listOf("confirmo"), touched)
         over.show(GhostState.THINKING)
@@ -113,19 +114,71 @@ class GhostOverlayTest {
         assertEquals("um pedido novo tira o cartão anterior", 1, windows().size)
     }
 
-    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) @Config(sdk = [36], qualifiers = "w393dp-h851dp-xhdpi") fun theCardFitsANarrowScreen() {
-        ShadowSettings.setCanDrawOverlays(true)
-        over.show(GhostState.RESPONDING); over.result("Notícias", news)
-        val card = windows()[1]; val dp = app.resources.displayMetrics.density
-        card.measure(View.MeasureSpec.makeMeasureSpec((300 * dp).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
-        card.layout(0, 0, card.measuredWidth, card.measuredHeight)
-        assertTrue("altura ${card.measuredHeight / dp}", card.measuredHeight / dp < 300)
-        for (b in all(card).filterIsInstance<Button>()) assertTrue("${b.text}", b.height / dp >= 44 && b.right <= card.width)
+    private fun lp(v: View) = v.layoutParams as WindowManager.LayoutParams
+    private fun texts(v: View) = all(v).filterIsInstance<android.widget.TextView>().filter { it.isShown }.map { it.text.toString() }
+    private fun drawn(name: String): View {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
+        val card = windows()[1]; val p = lp(card)
+        card.measure(View.MeasureSpec.makeMeasureSpec(p.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(p.height, View.MeasureSpec.EXACTLY))
+        card.layout(0, 0, p.width, p.height)
         System.getenv("ELX_FOTOS")?.let { dir ->
             val pic = android.graphics.Bitmap.createBitmap(card.width, card.height, android.graphics.Bitmap.Config.ARGB_8888)
             card.draw(android.graphics.Canvas(pic))
-            java.io.File(dir, "cartao.png").outputStream().use { pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            java.io.File(dir, "$name.png").outputStream().use { pic.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }
+        return card
+    }
+    private fun draft(text: String) = tech.elonext.ai.core.Asked::class.java.declaredConstructors.single { it.parameterCount == 5 }.apply { isAccessible = true }
+        .newInstance(tech.elonext.ai.core.Asked.Kind.DEVICE, "Confirma $text?", Long.MAX_VALUE, Any(), arrayOf("Contato A", "WhatsApp", text)) as tech.elonext.ai.core.Asked
+    private val sky = tech.elonext.ai.knowledge.DayNews.Weather::class.java.declaredConstructors.single().apply { isAccessible = true }
+        .newInstance("Itajaí (SC)", "sol entre nuvens", java.time.LocalDate.now(), 20, 30, 1.2, 23, System.currentTimeMillis(), 24, 82, 18, false, listOf(intArrayOf(19, 23), intArrayOf(20, 22), intArrayOf(21, 21))) as tech.elonext.ai.knowledge.DayNews.Weather
+
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) @Config(sdk = [36], qualifiers = "w393dp-h851dp-xhdpi") fun thePanelTakesAFifthOfTheScreenAndEverythingFits() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val dp = app.resources.displayMetrics.density
+        over.show(GhostState.CONFIRM)
+        val open = mapOf<String, () -> Unit>("rascunho" to { over.ask(draft("Texto de teste. ".repeat(60))) }, "curto" to { over.ask(draft("Texto de teste")) }, "clima" to { over.result("Tempo", "x", sky) }, "noticias" to { over.result("Notícias", news) })
+        for ((name, f) in open) {
+            f(); val card = drawn(name); val p = lp(card)
+            assertTrue("$name: ${p.height / dp}", p.height / dp <= 851 * .2 + 1); assertTrue("$name: ${p.width / dp}", p.width / dp <= 393 * .94 + 1)
+            assertEquals("$name escurece ou toma o resto da tela", 0, p.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND); assertTrue(p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0)
+            assertTrue("$name rouba o foco", p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+            val buttons = all(card).filterIsInstance<Button>(); assertTrue(name, buttons.isNotEmpty())
+            for (b in buttons) {
+                val at = android.graphics.Rect(); assertTrue("$name ${b.text}", b.getGlobalVisibleRect(at) && at.height() / dp >= 47.5 && at.width() / dp >= 47.5)
+                assertTrue("$name ${b.text} cortado", b.layout.getEllipsisCount(0) == 0 && b.layout.getLineWidth(0) <= b.width - b.paddingLeft - b.paddingRight)
+            }
+        }
+    }
+
+    @Test @Config(sdk = [36], qualifiers = "w393dp-h851dp-xhdpi") fun aDraftShowsWhoWhereAndTheWholeTextAndAnswersOnce() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val text = "Texto de teste. ".repeat(60).trim()
+        over.show(GhostState.CONFIRM); over.ask(draft(text))
+        val t = texts(windows()[1]); assertTrue("$t", t.containsAll(listOf("Enviar para Contato A", "WhatsApp · Posso enviar?", text, "Enviar", "Editar", "Cancelar")))
+        all(windows()[1]).filterIsInstance<Button>().first { it.text == "Editar" }.performClick()
+        val field = all(windows()[1]).filterIsInstance<android.widget.EditText>().single(); assertEquals(text, field.text.toString())
+        assertEquals("sem foco não há teclado", 0, lp(windows()[1]).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+        over.show(GhostState.IDLE); assertEquals("o que está sendo escrito não some", 2, windows().size)
+        field.setText("Outro texto"); all(windows()[1]).filterIsInstance<Button>().first { it.text == "Revisar" }.performClick()
+        assertEquals("editar não envia", listOf("editado: Outro texto"), touched); assertEquals(1, windows().size)
+    }
+
+    @Test @Config(sdk = [36], qualifiers = "w393dp-h851dp-xhdpi", fontScale = 2f) fun hugeLettersOfferTheAppInsteadOfCuttingTheQuestion() = small()
+    @Test @Config(sdk = [36], qualifiers = "w851dp-h393dp-land-xhdpi") fun aLowScreenOffersTheAppInsteadOfCuttingTheQuestion() = small()
+    private fun small() {
+        ShadowSettings.setCanDrawOverlays(true)
+        over.show(GhostState.CONFIRM); over.ask(draft("Texto de teste"))
+        val b = all(windows()[1]).filterIsInstance<Button>().single(); assertEquals("Abrir para revisar", b.text.toString())
+        b.performClick(); assertEquals(MainActivity::class.java.name, shadowOf(app).nextStartedActivity.component!!.className); assertTrue(touched.isEmpty())
+    }
+
+    @Test fun theWeatherCardSaysOnlyWhatTheSourceTold() {
+        ShadowSettings.setCanDrawOverlays(true)
+        over.show(GhostState.RESPONDING); over.result("Tempo", "x", sky)
+        val t = texts(windows()[1]).joinToString("\n")
+        for (w in listOf("Itajaí (SC)", "24°", "Mín. 20°  Máx. 30°", "Umidade 82%", "Vento 18 km/h", "Chuva 1,2 mm", "19h 23°", "MET Norway", "Previsão de hoje")) assertTrue("$w em $t", t.contains(w))
+        assertFalse(t, t.contains("Sensação"))
     }
 
     @Test fun theDemonstrationEndsByItselfAndLeavesNothing() {

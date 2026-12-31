@@ -37,3 +37,14 @@ test('as cidades são as mesmas do aplicativo, e o estado desempata', () => {
   expect(CITIES).toBe(readFileSync(new URL('../../android/assistant/intelligence-core/src/main/resources/tech/elonext/ai/knowledge/municipios.txt', import.meta.url), 'utf8').trim());
   expect(place('São Paulo')?.uf).toBe('SP'); expect(place('bom jesus pi')?.uf).toBe('PI'); expect(place('Atlântida Perdida')).toBeNull();
 });
+test('o cartão leva os números da mesma resposta, só para quem está no Beta, e não inventa o que falta', async () => {
+  let asked = 0; const body = met(); body.json.properties.timeseries.forEach((x: any) => Object.assign(x.data.instant.details, { relative_humidity: 82, wind_speed: 5 })); n.net = (u) => (u.hostname === 'api.met.no' ? (asked++, body) : { status: 503 });
+  expect((await n.ask(t, 'clima em Blumenau')).json.weather).toBeUndefined();
+  await n.sql("UPDATE flags SET value='{\"revision\":2,\"features\":[\"clima.1\",\"clima.2\"]}' WHERE key='channel.stable'");
+  const a = (await n.ask(t, 'clima em Blumenau')).json, w = a.weather; expect(asked).toBe(1);
+  expect(w, JSON.stringify(a)).toMatchObject({ version: 1, place: 'Blumenau (SC)', day: 'today', sky: 'sol entre nuvens', maxC: 30, humidityPct: 82, windKmh: 18, feelsLikeC: null, rainProbabilityPct: null, stale: false, source: 'MET Norway' });
+  expect(typeof w.currentC).toBe('number'); expect(w.nextHours).toHaveLength(3); expect(Date.parse(w.nextHours[0].at)).toBeGreaterThan(Date.parse(w.at)); expect(a.text).toContain(`${w.maxC} graus`); expect(JSON.stringify(a)).not.toMatch(/-26\.|-49\./);
+  expect((await n.ask(t, 'clima em Blumenau amanhã')).json.weather).toMatchObject({ day: 'tomorrow', minC: 20, maxC: 30 });
+  n.net = () => met(Date.now() - 8 * H); expect((await n.ask(t, 'clima em Joinville')).json.weather).toMatchObject({ stale: true, humidityPct: null, windKmh: null });
+  n.net = () => ({ status: 503 }); expect((await n.ask(t, 'clima em Lages')).json.weather).toBeUndefined();
+});

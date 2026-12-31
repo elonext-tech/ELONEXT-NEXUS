@@ -66,7 +66,7 @@ public final class ModelSpec {
         List<FileSpec> fs = new ArrayList<>();
         for (Object o : Json.list(m, "files")) {
             @SuppressWarnings("unchecked") Map<String, Object> fm = (Map<String, Object>) o;
-            fs.add(new FileSpec(fm, Json.str(m, "id", "?"), inApp || pack != null));
+            fs.add(new FileSpec(fm, Json.str(m, "id", "?"), inApp || pack != null || fm.containsKey("original")));     // "original": made smaller by tools/release/modelos, it only exists in the app
         }
         files = Collections.unmodifiableList(fs);
         dependsOn = Json.strings(m, "dependsOn"); packs = Json.strings(m, "packs");

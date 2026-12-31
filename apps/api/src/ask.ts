@@ -14,7 +14,7 @@ import { EXACT, graphOf, imageSubject, lookUp, pictures, relation, research, ter
 import { limitOf, take, takeStatement } from './limits.ts';
 import { betaTalk, on } from './channels.ts';
 import { news, newsAbout } from './news.ts';
-import { forecast, place, told, weatherAsked } from './weather.ts';
+import { forecast, place, told, weatherAsked, type WeatherCard } from './weather.ts';
 import { heldBy, holder, officeAsked } from './offices.ts';
 import { holidayAsked } from './holidays.ts';
 import { meant, ownAgenda } from './said.ts';
@@ -35,7 +35,7 @@ export function checkFiles(a: AskRequest['attachments']): void {
 }
 export interface Citation { n: number; title: string; excerpt: string; url: string; source: string; license: string; author?: string; date?: string }
 export type Route = 'local' | 'cache' | 'semantic_cache' | 'knowledge' | 'research' | 'model' | 'none';
-export interface Answer { id: string; kind: 'answer' | 'command' | 'unavailable'; text: string; language: string; route: Route; confidence: number; verified: boolean; direct: boolean; citations: Citation[]; command?: Command; model?: string; learned: boolean; notice?: string; latency_ms: number; steps?: string[] }
+export interface Answer { id: string; kind: 'answer' | 'command' | 'unavailable'; text: string; language: string; route: Route; confidence: number; verified: boolean; direct: boolean; citations: Citation[]; command?: Command; model?: string; learned: boolean; notice?: string; latency_ms: number; steps?: string[]; weather?: WeatherCard }
 export interface Stream { status(s: string): void; delta(t: string): void; reset(): void; signal: AbortSignal }
 
 /** O que os provedores disseram ter gasto nesta resposta. */
@@ -145,10 +145,10 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   const before = req.history?.at(-1), asked = req.history?.at(-2)?.text, sky = attached.length ? null : weatherAsked(before?.role === 'assistant' && before.text.startsWith(WHICH) && req.question.length <= 45 && !weatherAsked(question) ? `clima ${weatherAsked((on(f, who, 'linguagem.1') && meant(asked ?? '')) || (asked ?? ''))?.tomorrow ? 'amanhã ' : ''}em ${req.question.trim().replace(/^(?:em|no|na|de) /i, '').replace(/[.!?]+$/, '')}` : question), where = sky?.city ? place(sky.city) : null; if (sky && (where || !sky.city || sky.sure) && req.mode !== 'stored_only' && f['research.enabled'] !== 'off' && f['weather.enabled'] !== 'off' && on(f, who, 'clima.1')) {
     steps.push('clima:' + (where ? 'cidade' : 'sem cidade'));
     if (!where) return local(sky.city ? `Não achei a cidade “${sky.city}” no Brasil. Diga o nome completo e, se houver mais de uma, o estado: “clima em Bom Jesus PI”.` : WHICH + ' Peça assim: “clima em Itajaí”.');
-    let text = '', why = 'provider_failed', at = 0;
-    if (await take(e, 'research', limitOf(f, 'research_per_day'))) { s?.status('procurando a previsão'); try { const w = await (who.trace ? who.trace.run('research', () => forecast(e, where, sky.tomorrow, s?.signal)) : forecast(e, where, sky.tomorrow, s?.signal)); text = told(w); at = w.updated; } catch (x) { if (s?.signal?.aborted) throw x; steps.push('clima:falhou'); } } else why = 'quota_exhausted';
+    let text = '', why = 'provider_failed', at = 0, card: WeatherCard | undefined;
+    if (await take(e, 'research', limitOf(f, 'research_per_day'))) { s?.status('procurando a previsão'); try { const w = await (who.trace ? who.trace.run('research', () => forecast(e, where, sky.tomorrow, s?.signal)) : forecast(e, where, sky.tomorrow, s?.signal)); text = told(w); at = w.updated; if (on(f, who, 'clima.2')) card = w.card; } catch (x) { if (s?.signal?.aborted) throw x; steps.push('clima:falhou'); } } else why = 'quota_exhausted';
     const said = text || (why === 'quota_exhausted' ? 'As pesquisas novas de hoje acabaram.' : 'Não consegui a previsão do tempo agora. Tente de novo daqui a pouco.'); s?.delta(said);
-    return done(passing(f, who, { id, kind: text ? 'answer' : 'unavailable', text: said, route: text ? 'research' : 'none', confidence: text ? 0.85 : 0, verified: !!text, direct: true, citations: text ? [{ n: 1, title: `Previsão para ${where.name} (${where.uf})`, excerpt: text, url: 'https://www.yr.no/en', source: 'MET Norway', license: 'CC BY 4.0', date: new Date(at).toISOString().slice(0, 10) }] : [], learned: false, steps, ...(text ? {} : { notice: why }) }));
+    return done(passing(f, who, { id, kind: text ? 'answer' : 'unavailable', text: said, route: text ? 'research' : 'none', confidence: text ? 0.85 : 0, verified: !!text, direct: true, citations: text ? [{ n: 1, title: `Previsão para ${where.name} (${where.uf})`, excerpt: text, url: 'https://www.yr.no/en', source: 'MET Norway', license: 'CC BY 4.0', date: new Date(at).toISOString().slice(0, 10) }] : [], learned: false, steps, ...(card ? { weather: card } : {}), ...(text ? {} : { notice: why }) }));
   }
   // Quem está no cargo agora vem da fonte, na hora. Sem ela, isso é dito: nem o texto do país nem a memória do modelo servem.
   const office = attached.length || isPrivate ? null : officeAsked(question); if (office && req.mode !== 'stored_only' && f['research.enabled'] !== 'off' && on(f, who, 'cargos.1')) {

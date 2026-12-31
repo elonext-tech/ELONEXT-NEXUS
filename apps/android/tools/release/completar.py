@@ -12,7 +12,7 @@ assinado: alinhe com zipalign e assine com apksigner depois. A pasta segue o nom
 
 Entram a voz TITAN, o detector de fala, a leitura de textos, o rosto e a voz do dono, sons, objetos, gestos e postura. Quem transcreve é o
 celular e, se ele não conseguir, a central: o reconhecedor próprio pesa demais e só continua em quem já o tinha. O APK não passa de LIMITE.
-A voz TITAN compacta não tem endereço próprio: com --baixar ela é refeita dos originais públicos (modelos/refazer.py) e tem de sair igual.
+A voz TITAN compacta e os modelos com pesos em 8 bits não têm endereço próprio: com --baixar saem dos originais públicos (modelos/refazer.py) e têm de sair iguais.
 """
 import argparse, hashlib, json, os, shutil, sys, urllib.request, zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 FABRICA = ["silero-vad-v5", "ocr-ppocr-latin", "face-owner-yunet-sface-int8", "supertonic-3-compacto", "campplus-sv-en-16k", "sounds-ced-tiny-int8",
            "vision-objects-yolox-tiny", "vision-hands-mediapipe", "vision-body-mediapipe"]
 OPCIONAIS = ["parakeet-v3-compacto"]     # só com --tudo
-LIMITE = 200_000_000
+LIMITE = 160_000_000
 
 
 def sha(p):

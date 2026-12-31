@@ -31,8 +31,13 @@ public final class DayNews {
 
     public static final class Weather {
         public final String city, sky; public final LocalDate day; public final int min, max; public final double rainMm; public final Integer rainFrom; public final long updated;
-        Weather(String city, String sky, LocalDate day, int min, int max, double rainMm, Integer rainFrom, long updated) {
+        /** The numbers of the hour asked, for the card: an estimate, never a measurement. What the source does not tell is null. */
+        public final Integer now, humidity, windKmh; public final boolean stale;
+        /** Up to three hours after it: {hour of the day, degrees}. */
+        public final List<int[]> next;
+        Weather(String city, String sky, LocalDate day, int min, int max, double rainMm, Integer rainFrom, long updated, Integer now, Integer humidity, Integer windKmh, boolean stale, List<int[]> next) {
             this.city = city; this.sky = sky; this.day = day; this.min = min; this.max = max; this.rainMm = rainMm; this.rainFrom = rainFrom; this.updated = updated;
+            this.now = now; this.humidity = humidity; this.windKmh = windKmh; this.stale = stale; this.next = Collections.unmodifiableList(next);
         }
         public String text(LocalDate today) {
             String when = day.equals(today) ? "Hoje" : day.equals(today.plusDays(1)) ? "Amanhã" : day.getDayOfMonth() + "/" + day.getMonthValue();
@@ -54,7 +59,7 @@ public final class DayNews {
     private static final String BRASIL = "https://agenciabrasil.ebc.com.br/rss/", UN = "https://news.un.org/feed/subscribe/pt/news/all/rss.xml",
         MET = "https://api.met.no/weatherapi/locationforecast/2.0/compact", WIKI = "https://pt.wikipedia.org/api/rest_v1/page/summary/";
     /** Older than this is not "news"; read again after {@link #FRESH_MS}, never more often. */
-    static final long OLD_MS = 48 * 3_600_000L, FRESH_MS = 30 * 60_000L;
+    static final long OLD_MS = 48 * 3_600_000L, FRESH_MS = 30 * 60_000L, WEATHER_FRESH_MS = 15 * 60_000L, AGED_MS = 6 * 3_600_000L;
 
     private final Web web;
     private final LongSupplier clock;
@@ -64,10 +69,11 @@ public final class DayNews {
 
     public DayNews(Web web, LongSupplier clock) { this.web = web; this.clock = clock; }
 
-    private synchronized String page(String url) throws IOException {
+    private String page(String url) throws IOException { return page(url, FRESH_MS); }
+    private synchronized String page(String url, long fresh) throws IOException {
         Object[] k = kept.get(url);
         long now = clock.getAsLong();
-        if (k != null && now - (Long) k[1] < FRESH_MS && now >= (Long) k[1]) return (String) k[0];
+        if (k != null && now - (Long) k[1] < fresh && now >= (Long) k[1]) return (String) k[0];
         String body = web.get(url);
         kept.put(url, new Object[] {body, now});
         return body;
@@ -195,7 +201,7 @@ public final class DayNews {
             if (Double.isNaN(lat) || Double.isNaN(lon)) return null;
             name = Text.clip(InjectionGuard.neutralize(Json.str(place, "title", city)).replaceAll(" \\(.*", ""), 60);
         }
-        Map<String, Object> p = Json.map(Json.object(page(MET + String.format(Locale.ROOT, "?lat=%.2f&lon=%.2f", lat, lon))), "properties");
+        Map<String, Object> p = Json.map(Json.object(page(MET + String.format(Locale.ROOT, "?lat=%.2f&lon=%.2f", lat, lon), WEATHER_FRESH_MS)), "properties");
         double min = 99, max = -99, rain = 0; Integer from = null;
         String sky = null; int skyFar = 99;
         long now = clock.getAsLong();
@@ -222,7 +228,30 @@ public final class DayNews {
         long updated;
         try { updated = Instant.parse(Json.str(Json.map(p, "meta"), "updated_at", "")).toEpochMilli(); } catch (DateTimeException e) { throw new IOException("previsão sem data"); }
         if (now - updated > OLD_MS) throw new IOException("a previsão recebida é antiga");
-        return new Weather(name, sky == null ? "sem descrição do céu" : sky, day, (int) Math.round(min), (int) Math.round(max), rain, from, updated);
+        // The hour nearest to now (or to the same time of the day asked) and the three after it, from the same answer.
+        long want = now + (day.toEpochDay() - Instant.ofEpochMilli(now).atZone(zone).toLocalDate().toEpochDay()) * 86_400_000L, near = Long.MAX_VALUE;
+        Map<String, Object> at = Collections.emptyMap();
+        TreeMap<Long, Double> degrees = new TreeMap<>();
+        for (Object o : Json.list(p, "timeseries")) {
+            if (!(o instanceof Map)) continue;
+            @SuppressWarnings("unchecked") Map<String, Object> e = (Map<String, Object>) o;
+            long t;
+            try { t = Instant.parse(Json.str(e, "time", "")).toEpochMilli(); } catch (DateTimeException x) { continue; }
+            Map<String, Object> d = Json.map(Json.map(Json.map(e, "data"), "instant"), "details");
+            double c = Json.dbl(d, "air_temperature", Double.NaN);
+            if (c >= -100 && c <= 80) degrees.put(t, c);
+            if (Math.abs(t - want) <= 3_600_000L && (near == Long.MAX_VALUE || Math.abs(t - want) < Math.abs(near - want))) { near = t; at = d; }
+        }
+        List<int[]> next = new ArrayList<>();
+        if (near != Long.MAX_VALUE) for (Map.Entry<Long, Double> e : degrees.subMap(near, false, near + 3 * 3_600_000L, true).entrySet())
+            if (next.size() < 3) next.add(new int[] {Instant.ofEpochMilli(e.getKey()).atZone(zone).getHour(), (int) Math.round(e.getValue())});
+        return new Weather(name, sky == null ? "sem descrição do céu" : sky, day, (int) Math.round(min), (int) Math.round(max), rain, from, updated,
+            within(at, "air_temperature", -100, 80, 1), within(at, "relative_humidity", 0, 100, 1), within(at, "wind_speed", 0, 150, 3.6), now - updated > AGED_MS, next);
+    }
+
+    private static Integer within(Map<String, Object> d, String k, double from, double to, double by) {
+        double v = Json.dbl(d, k, Double.NaN);
+        return v >= from && v <= to ? (Integer) (int) Math.round(v * by) : null;
     }
 
     private static String sky(String code) {

@@ -162,9 +162,13 @@
     },
     {
      "path": "rec.onnx",
-     "url": "https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx",
-     "sha256": "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498",
-     "sizeBytes": 8042023
+     "sha256": "46b838bdf33235c01d0ae3af515ed5a0887241fabe6af4f161fa4cfe362a8a66",
+     "sizeBytes": 2185554,
+     "original": {
+      "url": "https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx",
+      "sha256": "7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498",
+      "sizeBytes": 8042023
+     }
     },
     {
      "path": "rec.yml",
@@ -174,9 +178,13 @@
     },
     {
      "path": "ori.onnx",
-     "url": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx",
-     "sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92",
-     "sizeBytes": 6788069
+     "sha256": "6d6cd5da13c88bb0b90ee887fa5c0c3ba7380de7f654315c2187bada6a19c7ee",
+     "sizeBytes": 1849779,
+     "original": {
+      "url": "https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx",
+      "sha256": "af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92",
+      "sizeBytes": 6788069
+     }
     }
    ]
   },
@@ -607,9 +615,13 @@
    "files": [
     {
      "path": "speaker.onnx",
-     "url": "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
-     "sha256": "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
-     "sizeBytes": 29596979
+     "sha256": "13dc254c751243874e86aae9841d829659a4e9f2e459bf296705f6d2f7ca4005",
+     "sizeBytes": 8780753,
+     "original": {
+      "url": "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+      "sha256": "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
+      "sizeBytes": 29596979
+     }
     }
    ],
    "modality": "audio"
@@ -703,7 +715,7 @@
    "license": "Apache-2.0",
    "licenseUrl": "https://github.com/Megvii-BaseDetection/YOLOX/blob/0.1.1rc0/LICENSE",
    "modality": "image",
-   "quantization": "fp32",
+   "quantization": "pesos em 8 bits, conta em 32",
    "runtime": "onnxruntime",
    "role": "objects",
    "ramMb": 90,
@@ -723,9 +735,13 @@
    "files": [
     {
      "path": "objects-tiny.onnx",
-     "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
-     "sha256": "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",
-     "sizeBytes": 20219662
+     "sha256": "a14b81a28bd8d4457040c30fc0c3871821d487ca6820a632344620c222b13337",
+     "sizeBytes": 5196218,
+     "original": {
+      "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
+      "sha256": "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",
+      "sizeBytes": 20219662
+     }
     }
    ]
   },
