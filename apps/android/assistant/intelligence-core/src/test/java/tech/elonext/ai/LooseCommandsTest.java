@@ -42,6 +42,9 @@ class LooseCommandsTest {
         {"partiu ff", "p.Free Fire"}, {"bora jogar uma partida de free fire", "p.Free Fire"}, {"vamos de free fire parça", "p.Free Fire"}, {"quero mexer no tiktok", "p.TikTok"},
         {"deixa eu dar uma olhada no insta", "p.Instagram"}, {"quero responder minha tia no zap, abre aí", "p.WhatsApp"}, {"manda abrir o spotify mano", "p.Spotify"}, {"abre o nubank que eu preciso pagar um boleto", "p.Nubank"},
         {"dá pra abrir o zap por favor", "p.WhatsApp"}, {"quero que você abra o youtube", "p.YouTube"}, {"abre o tiktok msm mano", "p.TikTok"}, {"me leva pro instagram", "p.Instagram"}, {"quero assistir uma série na netflix", "p.Netflix"},
+        // "cê", "tá", "pra mim"
+        {"cê abre o zap pra mim?", "p.WhatsApp"}, {"tá abre o ff", "p.Free Fire"}, {"abre Zap", "p.WhatsApp"}, {"abre efe efe", "p.Free Fire"}, {"cê pode abrir o ff pra mim", "p.Free Fire"}, {"abre o zapp", "p.WhatsApp"},
+        {"liga a lanterna pra mim tá", "ligar a lanterna"}, {"cê liga a lanterna aí", "ligar a lanterna"}, {"cê me acorda às 6?", "alarme para 6:00"}, {"cê toca uma música?", "música"},
         // torch
         {"tá um breu aqui, liga o flash", "ligar a lanterna"}, {"acende a lanterninha pra mim vei", "ligar a lanterna"}, {"jarvis acende a luz do celular que faltou energia", "ligar a lanterna"}, {"não tô enxergando nada, acende a lanterna", "ligar a lanterna"},
         {"desliga o flash já, obrigado", "desligar a lanterna"}, {"pode apagar a lanterna que já voltou a luz", "desligar a lanterna"}, {"acabou a energia acende a lanterna", "ligar a lanterna"},
@@ -64,6 +67,13 @@ class LooseCommandsTest {
         {"passa pra próxima música vei", "próxima faixa"}, {"passa para a próxima canção, essa eu não gosto", "próxima faixa"}, {"pula essa música, não curto não", "próxima faixa"}, {"pula essa música que é chata", "próxima faixa"}, {"toca a anterior", "faixa anterior"},
     };
 
+    @Test void oNomeDaPessoaNaoViraAplicativo() {
+        say("manda mensagem pro Zé Zap dizendo tá bom cê vem");
+        assertTrue(last.text.contains("Zé Zap"), last.text);
+        assertFalse(last.text.toLowerCase(Locale.ROOT).contains("whatsapp"), last.text);
+        assertTrue(say("manda um zap pra Ana dizendo cê tá bem").contains("\"cê tá bem\""));
+    }
+
     @Test void understandsRequestsSaidLoosely() {
         List<String> wrong = new ArrayList<>();
         for (String[] c : RUNS) {
@@ -76,6 +86,7 @@ class LooseCommandsTest {
 
     /** Questions, reports, refusals, conditions, notes, quoted words, other people's things: nothing runs. */
     private static final String[] NOTHING = {
+        "cê toca violão?", "você abre o zap sozinho?", "como cê liga a lanterna?", "cê liga pra mim quando chegar?", "anota aí: cê abre o zap da loja",
         "como abre o instagram em dois celulares?", "o que é o flash de uma câmera?", "por que a lanterna gasta tanta bateria?", "quem criou o free fire?", "qual a diferença entre alarme e despertador?", "onde fica o volume no celular?",
         "quanto tempo leva pra abrir o spotify?", "o que significa partiu?", "quando lançou o youtube?", "como funciona o cronômetro regressivo?", "o whatsapp abre em tablet?", "a lanterna estraga a câmera?",
         "ontem eu abri o tiktok e travou", "minha irmã abriu o insta de madrugada", "eu liguei a lanterna ontem à noite", "ele aumentou o volume sem querer", "coloquei o alarme às 7 e não tocou", "tirei uma foto linda ontem", "fui pro shopping pelo gps", "abri o netflix e não tinha nada", "meu tio liga a lanterna toda noite", "já botei o despertador",

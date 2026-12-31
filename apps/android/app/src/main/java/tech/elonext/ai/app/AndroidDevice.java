@@ -131,7 +131,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
     }
 
     /** The app each phone uses for this, whatever its maker calls it. */
-    private DeviceCommands.Result role(DeviceCommands.Command c, String role) { return first("Abri " + c.arg("app") + ".", c, intents(role)); }
+    private DeviceCommands.Result role(DeviceCommands.Command c, String role) { return first(doing(c), c, intents(role)); }
 
     /** The app this phone opens for a role, or null when there is none or Android would ask which. */
     static String packageFor(Context c, String role) {
@@ -216,7 +216,17 @@ final class AndroidDevice implements DeviceCommands.Executor {
         Boolean notice = dropped.get();
         if (notice == null) return r;
         String tap = notice ? " Se não abriu, toque no aviso que mandei." : " Se não abriu, abra o ELONEXT e peça de novo.";
-        return new DeviceCommands.Result(r.ok, (r.ok ? "Pedi para " + c.describe() + "." : r.text) + tap + Launcher.windows(context));
+        return new DeviceCommands.Result(r.ok, (r.ok ? doing(c) : r.text) + tap + Launcher.windows(context));
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger TOLD = new java.util.concurrent.atomic.AtomicInteger();
+    /** Android accepted the request and nobody saw the screen: under way, never done. Not the same words every time. */
+    static String doing(DeviceCommands.Command c) {
+        String d = c.describe();
+        if (!d.startsWith("abrir ")) return "Tentando " + d + ".";
+        d = d.substring(6);
+        int n = c.kind == DeviceCommands.Kind.OPEN_APP ? TOLD.getAndIncrement() % 3 : 0;
+        return n == 1 ? "Abrindo " + d + " pra você." : n == 2 ? "Já tô abrindo " + d + "." : "Abrindo " + d + ".";
     }
 
     /** What the running command does, for the notification text. */
@@ -227,7 +237,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
         asked.set(c.describe());
         try { return honest(c, perform(c, pkg)); }
         catch (InBackground e) {
-            return new DeviceCommands.Result(false, e.notified ? "O Android não me deixa abrir telas em segundo plano. Toque no aviso que mandei para eu " + c.describe() + "." + Launcher.how(context)
+            return new DeviceCommands.Result(false, e.notified ? "Toque no aviso que deixei para " + c.describe() + ". Neste momento o celular exige esse toque." + Launcher.how(context)
                 : "O Android não me deixa abrir telas em segundo plano. Abra o ELONEXT e peça de novo." + Launcher.how(context));
         } finally { asked.remove(); dropped.remove(); }
     }
@@ -323,7 +333,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
             case OPEN_APP:
                 if (pkg != null && pkg.startsWith("role:")) return role(c, pkg.substring(5));
                 i = pkg == null ? null : pm.getLaunchIntentForPackage(pkg);
-                done = "Pedi ao Android para abrir " + c.arg("app") + ".";
+                done = doing(c);
                 break;
             case WEB_SEARCH:
                 i = new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, c.arg("query"));
@@ -335,13 +345,13 @@ final class AndroidDevice implements DeviceCommands.Executor {
                     .putExtra(AlarmClock.EXTRA_HOUR, Integer.parseInt(c.arg("hour")))
                     .putExtra(AlarmClock.EXTRA_MINUTES, Integer.parseInt(c.arg("minute")))
                     .putExtra(AlarmClock.EXTRA_SKIP_UI, false);
-                done = "Pedi ao relógio um alarme para " + c.arg("hour") + ":" + c.arg("minute") + ". Confira na tela do relógio.";
+                done = "Alarme das " + c.arg("hour") + ":" + c.arg("minute") + " indo para o relógio. Dá uma conferida na tela dele.";
                 break;
             case TIMER:
                 i = new Intent(AlarmClock.ACTION_SET_TIMER)
                     .putExtra(AlarmClock.EXTRA_LENGTH, Integer.parseInt(c.arg("seconds")))
                     .putExtra(AlarmClock.EXTRA_SKIP_UI, false);
-                done = "Pedi ao relógio para " + c.describe() + ".";
+                done = c.describe().replace("iniciar um timer", "Timer") + " indo para o relógio. Dá uma conferida na tela dele.";
                 break;
             case SMS:
                 i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + c.arg("number")));
@@ -416,7 +426,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
             try {
                 start(new Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg)
                     .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(SearchManager.QUERY, q));
-                return new DeviceCommands.Result(true, "Pedi ao " + name + " para tocar " + q + ".");
+                return new DeviceCommands.Result(true, "Colocando " + q + " no " + name + ".");
             } catch (ActivityNotFoundException | SecurityException ignored) { /* search instead */ }
         }
         String done = "Abri a busca por " + q + " no " + name + "." + (play ? " Toque no que quiser ouvir." : "");
@@ -431,7 +441,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
         String app = c.arg("app"), what = tech.elonext.ai.agent.InsideApps.what(c), after = tech.elonext.ai.agent.InsideApps.after(c);
         Uri at = Uri.parse(c.arg("url"));
         for (String p : tech.elonext.ai.agent.InsideApps.packages(app)) {
-            try { start(new Intent(Intent.ACTION_VIEW, at).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(p)); return new DeviceCommands.Result(true, "Pedi para abrir " + what + "." + after); }
+            try { start(new Intent(Intent.ACTION_VIEW, at).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(p)); return new DeviceCommands.Result(true, "Abrindo " + what + "." + after); }
             catch (ActivityNotFoundException | SecurityException ignored) { /* another edition of the app, or the browser */ }
         }
         return first("O aplicativo não atendeu, então abri " + what + " pelo navegador." + ("search".equals(c.arg("view")) ? "" : after), c, new Intent(Intent.ACTION_VIEW, at).addCategory(Intent.CATEGORY_BROWSABLE));
@@ -519,7 +529,7 @@ final class AndroidDevice implements DeviceCommands.Executor {
             m.registerTorchCallback(watch, new android.os.Handler(android.os.Looper.getMainLooper()));   // reports the current state at once
             boolean confirmed = seen.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS);
             return new DeviceCommands.Result(true, confirmed ? (on ? "Lanterna ligada." : "Lanterna desligada.")
-                : "Pedi para " + (on ? "ligar" : "desligar") + " a lanterna, mas o Android ainda não confirmou.", confirmed);
+                : "Tentei " + (on ? "ligar" : "desligar") + " a lanterna, mas ainda não vi ela mudar.", confirmed);
         } catch (android.hardware.camera2.CameraAccessException | IllegalArgumentException e) {
             return new DeviceCommands.Result(false, "A câmera está em uso, então a lanterna não " + (on ? "liga" : "muda") + " agora.");
         } catch (InterruptedException e) {

@@ -2803,7 +2803,7 @@ public final class Intelligence implements AutoCloseable {
         if (q.contains("[removido]")) return null;   // a question about somebody's number or password stays on the phone
         tech.elonext.ai.knowledge.CentralSource source = central;
         List<String[]> before = leans(original, norm) ? said() : Collections.<String[]>emptyList();
-        tech.elonext.ai.knowledge.CentralSource.Answer a = askCentral(shown -> source.ask(q, before, "pt", shown), CENTRAL_MS, sink, "consultando a central", Collections.<String>emptyList());
+        tech.elonext.ai.knowledge.CentralSource.Answer a = askCentral(shown -> source.ask(q, before, "pt", shown), CENTRAL_MS, sink, "procurando", Collections.<String>emptyList());
         if (a != null) talked(q, a);
         return a;
     }

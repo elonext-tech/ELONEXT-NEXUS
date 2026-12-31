@@ -75,6 +75,7 @@ public final class VoiceService extends Service {
                 if (over != null && over.asking()) toast(why); else notice(why);      // the card with the buttons is not covered by the reason
             });
         }
+        @Override public void onLeave() { main.post(VoiceService.this::leave); }
         @Override public void onUnheard(tech.elonext.ai.core.Response r) { main.post(() -> unheard(r)); }
         private void outcome(tech.elonext.ai.design.RobotState o) { main.post(() -> { island.outcome(o, android.os.SystemClock.uptimeMillis()); refresh(); }); }
     };
@@ -175,7 +176,7 @@ public final class VoiceService extends Service {
 
     private String key() {
         VoiceStack v = core.voice();
-        return opened && over(v) && holds() ? "asking" : v.pausedByOwner() ? "paused" : v.state() == State.PAUSED ? "held" : v.muted() ? "muted" : !opened || v.opening() ? "opening" : v.handsFree() ? "on " + v.wakeNames() : "session";
+        return opened && over(v) && holds() ? "asking" : v.pausedByOwner() ? "paused" : v.state() == State.PAUSED ? "held" : v.muted() ? "muted" : !opened || v.opening() ? "opening" : v.handsFree() ? "on " + v.callableNames() : "session";
     }
 
     private void refresh() {
@@ -216,8 +217,10 @@ public final class VoiceService extends Service {
     private void capsule(boolean own, long now) {
         GhostState s = island.now(now);
         if (s == GhostState.IDLE && (core.voice().state() == State.PAUSED || core.voice().muted())) s = GhostState.SILENT;
-        boolean show = own && !ElxApp.visible && (s.open() || core.prefs.getBoolean(GhostOverlay.RESTING, false) || over != null && over.reading());
-        if (!show) { if (over != null) over.show(null); return; }
+        // Told to leave, only its goodbye is heard; the next call brings it back.
+        if (away && (s == GhostState.LISTENING || s == GhostState.THINKING || s == GhostState.EXECUTING || s == GhostState.CONFIRM || s == GhostState.ERROR)) away = false;
+        boolean show = own && !away && !ElxApp.visible && (s.open() || core.prefs.getBoolean(GhostOverlay.RESTING, false) || over != null && over.reading());
+        if (!show) { if (over != null && !(parting && away)) over.show(null); return; }
         boolean first = over == null;
         if (first) { over = new GhostOverlay(this, touch); listen(); }
         over.show(s);
@@ -287,6 +290,21 @@ public final class VoiceService extends Service {
 
     private boolean cards() { return core.prefs.getBoolean(GhostOverlay.CARDS, true) && place(); }
 
+    /** Told to leave the screen: the goodbye it already has, and out until the next call. The microphone is not touched here. */
+    private void leave() {
+        question = null; trouble = null;
+        island.outcome(null, android.os.SystemClock.uptimeMillis());
+        if (over != null && !away) {
+            GhostOverlay o = over;
+            o.show(GhostState.IDLE); o.gesture(GhostGesture.BYE);
+            parting = true;
+            main.postDelayed(() -> { parting = false; refresh(); }, GhostGesture.BYE.ms);
+        }
+        away = true;
+        refresh();
+    }
+
+    private boolean away, parting;
     private String trouble;   // the last problem told and not followed by an answer: what the notification says if the listening ends with it
 
     /** A problem said where the owner is: over the app in front or, without the capsule or with the phone locked, in the notification. Never what was said or answered. */
@@ -323,7 +341,7 @@ public final class VoiceService extends Service {
             case "muted": b.setContentTitle("Não estou ouvindo").setContentText(OtherEdition.installed(this) ? "O " + OtherEdition.label() + " pode estar com o microfone." : "Outro aplicativo está com o microfone."); break;
             case "asking": b.setContentTitle("Esperando a sua confirmação").setContentText("O microfone está desligado."); break;
             case "session": b.setContentTitle("Ouvindo você"); break;
-            default: b.setContentTitle("Pronto para ouvir").setContentText("Diga " + names(core.voice().wakeNames()) + ".").addAction(action("Pausar", PAUSE, 3));
+            default: b.setContentTitle("Pronto para ouvir").setContentText("Diga " + names(core.voice().callableNames()) + ".").addAction(action("Pausar", PAUSE, 3));
         }
         if (written != null) b.setContentTitle(written[0]).setContentText(written[1]).setStyle(new Notification.BigTextStyle().bigText(written[1]));
         return b.addAction(write()).addAction(action("Desligar", STOP, 1)).build();

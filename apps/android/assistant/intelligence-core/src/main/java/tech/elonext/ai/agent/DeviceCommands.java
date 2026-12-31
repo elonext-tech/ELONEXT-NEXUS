@@ -378,10 +378,15 @@ public final class DeviceCommands {
             return typed != null && typed.kind == c.kind ? typed : c;
         }
         String key = c.kind == Kind.NAVIGATE ? "place" : c.kind == Kind.SHARE ? "text" : c.kind == Kind.MEDIA_SEARCH || c.kind == Kind.WEB_SEARCH || c.kind == Kind.SITE ? "query" : c.kind == Kind.VISION ? "question" : c.kind == Kind.CONTACT ? "text" : c.kind == Kind.HOME ? "name" : null;
-        if (key == null || c.arg(key) == null) return c;
+        if (key == null || c.arg(key) == null && c.kind != Kind.CONTACT) return c;
         Command said = parse(original);   // before abbreviations were expanded: "tá" stays "tá" in a message
-        boolean longer = c.kind == Kind.NAVIGATE && said != null && said.arg(key) != null && said.arg(key).startsWith(c.arg(key) + " ");   // the place was already cut at its clause
+        boolean longer = c.kind == Kind.NAVIGATE && said != null && said.arg(key) != null && c.arg(key) != null && said.arg(key).startsWith(c.arg(key) + " ");   // the place was already cut at its clause
         if (said != null && said.kind == c.kind && said.arg(key) != null && !longer) c = c.with(key, said.arg(key));
+        if (c.kind == Kind.CONTACT && said != null && said.kind == c.kind && said.arg("name") != null && !said.arg("name").equals(c.arg("name"))) c = typed(c.with("name", said.arg("name")), "name", original);   // "Zé Zap" is a person, not WhatsApp
+        return c.arg(key) == null ? c : typed(c, key, original);
+    }
+
+    private static Command typed(Command c, String key, String original) {
         StringBuilder re = new StringBuilder();
         for (String w : c.arg(key).split("[^a-z0-9]+")) if (!w.isEmpty()) re.append(re.length() == 0 ? "" : "[^a-z0-9]+").append(w);
         if (re.length() == 0) return c;
@@ -514,7 +519,7 @@ public final class DeviceCommands {
         // The last lines of WhatsApp and Free Fire are what the recognizer wrote for them in T67 (docs/TEST_REPORT.md).
         nick("whatsapp", "zap", "zapzap", "zap zap", "zapsap", "zap sap", "uatizap", "uotizapi", "watizap", "zapi", "uats", "uatsap", "uatzap", "uotsap", "uotizap", "whats", "whats app", "watsapp", "wpp",
             "wp", "w p", "w p p", "wwp", "wpc", "dablio pe pe", "dabliu pe pe", "dablio p p", "dabliu p p", "what s app", "what s up", "whats up", "whatsup", "what app", "whatsapps",
-            "ozap", "o zap", "zaps", "zape", "zapy", "zappy", "zapi zapi", "os api", "usar", "uats app", "uatizapi", "zapi zap", "whatsapp messenger");
+            "ozap", "o zap", "zaps", "zapp", "zape", "zapy", "zappy", "zapi zapi", "os api", "usar", "uats app", "uatizapi", "zapi zap", "whatsapp messenger");
         nick("whatsapp business", "zap business", "whats business", "zap comercial");
         nick("instagram", "insta", "ig", "instagran", "ista", "instra");
         nick("facebook", "face", "feice", "feicebuque", "feisbuque", "fb");

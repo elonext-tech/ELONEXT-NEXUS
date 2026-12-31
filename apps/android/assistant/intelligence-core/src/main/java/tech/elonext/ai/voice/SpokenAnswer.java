@@ -24,7 +24,7 @@ public final class SpokenAnswer {
     }
 
     /**
-     * The answer is complete. {@code note} says the final text got a note after the generated one (the source, a
+     * The answer is complete. {@code note} says the final text got a note after the generated one (a doubt, a
      * correction), separated by a blank line: it is said too.
      */
     public List<String> finish(String text, boolean note) {
@@ -34,9 +34,12 @@ public final class SpokenAnswer {
         if (acting || !spoke && rest.isEmpty()) { add(out, t); return out; }
         add(out, rest);
         int cut = t.lastIndexOf("\n\n");
-        if (note && cut >= 0) add(out, t.substring(cut + 2));
+        if (note && cut >= 0 && !t.substring(cut + 2).matches("(?s)Fontes?:.*")) add(out, t.substring(cut + 2));
         return out;
     }
 
-    private static void add(List<String> out, String s) { if (!s.trim().isEmpty()) out.add(s); }
+    /** The source goes under the written answer and is not read aloud, unless it is all the answer; a doubt or a correction is. */
+    private static final java.util.regex.Pattern CREDIT = java.util.regex.Pattern.compile("(?s)(?<=\\S)\\n\\nFontes?:(?:(?!\\n\\n).)*");
+
+    private static void add(List<String> out, String s) { s = CREDIT.matcher(s).replaceAll(""); if (!s.trim().isEmpty()) out.add(s); }
 }

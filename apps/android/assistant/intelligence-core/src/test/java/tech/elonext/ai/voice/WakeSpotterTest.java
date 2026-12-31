@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The light detector of names inside the listener, with a detector that recognizes one loudness as "Jarvis". */
@@ -15,10 +16,13 @@ class WakeSpotterTest {
     private final List<VoiceDiagnostics.Turn> ignored = new ArrayList<>();
     private final IncrementalAsrTest.Words asr = new IncrementalAsrTest.Words();
     private boolean expensive;
-    private String trouble;
+    private String trouble, written;
+    private boolean sure = true, ready = true;
 
     /** "Jarvis" is 0.2 s of the loudest tone. */
     private static final class Loud implements WakeSpotter {
+        final boolean sure;
+        Loud(boolean sure) { this.sure = sure; }
         long at; int run, quiet; boolean done;
         @Override public List<String> names() { return List.of("Jarvis"); }
         @Override public Hit feed(float[] x, int n) {
@@ -26,7 +30,7 @@ class WakeSpotterTest {
                 at++;
                 run = Math.abs(x[i]) > 0.93 ? run + 1 : run;
                 quiet = Math.abs(x[i]) < 0.01 ? quiet + 1 : 0;
-                if (!done && run > 500 && quiet > 100) { done = true; return new Hit("Jarvis", 0.9, at); }
+                if (!done && run > 500 && quiet > 100) { done = true; return new Hit("Jarvis", 0.9, at, sure); }
             }
             return null;
         }
@@ -39,7 +43,8 @@ class WakeSpotterTest {
         FrontEnd raw = new FrontEnd(0); raw.setEnabled(false);
         SpeechEngines.Recognizer r = new SpeechEngines.Recognizer() {
             @Override public String id() { return "teste"; }
-            @Override public String transcribe(float[] p, int sr) { String t = asr.transcribe(p, sr); return trouble == null ? t : ""; }
+            @Override public String transcribe(float[] p, int sr) { String t = asr.transcribe(p, sr); return trouble != null ? "" : written != null ? written : t; }
+            @Override public boolean ready() { return ready; }
             @Override public boolean cheap() { return !expensive; }
             @Override public String trouble() { return trouble; }
             @Override public void close() {}
@@ -50,7 +55,7 @@ class WakeSpotterTest {
             @Override public void onCalled() { called++; }
             @Override public void onWake() { woke++; }
         }, () -> 1000L + fed, cfg);
-        l.setWakeSpotter(new Loud(), List.of(wanted));
+        l.setWakeSpotter(new Loud(sure), List.of(wanted));
         return l;
     }
     private void feed(Listener l, double s, double amp) {
@@ -74,6 +79,14 @@ class WakeSpotterTest {
         assertEquals(Listener.Mode.SESSION, l.mode());
     }
 
+    @Test void aNameSaidInAnInstantIsAnsweredToo() {
+        Listener l = listener("Jarvis");
+        feed(l, 0.3, 0); feed(l, 0.16, 0.99); feed(l, 1.4, 0);
+        assertEquals(1, woke);
+        assertEquals(1, called, "ouviu o nome e ficou calado");
+        assertEquals(Listener.Mode.SESSION, l.mode());
+    }
+
     @Test void speechWithoutAKnownNameIsNeverRecognized() {
         Listener l = listener("Jarvis");
         word(l, 0); feed(l, 0.1, 0); word(l, 2); feed(l, 1.4, 0);
@@ -81,6 +94,31 @@ class WakeSpotterTest {
         assertTrue(turns.isEmpty());
         assertEquals(VoiceDiagnostics.Stage.WAKE, ignored.get(0).failedAt);
         assertEquals(Listener.Mode.WAKE, l.mode());
+    }
+
+    /** Between the name and what only resembles it, the words decide, and nobody hears of it until then. */
+    @Test void inDoubtTheNameHasToBeInTheWords() {
+        sure = false; written = "Elonext, liga a lanterna";
+        Listener l = listener("Jarvis");
+        feed(l, 0.3, 0); feed(l, 0.2, 0.99); feed(l, 0.1, 0); word(l, 0);
+        assertEquals(0, woke, "abriu antes de conferir"); assertFalse(l.addressed(), "sem certeza, só um ouvido deste celular pode escutar");
+        feed(l, 1.4, 0);
+        assertEquals(List.of("liga a lanterna"), turns); assertEquals(1, woke); assertEquals(Listener.Mode.SESSION, l.mode());
+
+        turns.clear(); woke = 0; written = "já vi isso na lanterna";
+        l = listener("Jarvis");
+        feed(l, 0.3, 0); feed(l, 0.2, 0.99); feed(l, 0.1, 0); word(l, 0); feed(l, 1.4, 0);
+        assertTrue(turns.isEmpty()); assertEquals(0, woke); assertEquals(Listener.Mode.WAKE, l.mode());
+        written = "Elonext"; feed(l, 0.2, 0.99); feed(l, 1.4, 0);
+        assertEquals(1, called, "o nome sozinho, em dúvida");
+    }
+
+    @Test void inDoubtAndWithoutAnEarOnThePhoneNothingIsWrittenDown() {
+        sure = false; ready = false; written = "Elonext, liga a lanterna";
+        Listener l = listener("Jarvis");
+        feed(l, 0.3, 0); feed(l, 0.2, 0.99); feed(l, 0.1, 0); word(l, 0); feed(l, 1.4, 0);
+        assertTrue(asr.lengths.isEmpty()); assertTrue(turns.isEmpty()); assertEquals(Listener.Mode.WAKE, l.mode());
+        assertEquals("sem palavra de ativação", ignored.get(0).reason);
     }
 
     @Test void aNameItDoesNotKnowIsStillLookedForInTheText() {

@@ -54,6 +54,8 @@ final class VoiceStack {
         default void onTouchNeeded(String why, tech.elonext.ai.core.Asked waiting, long leftMs) { onError(why); }
         /** The answer is ready and was not heard (sound off or refused, taken by another app, no voice): it has to be read. */
         default void onUnheard(Response r) {}
+        /** The owner told the assistant to leave the screen. The microphone may still be waiting for the name. */
+        default void onLeave() {}
         /** What the assistant is doing while it thinks, as {@link Intelligence.Sink#stage} reports it; "" when done. */
         default void onStage(String stage) {}
     }
@@ -122,6 +124,7 @@ final class VoiceStack {
         @Override public void onError(String message) { all(v -> v.onError(message)); }
         @Override public void onTouchNeeded(String why, tech.elonext.ai.core.Asked r, long left) { all(v -> v.onTouchNeeded(why, r, left)); }
         @Override public void onUnheard(Response r) { all(v -> v.onUnheard(r)); }
+        @Override public void onLeave() { all(View::onLeave); }
         @Override public void onStage(String stage) { all(v -> v.onStage(stage)); }
     };
 
@@ -261,13 +264,12 @@ final class VoiceStack {
     }
 
     /**
-     * One detector of names at a time. The light one, which costs much less, when it knows all of them; otherwise the
-     * pack looks for all the names in what it writes down; without the pack, the light one hears the names it knows.
+     * Keep the light detector for names it knows, including enrolled names.
+     * Listener already falls back to the existing recognizer for unknown names.
      */
     private void watchNames(Listener l) {
         java.util.List<String> names = WakeWord.names(prefs.getString("voice_wake", null));
         WakeSpotter s = spotter();
-        if (s != null && ears.first(false) != null && !s.names().containsAll(names)) s = null;
         l.setWakeSpotter(s, names);
     }
 
@@ -346,6 +348,13 @@ final class VoiceStack {
     boolean pausedByOwner() { return states.paused(PauseReason.OWNER); }
     /** From the measurement with the real recognizer (reports/app). */
     static final String NAMES_HINT = "Nomes longos funcionam melhor: um nome muito curto, como “IT”, acerta menos: gravar a sua voz ajuda.";
+    /** The ones that do wake it today: what the notification may tell the owner to say. */
+    String callableNames() {
+        java.util.List<String> all = WakeWord.names(prefs.getString("voice_wake", null)), l = new ArrayList<>();
+        WakeSpotter s; synchronized (speechLock) { s = spotter; }
+        for (String n : all) if (ears.first(false) != null || (s != null ? s.names().contains(n) : !howCalled(n).isEmpty())) l.add(n);
+        return String.join(", ", l.isEmpty() ? all : l);
+    }
     /** The names that wake it, as the owner reads them ("Elonext, IT, Jarvis, Javis"). */
     String wakeNames() { return String.join(", ", WakeWord.names(prefs.getString("voice_wake", null))); }
     /** Who speaks is answered by voice, until the owner turns on the silent mode. */
@@ -764,14 +773,31 @@ final class VoiceStack {
         if (changed && !before.isEmpty()) { core.ai.audit.record("voice", "app", "microfone em uso: " + now); if (!busy && !speaking()) view.onState("ouvindo pelo microfone: " + now); }
     }
 
-    /** The microphone is open and Android delivers silence: nothing may say that it is hearing. */
+    /** The microphone is open, but the current flow may be unavailable. */
     private volatile boolean silencedNow;
+    /** This capture already gave sound; its silence was already written down once. */
+    private volatile boolean heardOnce, quietNoted;
     boolean muted() { return silencedNow; }
 
-    private void silencedByAndroid(Listener l, boolean on) {
+    private void captureHealthChanged(Listener l, CaptureHealth.Status status) {
+        if (status == CaptureHealth.Status.OPENING) return; // wait for actual sound before clearing a mute
+        if (status == CaptureHealth.Status.NO_SIGNAL && heardOnce && Build.VERSION.SDK_INT >= 29) {
+            // Here Android says by itself when it silences: zeros after sound are a quiet room behind the phone's noise suppressor.
+            if (!quietNoted) core.ai.audit.record("voice", "app", "microfone sem sinal de áudio, e o Android não diz que o silenciou");
+            quietNoted = true;
+            return;
+        }
+        if (status == CaptureHealth.Status.FLOWING) heardOnce = true;
+        boolean on = status == CaptureHealth.Status.POLICY_MUTED || status == CaptureHealth.Status.NO_SIGNAL;
+        boolean was = silencedNow;
         l.setMuted(on); silencedNow = on;
-        core.ai.audit.record("voice", "app", on ? "microfone mudo pelo Android" : "microfone voltou a ter som");
-        view.onState(on ? OtherEdition.installed(core.context) ? "microfone mudo: o " + OtherEdition.label() + " pode estar ouvindo ao mesmo tempo. Desligue a escuta dele" : "microfone mudo: outro aplicativo está gravando ou o acesso está desligado" : handsFree && !sessionOpen() ? "escutando a palavra de ativação" : "ouvindo");
+        if (!on && !was) return; // onAlive owns the initial transition to listening
+        String why = status == CaptureHealth.Status.POLICY_MUTED ? "microfone mudo pelo Android"
+                : status == CaptureHealth.Status.NO_SIGNAL ? "microfone mudo, sem sinal de áudio"
+                : "microfone voltou a ter som";
+        core.ai.audit.record("voice", "app", why);
+        if (on && OtherEdition.installed(core.context)) why += ": o " + OtherEdition.label() + " pode estar ouvindo ao mesmo tempo. Desligue a escuta dele";
+        view.onState(on ? why : handsFree && !sessionOpen() ? "escutando a palavra de ativação" : "ouvindo");
     }
     private void keepGain(Listener l) {
         if (!Double.isNaN(l.frontEnd().speechDb())) prefs.edit().putFloat(gainKey(), (float) l.frontEnd().gainDb()).apply();
@@ -930,7 +956,7 @@ final class VoiceStack {
         else if (first == Listener.Mode.SESSION) listener.startSession();
         waitingForName = handsFree && first == null;
         if (capture == null || !capture.running()) {
-            silencedNow = false;
+            silencedNow = heardOnce = quietNoted = false;
             // "Ouvindo" is only said when real sound arrives (onAlive), never because the microphone was asked for.
             State now = states.state();
             states.to(now == State.STOPPED || now == State.STARTING ? State.STARTING : State.RECOVERING, "abrindo o microfone");
@@ -949,11 +975,25 @@ final class VoiceStack {
                 @Override public void onAlive() { if (capture == mic) hearing(); }
                 @Override public void onBroken(String why) { boolean asked = feeding.addressed(); control(() -> recognizerFailed(mic, why, asked)); }
                 @Override public void onRoute(String now) { routed(mic, feeding, now); }
-                @Override public void onMuted(boolean on) { if (capture == mic) silencedByAndroid(feeding, on); }
+                @Override public void onHealth(CaptureHealth.Status status) { if (capture == mic) captureHealthChanged(feeding, status); }
             });
-            control.schedule(() -> { if (mic.running()) micRetries = 0; }, 30, java.util.concurrent.TimeUnit.SECONDS);
+            monitorCapture(mic);
             control.schedule(() -> { State s = states.state(); if (capture == mic && !silencedNow && (s == State.STARTING || s == State.RECOVERING)) control(() -> microphoneLost(mic, "o microfone abriu e não entregou som")); }, SOUND_WAIT_S, java.util.concurrent.TimeUnit.SECONDS);
         } else if (capture.alive()) hearing();
+    }
+
+    /** One pending check per capture on the existing executor. Never restart a muted or paused mic. */
+    private void monitorCapture(AudioCapture mic) {
+        control.schedule(() -> control(() -> {
+            State current = states.state();
+            if (capture != mic || current == State.STOPPED || current == State.PAUSED || !mic.running()) return;
+            if (mic.stalled()) {
+                microphoneLost(mic, "fluxo do microfone sem leituras por 5 segundos");
+                return;
+            }
+            if (mic.stable()) micRetries = 0;
+            monitorCapture(mic);
+        }), 2, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     /** A microphone that was opened and gives nothing for this long is treated as lost. */
@@ -1108,6 +1148,8 @@ final class VoiceStack {
     private boolean capturing() { AudioCapture c = capture; return c != null && c.running(); }
 
     private int micRetries;
+    /** After three quick attempts, only while waiting for the name: about 16 minutes in all, then the listening ends and offers itself. */
+    static int[] SLOW_RETRIES_S = {15, 30, 60, 120, 240, 480};
 
     /** The microphone went away while listening: three attempts, then the owner is told. Never a silent stop. */
     private synchronized void microphoneLost(AudioCapture mic, String why) {
@@ -1122,7 +1164,16 @@ final class VoiceStack {
             view.onState("sem acesso ao microfone");
             return;
         }
-        if (++micRetries > 3) {
+        if (++micRetries > 3 && handsFree && micRetries <= 3 + SLOW_RETRIES_S.length) {
+            // Outside the app, Android does not let a service that ended open the microphone again: it stays, saying that it does not hear.
+            int wait = SLOW_RETRIES_S[micRetries - 4];
+            if (micRetries == 4) view.onError("O microfone parou, talvez por outro aplicativo. Continuo tentando por alguns minutos.");
+            states.to(State.RECOVERING, "microfone perdido");
+            view.onState("sem microfone: nova tentativa em " + wait + " s");
+            control.schedule(() -> control(this::reopenMicrophone), wait, java.util.concurrent.TimeUnit.SECONDS);
+            return;
+        }
+        if (micRetries > 3) {
             micRetries = 0;
             view.onError("O microfone parou e não voltou. Feche outros apps que gravam e toque em ouvir de novo.");
             stop();
@@ -1374,6 +1425,33 @@ final class VoiceStack {
     /** After this long the owner is already speaking, or gave up: a late "fala, senhor" would only get in the way. */
     private static final long GREET_MS = 2500;
 
+    /** "Bruno, acorda", "Bruno, pode descansar", "Bruno, desliga o microfone": about the assistant itself, without a request to anybody. */
+    private void present(tech.elonext.ai.voice.Presence what, VoiceDiagnostics.Turn d) {
+        if (busy || speaking()) interrupt();
+        d.intent = "presence"; d.result = what.name();
+        String told;
+        switch (what) {
+            case COME:
+                states.to(State.LISTENING, "chamado"); view.onState("conversa aberta");
+                told = replies.called(core.ai.personality());
+                break;
+            case DEAFEN:
+                if (handsFree) pause(); else endSession();
+                told = handsFree ? "Microfone desligado. Para eu voltar a ouvir, toque em Retomar no aviso." : "Microfone desligado.";
+                break;
+            default:
+                endSession();
+                told = replies.leaving(core.ai.personality(), handsFree);
+        }
+        // Twice in the queue: after the microphone did what was asked and every screen knows it. Closing it also silences the voice.
+        control(() -> control(() -> {
+            if (what != tech.elonext.ai.voice.Presence.COME) view.onLeave();
+            if (!spokenAnswers()) return;
+            SpokenOutput out = mouthSoon();
+            synchronized (speechLock) { if (busy) return; long gen = begin(out); for (SpeechPlanner.Chunk c : planner().plan(told)) out.enqueue(gen, c); }
+        }));
+    }
+
     /** "IT." → "Fala, senhor.", in the owner's voice of choice. The conversation is already open and goes on listening. */
     private void greet(long at) {
         if (!spokenAnswers() || busy || speaking() || dictation != null || !sessionOpen()) return;
@@ -1440,6 +1518,9 @@ final class VoiceStack {
     /** @param touched the words came from a button: whose voice it is does not matter */
     private void answer(String text, VoiceDiagnostics.Turn d, boolean touched) {
         askedAgain = fell = false; missed = 0;
+        // "Fecha" with a question open is a no to the question first: the core answers it, as before.
+        tech.elonext.ai.voice.Presence about = touched || core.ai.asked() != null ? null : tech.elonext.ai.voice.Presence.of(text, WakeWord.fromList(wakeNames()));
+        if (about != null) { present(about, d); return; }
         final long turn;
         synchronized (speechLock) {
             turn = turns.incrementAndGet();

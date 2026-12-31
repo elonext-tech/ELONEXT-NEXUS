@@ -51,7 +51,7 @@ class LightWakeSpotterIT {
         for (int at = 0; at < x.length; at += chunk) {
             int n = Math.min(chunk, x.length - at);
             WakeSpotter.Hit h = s.feed(Arrays.copyOfRange(x, at, at + n), n);
-            if (h != null) out.add(h);
+            if (h != null && h.sure) out.add(h);
         }
         return out;
     }

@@ -1,5 +1,21 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.22.4
+
+- Chamar pelo nome fora do aplicativo: o detector de nomes foi treinado de novo, com o nome e a ordem ditos juntos ("Jarvis, abre o zap").
+- 31 nomes já vêm prontos, sem gravar. Qualquer outro nome continua aprendido com três gravações, e todo nome pode ser gravado para acertar mais com a sua voz.
+- Na dúvida entre o nome e uma palavra parecida, ele confere a fala no próprio celular antes de responder. Nada disso sai do aparelho.
+- As gravações antigas não servem ao detector novo: se o seu nome não vem pronto, grave as três amostras de novo, uma vez.
+- GHOST ONE obedece pelo nome que você escolheu: "<nome>, acorda" ou "ativa" abre a conversa; "fecha", "sai da tela" ou "pode descansar" encerra a conversa e tira o robô da tela, e o microfone segue esperando o nome.
+- "<nome>, desliga o microfone" é outra coisa: fecha o microfone de verdade, até você tocar em Retomar.
+- O TITAN conta o que está fazendo sem falar do sistema ("Abrindo o YouTube."), e só diz que fez quando dá para comprovar.
+- A fonte continua escrita na resposta e não é mais lida em voz alta.
+- Um nome novo ainda sem gravação não desliga mais a escuta dos outros nomes.
+- Microfone que trava ou é tomado por outro aplicativo é percebido e reaberto. Com o assistente ativado, as tentativas seguem por cerca de 16 minutos antes de desistir.
+- Sala silenciosa não aparece mais como "microfone mudo".
+- O aviso "Diga …" mostra só os nomes que despertam de verdade.
+- Entende "cê abre o zap pra mim?", "tá abre o ff", "liga a lanterna pra mim, tá" e "cê me acorda às 6?". Nome de pessoa com "zap" fica como foi dito.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.3
 
 - "Quinze para as oito" marca 7h45; antes marcava 15h. "Meio-dia e meia" marca 12h30.
