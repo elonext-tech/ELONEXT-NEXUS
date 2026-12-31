@@ -221,7 +221,7 @@ def pedidos(a):
             r = a.falar(texto); time.sleep(1.5); na_frente = a.frente()[0]
             problema = []
             if not r["capsula"]: problema.append("sem cápsula")
-            if not r["som"]: problema.append("sem som")
+            if not r["som"]: problema.append("sem som (o aplicativo marcou o som em %s ms; respondeu %r; %s)" % (r["som_ms"], r["resposta"][:60], a.estado()["etapa"]))
             if r["via"] in ("ERROR", "REFUSE"): problema.append("recusou")
             if isinstance(quer, tuple) and na_frente not in quer: problema.append("na frente ficou " + na_frente)
             if quer == "tela" and not r["telas"]:
@@ -236,6 +236,18 @@ def pedidos(a):
     a.foto("lembrete"); a.anotar("resultado.txt", "\n".join(linhas + sem))
     exigir(not falhas, "; ".join(falhas))
     return "; ".join(linhas) + ("" if not sem else ". Não testado: " + "; ".join(sem))
+
+
+@prova("Busca com som, 8 vezes")
+def busca_com_som(a):
+    escutar(a); a.sh("cmd", "media_session", "volume", "--stream", "3", "--set", "8"); mudas = []
+    for n in range(8):
+        a.vizinho(); r = a.falar("pesquisa receita de bolo no google")
+        if not r["som"]:
+            mudas.append("%d: o aplicativo marcou o som em %s ms, erro %s" % (n + 1, r["som_ms"], r["erro"])); a.foto("muda-%d" % (n + 1))
+            a.anotar("muda-%d.txt" % (n + 1), a.registro("-t", "400")); print("    MUDA", json.dumps(a.estado(), ensure_ascii=False)); print("\n".join("    | " + l[:200] for l in a.registro("-t", "4000").splitlines() if re.search(r"ELX|elonext|AudioTrack|AudioFocus|MediaFocus", l))[-6000:], flush=True)
+        a.calar()
+    exigir(not mudas, "%d de 8 sem som: %s" % (len(mudas), "; ".join(mudas))); return "8 de 8 com som"
 
 
 @prova("Ligação e mensagem pedem confirmação")

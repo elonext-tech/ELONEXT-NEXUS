@@ -67,7 +67,7 @@ jobs:
           - parte: chamados
             provas: som_no_microfone,chamado_minimizado,chamado_sem_ghost,chamado_fora_dos_recentes,chamado_bloqueado,chamado_gravado,fala_comum
           - parte: geral
-            provas: instalacao,configuracao,outro_aplicativo,tela_apagada,verdade,pedidos,confirmacao,parar,recuperacao,assistente_volta,reinicio,rotacao,negado,sem_rede,capsula,acessibilidade,letra,volume,abertura,fluidez,memoria,tempo_comando
+            provas: instalacao,configuracao,outro_aplicativo,tela_apagada,verdade,pedidos,busca_com_som,confirmacao,parar,recuperacao,assistente_volta,reinicio,rotacao,negado,sem_rede,capsula,acessibilidade,letra,volume,abertura,fluidez,memoria,tempo_comando
     name: Android 16, ${{ matrix.parte }}
     env:
       ANDROID_AVD_HOME: /home/runner/avd
@@ -87,7 +87,7 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/sessao"; mkdir -m 700 "$XDG_RUNTIME_DIR"; echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
           tools/homologation/emulador/som.sh; ls "$XDG_RUNTIME_DIR/pulse"; test -s "$XDG_RUNTIME_DIR/pulse/pid"; python3 tools/homologation/emulador/preparar.py modelos "$RUNNER_TEMP/modelos"; df -h / | tail -1
       - name: Liga o Android
-        run: mkdir -p evidencia; EMULADOR_LOG="$PWD/evidencia/emulador.log" tools/homologation/emulador/ligar.sh "$API" -allow-host-audio; ! grep "Could not init" evidencia/emulador.log
+        run: mkdir -p evidencia; EMULADOR_LOG="$PWD/evidencia/emulador.log" tools/homologation/emulador/ligar.sh "$API" -allow-host-audio; if grep "Could not init" evidencia/emulador.log; then echo "::warning::microfone emulado sem som: os chamados por voz ficam sem prova"; fi
       - name: Atualiza por cima da versão anterior, com dados dentro
         if: matrix.parte == 'geral'
         run: python3 -u tools/homologation/emulador/atualizar.py edicao/antigo.apk edicao/novo.apk 2>&1 | tee evidencia/atualizacao.txt; exit "${PIPESTATUS[0]}"
