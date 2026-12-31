@@ -64,7 +64,30 @@ def registrar(prova, exigir, escutar, pronto, desligar):
 
     def tocar(a, nome):
         """No microfone emulado, por cima do chiado da sala. Volta quando o som acabou."""
+        if getattr(a, "direto", None): return a.direto(os.path.join(a.falas, nome))
         subprocess.run(["paplay", "--device=sala", os.path.join(a.falas, nome)], check=True, timeout=60)
+
+    def microfone_direto():
+        """O próprio emulador recebe o som do microfone, sem a placa de som do computador. O contrato vem junto com ele, no SDK."""
+        import importlib, random, sys, tempfile
+        import grpc
+        from grpc_tools import protoc
+        import grpc_tools
+        origem, casa = os.path.join(os.environ["ANDROID_HOME"], "emulator", "lib"), tempfile.mkdtemp()
+        if protoc.main(["", "-I" + origem, "-I" + os.path.join(os.path.dirname(grpc_tools.__file__), "_proto"), "--python_out=" + casa, "--grpc_python_out=" + casa, "emulator_controller.proto"]): raise RuntimeError("o contrato do emulador não compilou")
+        sys.path.append(casa); P, G = importlib.import_module("emulator_controller_pb2"), importlib.import_module("emulator_controller_pb2_grpc")
+        central, sorte = G.EmulatorControllerStub(grpc.insecure_channel("127.0.0.1:8554")), random.Random(7)
+        def tocar_direto(arquivo):
+            with wave.open(arquivo) as w: taxa, canais = w.getframerate(), w.getnchannels(); x = array.array("h", w.readframes(w.getnframes()))[::canais]
+            chiado = lambda n: array.array("h", (sorte.randint(-120, 120) for _ in range(n)))
+            x = chiado(taxa // 2) + array.array("h", (max(-32768, min(32767, v + c)) for v, c in zip(x, chiado(len(x))))) + chiado(taxa * 3 // 10)
+            formato, passo = P.AudioFormat(samplingRate=taxa, channels=P.AudioFormat.Mono, format=P.AudioFormat.AUD_FMT_S16), taxa // 50
+            def pedacos():
+                comeco = time.monotonic()
+                for k in range(0, len(x), passo):
+                    time.sleep(max(0, comeco + k / taxa - time.monotonic())); yield P.AudioPacket(format=formato, timestamp=int(time.time() * 1e6), audio=x[k:k + passo].tobytes())
+            central.injectAudio(pedacos(), timeout=60)
+        return tocar_direto
 
     def nomes(a, lista):
         """As palavras de ativação, no arquivo de ajustes do aplicativo parado: o mesmo que a tela dos nomes grava."""
@@ -151,9 +174,14 @@ def registrar(prova, exigir, escutar, pronto, desligar):
     @prova("O microfone emulado entrega a fala tocada nele")
     def som_no_microfone(a):
         preparar(a, com_som=False); a.vizinho(); visto = []
-        for vez, antes in (("como ligou", None), ("depois de hostmicon", ("emu", "avd", "hostmicon"))):
+        for vez, antes in (("como ligou", None), ("depois de hostmicon", ("emu", "avd", "hostmicon")), ("direto no emulador", None)):
+            if vez.startswith("direto"):
+                try: a.direto = microfone_direto()
+                except Exception as e: visto.append("direto: " + str(e)[:200]); break
             if antes: print("   ", a.adb(*antes).strip(), flush=True); time.sleep(2)
-            pico, alto, igual, cru = ouvido(a, "chamado-00.wav"); visto.append("%s: pico %d, volume %d, semelhança %.2f" % (vez, pico, alto, igual)); print("   ", visto[-1], flush=True)
+            try: pico, alto, igual, cru = ouvido(a, "chamado-00.wav")
+            except Exception as e: visto.append("%s: %s" % (vez, str(e)[:300])); continue
+            visto.append("%s: pico %d, volume %d, semelhança %.2f" % (vez, pico, alto, igual)); print("   ", visto[-1], flush=True)
             print("SOM " + base64.b64encode(cru).decode(), flush=True)
             for c in (("list", "short", "source-outputs"), ("list", "short", "sink-inputs"), ("list", "source-outputs")): print("   ", c, subprocess.run(["pactl", *c], capture_output=True, text=True).stdout.strip()[:1500].replace("\n", " / "), flush=True)
             if igual >= 0.7 and pico > 1000: a.som = True; return "; ".join(visto)

@@ -96,6 +96,7 @@ jobs:
         run: |
           so="${ESCOLHA:-$(git log -1 --format=%B | grep -oP '\[provas \K[\w,]+' | head -1 || true)}"
           if [ -n "$so" ]; then so=$(comm -12 <(tr , '\n' <<< "$so" | sort -u) <(tr , '\n' <<< "$TODAS" | sort -u) | paste -sd,); [ -n "$so" ] || { echo "nenhuma destas provas é desta parte"; exit 0; }; fi
+          pip install -q grpcio-tools
           python3 -u tools/homologation/emulador/roteiro.py --serial emulator-5554 --novo edicao/novo.apk --antigo edicao/antigo.apk --testes edicao/testes.apk \
             --modelos "$RUNNER_TEMP/modelos" --falas edicao/falas --saida evidencia/provas --so "${so:-$TODAS}"
       - name: Resumo e fotos reduzidas no registro

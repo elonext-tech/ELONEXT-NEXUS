@@ -802,6 +802,8 @@ public final class Intelligence implements AutoCloseable {
         // IA PRO 0.8.0: "IT, abre o zap" typed or heard with the name: the name calls the assistant, it is not part of the request.
         String called = withoutName(names, original);
         if (called != null) original = called;
+        Response again = redraft(req, t0, original);
+        if (again != null) return again;
         if (req.owner()) {
             Response doubt = heardWrong(req, t0, original);
             if (doubt != null) return doubt;
@@ -1699,6 +1701,16 @@ public final class Intelligence implements AutoCloseable {
             || c.kind == DeviceCommands.Kind.STATUS || c.kind == DeviceCommands.Kind.PROFILE || c.kind == DeviceCommands.Kind.HOME;
     }
 
+    /** "muda para amanhã te ligo" while a message waits for the yes is its new text, never a time or another request. Asks again. */
+    private Response redraft(Request req, long t0, String original) {
+        Object[] p = pendingDevice.get(req.client);
+        if (p == null || ((DeviceCommands.Command) p[0]).kind != DeviceCommands.Kind.REPLY || deviceExec == null || clock.getAsLong() > (Long) p[1]) return null;
+        String text = tech.elonext.ai.agent.MessageOrders.edited(original);
+        if (text == null) return null;
+        pendingDevice.remove(req.client); turn.privateMessage = true;
+        return deviceRequest(req, t0, deviceExec, ((DeviceCommands.Command) p[0]).with("text", text));
+    }
+
     private Response deviceConfirm(Request req, long t0, String norm) {
         Object[] pending = pendingDevice.remove(req.client);
         DeviceCommands.Executor dx = deviceExec;
@@ -1707,8 +1719,6 @@ public final class Intelligence implements AutoCloseable {
         if (c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT) turn.privateMessage = true;
         if (dx == null && c.kind != DeviceCommands.Kind.HOME) return null;
         if (clock.getAsLong() > (Long) pending[1]) return null;   // expired: the utterance is handled normally
-        String changed = c.kind == DeviceCommands.Kind.REPLY ? tech.elonext.ai.agent.MessageOrders.edited(req.text) : null;
-        if (changed != null) return deviceRequest(req, t0, dx, c.with("text", changed));   // another text is another question
         if (!CONFIRM_DEVICE.matcher(norm).matches()) {
             audit.record("device", req.client, "não confirmado: " + (c.kind == DeviceCommands.Kind.REPLY ? "resposta de mensagem" : c.describe()));
             return null;   // anything else (including "cancela") drops it

@@ -64,6 +64,19 @@ class MessageTalkTest {
         say("confirmo"); assertTrue(fx.ran.isEmpty(), "um sim vale uma vez: " + ran());
     }
 
+    @Test void aNewTextThatSoundsLikeATimeIsStillTheText() {
+        for (boolean reminded : new boolean[] {false, true}) {
+            say("leia as mensagens de João no WhatsApp");
+            if (reminded) say("me lembra de pagar a conta amanhã às 9h");
+            say("responde o João no WhatsApp dizendo ok");
+            for (String t : new String[] {"Amanhã te levo o bolo", "10 minutos", "Depois eu te ligo"}) {
+                Response r = say("muda para " + t);
+                assertNotNull(ai.asked(), t + ": " + r.text); assertEquals(t, ai.asked().draft[2]);
+            }
+            assertTrue(fx.ran.isEmpty(), ran()); say("cancela"); assertTrue(fx.ran.isEmpty(), ran());
+        }
+    }
+
     @Test void aLateYesOrACancelSendsNothing() {
         say("responde a Ana no WhatsApp dizendo ok"); now.addAndGet(60_000); say("confirmo"); assertTrue(fx.ran.isEmpty(), ran());
         say("responde a Ana no WhatsApp dizendo ok"); say("cancela"); say("confirmo"); assertTrue(fx.ran.isEmpty(), ran());
