@@ -4,8 +4,8 @@ import java.util.List;
 
 /**
  * Listens for a few names in a continuous 16 kHz stream without transcribing anything. Everything stays in memory on
- * the phone. A hit says "this sounded like the name": how much it can be trusted alone depends on the name, so the
- * caller decides whether to confirm it with a recognizer first.
+ * the phone. A hit that is not {@link Hit#sure} only says "this may have been the name": the words have to be written down
+ * on this phone and have the name in them before anybody answers.
  */
 public interface WakeSpotter extends AutoCloseable {
     /** One detection. {@link #endSample} counts samples fed since the start or the last reset; the name ended just before it. */
@@ -13,14 +13,17 @@ public interface WakeSpotter extends AutoCloseable {
         public final String name;
         public final double score;
         public final long endSample;
+        public final boolean sure;
 
-        public Hit(String name, double score, long endSample) {
+        public Hit(String name, double score, long endSample) { this(name, score, endSample, true); }
+        public Hit(String name, double score, long endSample, boolean sure) {
+            this.sure = sure;
             this.name = name;
             this.score = score;
             this.endSample = endSample;
         }
 
-        @Override public String toString() { return String.format(java.util.Locale.ROOT, "%s %.3f @%d", name, score, endSample); }
+        @Override public String toString() { return String.format(java.util.Locale.ROOT, "%s %.3f @%d%s", name, score, endSample, sure ? "" : "?"); }
     }
 
     /** The names it can hear, in the order they were given. */

@@ -11,18 +11,17 @@ import java.util.List;
 /**
  * What was trained for the ready-made names (one probability each, with its threshold) and for a name the owner records
  * (a short description of a spoken word, close for the same word and far for others, with samples of ordinary speech to
- * compare with). File written by tools/voice/wake/export.py, big endian, starting with "EWK2".
+ * compare with). File written by tools/voice/wake/v2/grava.py, big endian, starting with "EWK3".
  */
 final class WakeHeads {
-    static final int MAGIC = 0x45574B32;
+    static final int MAGIC = 0x45574B33;
     final List<String> names;
-    final float[] threshold;
-    /** Whether a hit on the name may be answered without being confirmed by a recognizer. */
-    final boolean[] alone;
+    /** From here on it is the name; from {@link #doubt} on it may be, and somebody has to read the words. */
+    final float[] threshold, doubt;
     final SmallNet ready, word;
     /** Descriptions of ordinary speech, and how far above it a recorded name must be. */
     final float[][] others;
-    final float margin;
+    final float margin, doubtMargin;
 
     WakeHeads(InputStream raw) throws IOException {
         DataInputStream in = new DataInputStream(new BufferedInputStream(raw));
@@ -30,13 +29,13 @@ final class WakeHeads {
         int count = SmallNet.bounded(in, 64);
         List<String> list = new ArrayList<>();
         threshold = new float[count];
-        alone = new boolean[count];
-        for (int i = 0; i < count; i++) { list.add(in.readUTF()); threshold[i] = in.readFloat(); alone[i] = in.readBoolean(); }
+        doubt = new float[count];
+        for (int i = 0; i < count; i++) { list.add(in.readUTF()); threshold[i] = in.readFloat(); doubt[i] = in.readFloat(); }
         names = Collections.unmodifiableList(list);
         ready = new SmallNet(in);
         word = new SmallNet(in);
         if (ready.outputs != count || ready.span != word.span || ready.size != word.size) throw new IOException("arquivo de nomes inválido");
-        margin = in.readFloat();
+        margin = in.readFloat(); doubtMargin = in.readFloat();
         others = new float[SmallNet.bounded(in, 20000)][];
         for (int i = 0; i < others.length; i++) {
             others[i] = new float[word.outputs];

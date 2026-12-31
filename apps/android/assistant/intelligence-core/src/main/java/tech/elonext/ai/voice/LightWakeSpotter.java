@@ -25,7 +25,7 @@ public final class LightWakeSpotter implements WakeSpotter {
     private final List<String> readyAs = new ArrayList<>();
     private final int[] ready;                     // index of each ready-made name wanted
     private final List<WakeExamples> own;
-    private final double[] ownThreshold;
+    private final double[] ownOrdinary;
     private final List<String> names = new ArrayList<>();
     private final float[][] ring;
     private final float[] silence;
@@ -54,8 +54,8 @@ public final class LightWakeSpotter implements WakeSpotter {
             if (mine != null) this.own.add(new WakeExamples(w, mine.numbers()));     // also for a ready name: either of the two wakes
         }
         if (names.isEmpty()) throw new IllegalArgumentException("nenhum nome pronto nem gravado");
-        ownThreshold = new double[this.own.size()];
-        for (int i = 0; i < ownThreshold.length; i++) ownThreshold[i] = this.own.get(i).threshold(this.heads);
+        ownOrdinary = new double[this.own.size()];
+        for (int i = 0; i < ownOrdinary.length; i++) ownOrdinary[i] = this.own.get(i).ordinary(this.heads);
         ready = new int[r.size()];
         for (int i = 0; i < ready.length; i++) ready[i] = r.get(i);
         silence = SpeechEmbedding.of(model, new float[SpeechEmbedding.STEP]).get(0);
@@ -69,7 +69,7 @@ public final class LightWakeSpotter implements WakeSpotter {
         try (DataInputStream in = new DataInputStream(heads)) {
             if (in.readInt() != WakeHeads.MAGIC) throw new IOException("arquivo de nomes inválido");
             List<String> l = new ArrayList<>();
-            for (int n = SmallNet.bounded(in, 64); n > 0; n--) { l.add(in.readUTF()); in.readFloat(); in.readBoolean(); }
+            for (int n = SmallNet.bounded(in, 64); n > 0; n--) { l.add(in.readUTF()); in.readFloat(); in.readFloat(); }
             return l;
         }
     }
@@ -86,12 +86,6 @@ public final class LightWakeSpotter implements WakeSpotter {
     /** The names that work without examples. */
     public List<String> readyNames() { return heads.names; }
 
-    /** False when a hit on this name must be confirmed by a recognizer before the assistant answers. */
-    public boolean trusted(String name) {
-        int at = index(heads.names, name);
-        return at >= 0 && heads.alone[at];
-    }
-
     /** Learns a name from 3 to 5 recordings; the message of the refusal is for the owner. The listener must not be feeding meanwhile. */
     public WakeExamples learn(String name, List<float[]> takes) {
         return WakeExamples.learn(name, takes, pcm -> SpeechEmbedding.of(model, pcm), heads);
@@ -102,7 +96,7 @@ public final class LightWakeSpotter implements WakeSpotter {
     @Override public Hit feed(float[] pcm16k, int n) {
         if (closed) throw new IllegalStateException("detector encerrado");
         Hit[] best = new Hit[1];
-        embedding.feed(pcm16k, n, (v, end) -> { Hit h = hear(v, end); if (h != null && best[0] == null) best[0] = h; });
+        embedding.feed(pcm16k, n, (v, end) -> { Hit h = hear(v, end); if (h != null && (best[0] == null || h.sure && !best[0].sure)) best[0] = h; });
         return best[0];
     }
 
@@ -111,24 +105,26 @@ public final class LightWakeSpotter implements WakeSpotter {
         vectors++;
         int first = (int) (vectors % ring.length);
         Hit best = null;
-        double most = 1;
+        double most = 0;     // how far past its own threshold
         if (ready.length > 0) {
             float[] now = heads.score(ring, first), last = before;
             before = now;
             for (int i = 0; i < ready.length; i++) {
                 int k = ready[i];
                 double s = last == null ? now[k] : (now[k] + last[k]) / 2, over = s / heads.threshold[k];
-                if (over >= most) { most = over; best = new Hit(readyAs.get(i), s, end); }
+                if (s >= heads.doubt[k] && over > most) { most = over; best = new Hit(readyAs.get(i), s, end, over >= 1); }
             }
         }
-        if (best == null && !own.isEmpty()) {
+        if ((best == null || !best.sure) && !own.isEmpty()) {
             float[] word = heads.describe(ring, first);
             for (int i = 0; i < own.size(); i++) {
-                double s = own.get(i).score(word);
-                if (s >= ownThreshold[i] && (best == null || s > best.score)) best = new Hit(own.get(i).name, s, end);
+                double s = own.get(i).score(word), over = s - ownOrdinary[i];
+                boolean sure = over >= heads.margin;
+                if (over >= heads.doubtMargin && (best == null || sure && (!best.sure || s > best.score))) best = new Hit(own.get(i).name, s, end, sure);
             }
         }
         if (best == null || end < quietUntil) return null;
+        if (!best.sure) return best;     // the next instant may be sure
         quietUntil = end + REST;
         return best;
     }

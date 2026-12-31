@@ -399,6 +399,22 @@ class VoiceStatesTest {
         } finally { voice.removeView(w) }
     }
 
+    /** Minimizado e com a tela bloqueada, o microfone autorizado segue esperando o nome e responde; nada é aberto por cima do bloqueio. */
+    @Test fun minimizadoEComATelaBloqueadaContinuaAtendendo() {
+        install(PACK); rename("Amora"); level = 50
+        voice.control { voice.start(true) }; until("não ficou à espera") { core.background.state() == State.IDLE }
+        val lock = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)); val before = ElxApp.visible
+        try {
+            ElxApp.visible = false; idle(); assertTrue("minimizar fechou o microfone", voice.listening())
+            lock.setKeyguardLocked(true); app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); idle()
+            assertTrue("a tela apagada fechou o microfone", voice.listening()); assertTrue(voice.handsFree())
+            heard = "Amora, que horas são"; speak(); until("não respondeu com a tela bloqueada") { said.isNotEmpty() && core.background.state() == State.LISTENING }
+            assertEquals("que horas são", said[0]); assertTrue(voice.listening())
+            val r = AndroidDevice(app).execute(tech.elonext.ai.agent.DeviceCommands.parse("pesquisa receitas no google"), null)
+            assertFalse("abriu com o celular bloqueado: ${r.text}", r.ok); assertTrue(r.text, r.text.startsWith("Desbloqueie"))
+        } finally { lock.setKeyguardLocked(false); ElxApp.visible = before }
+    }
+
     /** O aviso só manda dizer nome que desperta. */
     @Test fun oAvisoNaoPrometeUmNomeQueNaoDesperta() {
         light(); rename("Jarvis, Amora Boreal"); waitForName()

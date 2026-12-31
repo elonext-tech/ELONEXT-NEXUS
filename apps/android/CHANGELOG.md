@@ -4,6 +4,7 @@
 
 - Chamar pelo nome fora do aplicativo: o detector de nomes foi treinado de novo, com o nome e a ordem ditos juntos ("Jarvis, abre o zap").
 - 31 nomes já vêm prontos, sem gravar. Qualquer outro nome continua aprendido com três gravações, e todo nome pode ser gravado para acertar mais com a sua voz.
+- Na dúvida entre o nome e uma palavra parecida, ele confere a fala no próprio celular antes de responder. Nada disso sai do aparelho.
 - As gravações antigas não servem ao detector novo: se o seu nome não vem pronto, grave as três amostras de novo, uma vez.
 - GHOST ONE obedece pelo nome que você escolheu: "<nome>, acorda" ou "ativa" abre a conversa; "fecha", "sai da tela" ou "pode descansar" encerra a conversa e tira o robô da tela, e o microfone segue esperando o nome.
 - "<nome>, desliga o microfone" é outra coisa: fecha o microfone de verdade, até você tocar em Retomar.

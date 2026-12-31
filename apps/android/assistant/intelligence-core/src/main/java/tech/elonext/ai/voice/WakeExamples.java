@@ -85,15 +85,15 @@ public final class WakeExamples {
         return -1;
     }
 
-    /** How close a sound must be: above the ordinary speech that most resembles this name. */
-    double threshold(WakeHeads heads) {
+    /** How close the ordinary speech that most resembles this name gets: the name must be above it by a margin. */
+    double ordinary(WakeHeads heads) {
         double[] s = new double[heads.others.length];
         for (int i = 0; i < s.length; i++) s[i] = WakeHeads.dot(heads.others[i], center);
         Arrays.sort(s);
         int top = Math.min(20, s.length);
         double sum = 0;
         for (int i = s.length - top; i < s.length; i++) sum += s[i];
-        return sum / top + heads.margin;
+        return sum / top;
     }
 
     double score(float[] description) { return WakeHeads.dot(description, center); }

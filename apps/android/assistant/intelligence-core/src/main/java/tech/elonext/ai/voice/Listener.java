@@ -261,6 +261,8 @@ public final class Listener {
     private volatile boolean spotterKnowsAll;
     /** Where the name ended inside the turn being heard, by the light detector; -1 when it did not hear one. */
     private volatile int named = -1;
+    /** The light detector was in doubt: the name counts only if the words, written down on this phone, have it. */
+    private boolean maybeNamed;
     private int voicedAfterName;
 
     /**
@@ -280,6 +282,7 @@ public final class Listener {
         if (s == null || named >= 0 || mode != Mode.WAKE) return;
         WakeSpotter.Hit h = s.feed(pcm, n);
         if (h == null) return;
+        if (!h.sure) { maybeNamed = true; return; }
         named = (int) Math.max(0, Math.min(segmentLen, h.endSample));
         namedScore = h.score;
         voicedAfterName = (segmentLen - named) * 1000 / SpeechEngines.SAMPLE_RATE;   // a detector that answers late does not swallow a short order
@@ -358,7 +361,7 @@ public final class Listener {
 
     private void startOver() {
         discard = false; endNow = false; vad.reset(); endpointer.reset(); lastSpeech = null; dropHold();
-        pendingLen = 0; ring.clear(); named = -1; notForUs = false; forgetAhead();
+        pendingLen = 0; ring.clear(); named = -1; maybeNamed = false; notForUs = false; forgetAhead();
     }
 
     private void onFrame(float[] f) {
@@ -390,7 +393,7 @@ public final class Listener {
             append(pre, pre.length);
             sinceSpeechStartMs = 0; lastPartialAtMs = 0;
             commitAt = 0; pauseRunMs = 0; pauseCut = -1; committed.setLength(0); lastTail = null; shownStable = "";
-            holds = 0; heldTotalMs = 0; aheadTries = 0; forgetAhead(); headChecked = notForUs = false; named = -1;
+            holds = 0; heldTotalMs = 0; aheadTries = 0; forgetAhead(); headChecked = notForUs = false; named = -1; maybeNamed = false;
             if (spotter != null && mode == Mode.WAKE) { spotter.reset(); spot(pre, pre.length); }
             if (speaking) { setSpeaking(false); lastActivity = clock.now(); if (mode == Mode.WAKE) setMode(Mode.SESSION); sink.onBargeIn(); }
             sink.onSpeechStart();
@@ -432,12 +435,13 @@ public final class Listener {
         }
         if (notForUs && ev != Endpointer.Event.NONE && ev != Endpointer.Event.START) { notForUs = false; notCalled(); return; }
         // Too short for a sentence, and yet the name was in it: who called is answered.
-        if (was && ev == Endpointer.Event.NONE && !endpointer.inSpeech() && named >= 0) { finishTurn(false); return; }
+        if (was && ev == Endpointer.Event.NONE && !endpointer.inSpeech() && (named >= 0 || mode == Mode.WAKE && doubtful())) { finishTurn(false); return; }
         if (ev == Endpointer.Event.END || ev == Endpointer.Event.TOO_LONG) { tooLong = ev == Endpointer.Event.TOO_LONG; finishTurn(!tooLong); tooLong = false; }
     }
 
-    /** The light detector knows every name and did not hear one. */
-    private boolean unnamed() { return mode == Mode.WAKE && named < 0 && spotter != null && spotterKnowsAll; }
+    /** The light detector knows every name and did not hear one, not even in doubt. While waiting for the name only an ear of this phone is ready. */
+    private boolean unnamed() { return mode == Mode.WAKE && named < 0 && spotter != null && spotterKnowsAll && !doubtful(); }
+    private boolean doubtful() { return maybeNamed && asr.ready(); }
 
     private boolean onlyName() { return named >= 0 && voicedAfterName < AFTER_NAME_MS; }
 
@@ -603,7 +607,7 @@ public final class Listener {
             // Only speech the owner started (button) and that already clearly matches can improve the profile.
             if (mode == Mode.PUSH_TO_TALK && adaptOwner && speakerGate.adapt(emb)) sink.onSpeakerAdapted(speakerGate);
             if (mode != Mode.PUSH_TO_TALK && d.speakerScore < speakerGate.threshold()) {
-                segmentLen = 0; heldText = null; heldTurn = null; heldForMs = 0; heldTotalMs = 0; holds = 0; named = -1;
+                segmentLen = 0; heldText = null; heldTurn = null; heldForMs = 0; heldTotalMs = 0; holds = 0; named = -1; maybeNamed = false;
                 d.failedAt = VoiceDiagnostics.Stage.SPEAKER;
                 d.reason = String.format(java.util.Locale.ROOT, "outra voz (escore %.2f < %.2f)", d.speakerScore, speakerGate.threshold());
                 ignore(d);
@@ -643,7 +647,7 @@ public final class Listener {
         d.addressed = addressed();
         heldTotalMs = 0; holds = 0;
         int name = named;
-        named = -1;
+        named = -1; maybeNamed = false;
         if (closed || mode == Mode.PAUSED) return;   // switched off or paused while this was being recognized
         if (name >= 0 && mode == Mode.WAKE) {      // called by the light detector: the conversation opens whatever comes of the request
             d.wakeScore = namedScore;
