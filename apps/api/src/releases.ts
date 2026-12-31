@@ -22,9 +22,13 @@ const arrived = (r: { parts: string }): number => { const p = parts(r); return A
 /** Certificado aceito para cada pacote. É público: está dentro de todo APK. Outro certificado não atualiza o aplicativo instalado. */
 const CERTS = 'tech.elonext.ai=83d622d4d5dfe863a9df56ed645c404360606044a9af91d621c85b1aa7cf79a5,tech.elonext.ai.homologacao=fbadd5b3231cad41519cdf119d9ddf2aef961229a377e3783e8ed265537b6aff';
 const MAIN = 'tech.elonext.ai', TEST = MAIN + '.homologacao', DESKTOP = 'tech.elonext.nexus', DESKTOP_TEST = DESKTOP + '.teste';
-/** No Android e no Windows, cada canal tem o seu pacote: o oficial só sai no Stable e o de teste, só no Beta. Nos outros é o mesmo nos dois. */
+/** Pacote de cada compilação. No Android e no Windows, a do ramo de teste é outro aplicativo. O ELONEXT oficial do Android sai primeiro no Beta, só para a conta de teste, e o mesmo arquivo passa ao Stable quando o dono promove. */
 export const packageOf = (platform: string, channel: string): string => (platform === 'android' ? channel === 'beta' ? TEST : MAIN : platform === 'windows' && channel === 'beta' ? DESKTOP_TEST : DESKTOP);
 const trial = (pack: string): boolean => pack === TEST || pack === DESKTOP_TEST;
+/** O ELONEXT oficial que ainda não foi para todos: só a conta de teste sabe que ele existe. */
+const early = (r: Row): boolean => r.package === MAIN && r.channel === 'beta';
+/** O que vem do computador que assina: o oficial do Android nunca vai direto para todos. */
+export const firstTo = (b: { platform: string; channel: string }): string => (b.platform === 'android' ? 'beta' : b.channel);
 const KEEP = 2, TYPES: Record<string, [string, string]> = { android: ['apk', 'application/vnd.android.package-archive'], windows: ['exe', 'application/octet-stream'], linux: ['deb', 'application/octet-stream'], macos: ['dmg', 'application/octet-stream'] };
 interface Row { id: string; platform: string; package: string; channel: string; version_code: number; version_name: string; size: number; sha256: string; cert_sha256: string; min_sdk: number; abis: string; notes: string; parts: string; status: string; downloads: number; created_at: number; published_at: number | null }
 const store = (e: Env): KV => { if (!e.HOT) throw new ApiError('unavailable', 'O armazenamento das versões não está ligado.'); return e.HOT; }, key = (v: Stored, i: number): string => { const h = hashes(v)[i]; return h ? 'chunk:' + h : `release:${v.id}:${i}`; }, count = (r: { size: number }): number => Math.ceil(r.size / PART);
@@ -33,10 +37,10 @@ export async function piece(e: Env, v: Stored, i: number): Promise<Uint8Array<Ar
 const view = (r: Row) => ({ id: r.id, platform: r.platform, package: r.package, channel: r.channel, version_code: r.version_code, version_name: r.version_name, size: r.size, sha256: r.sha256, cert_sha256: r.cert_sha256, min_sdk: r.min_sdk, abis: JSON.parse(r.abis) as string[], notes: r.notes, published_at: r.published_at, path: '/v1/updates/' + r.id });
 
 /** A versão mais nova que serve no aparelho. Quem está no Beta também recebe a Stable quando ela for mais nova. */
-export async function latest(e: Env, q: URLSearchParams): Promise<{ update: ReturnType<typeof view> | null }> {
+export async function latest(e: Env, q: URLSearchParams, tester = false): Promise<{ update: ReturnType<typeof view> | null }> {
   const platform = q.get('platform') ?? 'android', pack = q.get('package') ?? (platform === 'android' ? MAIN : DESKTOP), n = (k: string): number => { const v = Number(q.get(k) ?? 0); if (!Number.isSafeInteger(v) || v < 0) throw new ApiError('invalid_request', k + ' inválido.'); return v; }, code = n('version_code'), sdk = n('sdk'), abi = (q.get('abi') ?? '').split(',').filter(Boolean);
   if (!TYPES[platform]) throw new ApiError('invalid_request', 'platform inválido.');
-  const rows = await db.all<Row>(e, "SELECT * FROM releases WHERE platform=? AND package=? AND status='published' AND version_code>? AND (channel='stable' OR ?='beta') ORDER BY version_code DESC LIMIT 10", platform, pack, code, q.get('channel') ?? 'stable');
+  const rows = await db.all<Row>(e, "SELECT * FROM releases WHERE platform=? AND package=? AND status='published' AND version_code>? AND (channel='stable' OR ?='beta') ORDER BY version_code DESC LIMIT 10", platform, pack, code, pack === MAIN ? (tester ? 'beta' : 'stable') : q.get('channel') ?? 'stable');
   const fit = rows.find((r) => { const has = JSON.parse(r.abis) as string[]; return (!sdk || r.min_sdk <= sdk) && (!abi.length || !has.length || abi.some((a) => has.includes(a))); }); return { update: fit ? view(fit) : null };
 }
 
@@ -45,8 +49,8 @@ const open = (r: Row): boolean => r.status === 'published' && r.channel === 'sta
 /** Pedaços por dia. O KV gratuito lê 100 mil: 50 mil para as versões, uns 2.200 downloads do APK, e o resto fica para os pacotes e o uso. Cada endereço, uns 40. */
 const PERSON = 900, EVERYONE = 50_000;
 /** Entrega inteira ou a partir de um ponto. If-Range com outra soma recomeça: juntar metades de versões diferentes daria um arquivo quebrado. */
-export async function download(e: Env, who: string | null, id: string, r: Request, anyone = false): Promise<Response> {
-  const v = await load(e, id); if (anyone ? !open(v) : v.status !== 'published') throw new ApiError('not_found');
+export async function download(e: Env, who: string | null, id: string, r: Request, anyone = false, tester = who === null): Promise<Response> {
+  const v = await load(e, id); if (anyone ? !open(v) : v.status !== 'published' || early(v) && !tester) throw new ApiError('not_found');
   const [ext, type] = TYPES[v.platform]!, headers: Record<string, string> = { ...BASE_HEADERS, 'content-type': type, etag: `"${v.sha256}"`, 'accept-ranges': 'bytes', 'content-disposition': `attachment; filename="ELONEXT${trial(v.package) ? '-TESTE' : ''}.${ext}"` };
   const at = rangeOf(r, v); if (!at) return new Response(null, { status: 416, headers: { ...headers, 'content-range': `bytes */${v.size}` } });
   // Conta por pedaço lido: retomar um download cortado gasta só o que falta. A ordem protege o teto do dia: versão que não existe, trecho inválido e endereço que já passou do limite não gastam os downloads de todos.
@@ -76,7 +80,7 @@ export const published = async (e: Env) => ({
   last_codes: Object.fromEntries((await db.all<{ package: string; code: number }>(e, "SELECT package,MAX(version_code) code FROM releases WHERE status<>'uploading' GROUP BY package ORDER BY package")).map((r) => [r.package, r.code])),
 });
 /** As somas de cada pedaço: o aparelho reaproveita os que já tem instalados e baixa só os outros. */
-export async function pieces(e: Env, id: string, anyone: boolean): Promise<{ size: number; sha256: string; part_size: number; hashes: string[] }> { const v = await load(e, id); if (anyone ? !open(v) : v.status !== 'published') throw new ApiError('not_found'); return { size: v.size, sha256: v.sha256, part_size: PART, hashes: hashes(v) }; }
+export async function pieces(e: Env, id: string, anyone: boolean, tester = false): Promise<{ size: number; sha256: string; part_size: number; hashes: string[] }> { const v = await load(e, id); if (anyone ? !open(v) : v.status !== 'published' || early(v) && !tester) throw new ApiError('not_found'); return { size: v.size, sha256: v.sha256, part_size: PART, hashes: hashes(v) }; }
 export const listReleases = async (e: Env) => ({ certs: Object.fromEntries((e.ANDROID_CERTS || CERTS).split(',').map((x) => x.split('='))), items: (await db.all<Row>(e, 'SELECT * FROM releases ORDER BY created_at DESC,version_code DESC LIMIT 50')).map((r) => ({ ...view(r), status: r.status, downloads: r.downloads, created_at: r.created_at })) });
 export async function begin(e: Env, b: { platform: string; channel: string; size: number; sha256: string; notes?: string; version_name?: string; hashes?: string[] }): Promise<{ id: string; part_size: number; have: number[] }> {
   store(e); if (b.platform !== 'android' && !b.version_name) throw new ApiError('invalid_request', 'Informe a versão do instalador, como 0.2.0.');
@@ -117,7 +121,7 @@ export async function changeRelease(e: Env, id: string, action: 'publish' | 'wit
   if (action === 'withdraw') { if (v.status !== 'published') throw new ApiError('conflict', 'Só uma versão publicada pode ser retirada.'); await db.run(e, "UPDATE releases SET status='withdrawn' WHERE id=?", id); await audit(e, 'administrador', 'retirar versão', v.version_name, v.sha256); return { ok: true }; }
   if (action === 'promote') {   // o mesmo arquivo, já provado no Beta: nada é enviado de novo
     // Beta do Windows de antes da separação também fica de fora: não passou pela conferência de assinatura do Stable.
-    if (trial(v.package) || packageOf(v.platform, 'beta') !== packageOf(v.platform, 'stable')) throw new ApiError('invalid_request', 'O ELONEXT TESTE não vira a versão oficial: é outro aplicativo. Publique o ELONEXT no canal Stable.');
+    if (trial(v.package) || v.package !== MAIN && packageOf(v.platform, 'beta') !== packageOf(v.platform, 'stable')) throw new ApiError('invalid_request', 'O ELONEXT TESTE não vira a versão oficial: é outro aplicativo. Publique o ELONEXT no canal Stable.');
     const ok = await db.all(e, "UPDATE releases SET channel='stable',published_at=?2 WHERE id=?1 AND status='published' AND channel='beta' AND NOT EXISTS (SELECT 1 FROM releases x WHERE x.platform=?3 AND x.package=?4 AND x.channel='stable' AND x.status='published' AND x.version_code>=?5) RETURNING id", id, now(), v.platform, v.package, v.version_code);
     if (!ok.length) throw new ApiError('conflict', 'Só uma versão Beta publicada, mais nova que a Stable, pode ser promovida.'); await audit(e, actor, 'promover versão', v.version_name, v.sha256); return { ok: true };
   }
@@ -145,7 +149,7 @@ async function inspect(e: Env, v: Row): Promise<Partial<Row>> {
   try { a = await readApk(read, v.size); } catch (x) { if (x instanceof ApiError) throw x; throw new ApiError('invalid_request', x instanceof Error ? x.message : 'APK inválido.'); }
   const wanted = new Map((e.ANDROID_CERTS || CERTS).split(',').map((x) => x.split('=') as [string, string])).get(a.package);
   if (!wanted) throw new ApiError('invalid_request', `O pacote ${a.package} não é do ELONEXT.`);
-  if (a.package !== packageOf('android', v.channel)) throw new ApiError('invalid_request', a.package === TEST ? 'Este arquivo é o ELONEXT TESTE. Ele só pode ser publicado no canal Beta.' : 'Este arquivo é o ELONEXT oficial. Ele só pode ser publicado no canal Stable; no Beta vai o ELONEXT TESTE.');
+  if (a.package === TEST && v.channel !== 'beta') throw new ApiError('invalid_request', 'Este arquivo é o ELONEXT TESTE. Ele só pode ser publicado no canal Beta.');
   if (!a.certs.length) throw new ApiError('invalid_request', 'Este APK está sem assinatura. Assine com a chave oficial antes de publicar.');
   if (a.certs.length !== 1 || a.certs[0] !== wanted) throw new ApiError('invalid_request', 'O certificado não é o oficial: este APK não atualizaria o aplicativo instalado.'); if (a.debuggable && a.package === MAIN) throw new ApiError('invalid_request', 'Este APK é de depuração. Publique a versão release.');
   return { package: a.package, version_code: a.version_code, version_name: a.version_name, cert_sha256: a.certs[0]!, min_sdk: a.min_sdk, abis: JSON.stringify(a.abis) };

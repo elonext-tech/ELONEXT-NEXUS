@@ -23,35 +23,24 @@ $OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $cp = "$Pasta/apksigner.jar$([IO.Path]::PathSeparator)$Pasta/assinador.jar"
 function Assinador { $input | & $java -Xmx768m -cp $cp Assinador @args; if ($LASTEXITCODE -ne 0) { throw "Parou no passo '$($args[0])'. Nada foi publicado." } }
 
-"1 de 4. Digite a senha da chave. Ela nao aparece na tela e fica protegida pelo seu login do Windows."
+"1 de 3. Digite a senha da chave. Ela nao aparece na tela e fica protegida pelo seu login do Windows."
 $senha = if ($Teste) { ConvertTo-SecureString $env:ELX_TESTE_SENHA -AsPlainText -Force } else { Read-Host "Senha" -AsSecureString }
 $aberta = (New-Object System.Management.Automation.PSCredential "x", $senha).GetNetworkCredential().Password
 @($Chave, $Alias, $aberta) | Assinador conferir
 $aberta = $null
 $senha | ConvertFrom-SecureString | Set-Content "$Pasta/senha.dat" -Encoding ascii
 
-"2 de 4. Guardando os modelos do ultimo APK completo, para enviar so o que mudar."
-if (-not $Base) {
-    $achei = Get-ChildItem $PSScriptRoot, "$HOME/Downloads", "$HOME/Desktop" -Recurse -File -Filter "ELONEXT*.apk" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 200MB } | Sort-Object LastWriteTime | Select-Object -Last 1
-    if ($achei) { $Base = $achei.FullName }
-}
-if (-not $Base) {
-    $adb = @("$HOME/android-build/sdk/platform-tools/adb.exe", "$env:LOCALAPPDATA/Android/Sdk/platform-tools/adb.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-    $local = if ($adb) { & $adb shell pm path tech.elonext.ai | Select-Object -First 1 }
-    if (-not $local) { throw "Nao achei o APK completo. Informe com -Base, ou conecte o celular com o ELONEXT instalado." }
-    & $adb pull ($local -replace "^package:", "").Trim() "$Pasta/base.apk"; $Base = "$Pasta/base.apk"
-}
-Assinador preparar $Base "$Pasta/versoes"
-if ($Base -eq "$Pasta/base.apk") { Remove-Item $Base }
+# O APK ja vem completo do GitHub. -Base so serve para assinar compilacao anterior a 0.22.0, que nao trazia os modelos.
+if ($Base) { Assinador preparar $Base "$Pasta/versoes" }
 
-"3 de 4. Autorize este computador: abra $Servidor/admin, entre com o Google, va em Versoes e digite o codigo:"
+"2 de 3. Autorize este computador: abra $Servidor/admin, entre com o Google, va em Versoes e digite o codigo:"
 $credencial = Assinador parear $Servidor "Notebook"
 $credencial | Assinador esperar $Servidor
 ConvertTo-SecureString $credencial -AsPlainText -Force | ConvertFrom-SecureString | Set-Content "$Pasta/credencial.dat" -Encoding ascii
 $credencial = $null
 @{ java = $java; chave = $Chave; alias = $Alias; servidor = $Servidor } | ConvertTo-Json | Set-Content "$Pasta/config.json" -Encoding utf8
 
-"4 de 4. Ligando a verificacao a cada 30 minutos, enquanto o Windows estiver com a sua sessao aberta."
+"3 de 3. Ligando a verificacao a cada 30 minutos, enquanto o Windows estiver com a sua sessao aberta."
 if ($windows) {
     # conhost --headless: sem janela piscando na tela.
     $acao = New-ScheduledTaskAction -Execute "conhost.exe" -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Pasta/rodar.ps1`""
@@ -61,4 +50,4 @@ if ($windows) {
 }
 "Pronto. Conferindo agora se ha versao esperando assinatura."
 & "$Pasta/rodar.ps1"
-"Daqui em diante as versoes chegam pelo proprio ELONEXT. Registro: $Pasta/versoes/registro.txt"
+"Daqui em diante cada versao aprovada chega sozinha a conta de teste. Para liberar a todos, use o painel, em Versoes. Registro: $Pasta/versoes/registro.txt"

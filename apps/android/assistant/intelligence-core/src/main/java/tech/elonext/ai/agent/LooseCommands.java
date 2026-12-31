@@ -301,7 +301,8 @@ public final class LooseCommands {
         if ((m = PLAY.matcher(t)).matches() && leftover(m.group(1))) return DeviceCommands.of(Kind.MEDIA, "action", "play");
         if ((m = ARTIST.matcher(t)).matches()) {
             String who = (m.group(1) != null ? m.group(1) : m.group(2)).replaceFirst("(?: (?:ai|agora|por favor|para mim))+$", "");
-            if (properName(who)) return DeviceCommands.of(Kind.MEDIA_SEARCH, "app", "youtube_music", "query", who, "play", "true");
+            // "uma música do Zé Neto" says it is music: the name may be made of everyday words.
+            if (properName(who) || m.group(1) != null && !who.matches("(?:meu|minha|celular|telefone|computador|pc|carro|fundo|novo|outr[ao]|antes|sempre|ontem|hoje|vizinh[ao])\\b.*")) return DeviceCommands.of(Kind.MEDIA_SEARCH, "app", "youtube_music", "query", who, "play", "true");
         }
         return null;
     }

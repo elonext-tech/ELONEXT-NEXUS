@@ -40,6 +40,30 @@ class UniversalPhrasesTest {
         runs("OPEN_APP:com.whatsapp", "abre o zap", "IT, zap", "abre o zapzap pra mim");
     }
 
+    /** Heard in the owner's videos and in a probe of 130 spoken orders: each of these was refused or done wrong. */
+    @Test void spokenOrdersThatWereMisread() {
+        runs("TIMER {seconds=600}", "coloca um alarme pra daqui 10 minutos", "alarme daqui a 10 minutos");
+        runs("TIMER {seconds=7200}", "me acorda daqui a duas horas");
+        runs("ALARM {hour=10, minute=00}", "coloca um alarme pras 10");
+        runs("CHAT {app=whatsapp, name=Maria, text=oi}", "manda oi pra Maria no whatsapp", "manda um oi pra Maria no zap rapidão", "manda mensagem pra Maria no whatsapp dizendo oi");
+        runs("MEDIA_SEARCH {app=youtube_music, query=Zé Neto, play=true}", "toca Zé Neto", "quero ouvir Zé Neto");
+        runs("MEDIA_SEARCH {app=youtube_music, query=zé neto, play=true}", "toca uma música do zé neto");
+        runs("MEDIA_SEARCH {app=spotify, query=Ana Castela, play=true}", "toca Ana Castela no spotify");
+        runs("MEDIA {action=play}", "toca música", "toca a música", "coloca música");
+        runs("VOLUME {direction=up}", "tira do silencioso");
+        runs("STATUS {what=battery}", "tá quanto minha bateria", "como tá minha bateria");
+        runs("NOTICES {action=read, messages=false}", "o que chegou aí");
+        runs("SCREEN {screen=Início}", "vai pra tela inicial");
+        assertTrue(asks("lembrete comprar pão às 18h").startsWith("Lembrete criado: comprar pão"));
+        assertTrue(asks("bloqueia a tela").contains("botão de ligar")); assertTrue(asks("limpa as notificações").contains("Limpar tudo"));
+        assertTrue(asks("boa noite").startsWith("Boa noite")); assertTrue(asks("fala comigo").contains("ajudar"));
+        assertTrue(asks("manda uma foto pra Maria no whatsapp").contains("Ainda não sei"));
+    }
+
+    @Test void sayingTheOwnNameIsEnoughToBeKnownByIt() {
+        assertTrue(asks("me chamo Ana Paula").contains("Ana Paula")); assertTrue(asks("qual é o meu nome").contains("Ana Paula"));
+    }
+
     @Test void informalQuestionsAreAnswered() {
         for (String s : new String[] {"q q é ia", "que que é IA", "o que é ia?", "oq é ia"}) {
             String t = asks(s);

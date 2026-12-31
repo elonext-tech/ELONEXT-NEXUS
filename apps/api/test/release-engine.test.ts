@@ -7,7 +7,7 @@ import { Nexus, ORIGIN, empty } from './harness.ts';
 const OFFICIAL = Buffer.from('certificado-oficial-de-teste'), TRIAL = Buffer.from('certificado-de-homologacao'), MAIN = 'tech.elonext.ai', TEST = MAIN + '.homologacao', PART = 2 << 20, REF = 'refs/heads/main', FLOW = 'elonext-tech/ELONEXT-NEXUS/.github/workflows/versao-android.yml@' + REF;
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 let n: Nexus; afterEach(() => n?.stop());
-const start = async () => { n = await Nexus.start({ ANDROID_CERTS: `${MAIN}=${sha(OFFICIAL)},${TEST}=${sha(TRIAL)}` }); n.net = (u) => (u.hostname === 'token.actions.githubusercontent.com' ? { json: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'g1' }] } } : empty); };
+const start = async () => { n = await Nexus.start({ FLAGS_TTL_MS: '0', ANDROID_CERTS: `${MAIN}=${sha(OFFICIAL)},${TEST}=${sha(TRIAL)}` }); n.net = (u) => (u.hostname === 'token.actions.githubusercontent.com' ? { json: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'g1' }] } } : empty); };
 const raw = async (method: string, path: string, body: Buffer | undefined, headers: Record<string, string>) => { const r = await n.mf.dispatchFetch(ORIGIN + path, { method, body, headers } as any); return { status: r.status, body: Buffer.from(await r.arrayBuffer()) }; };
 const cut = (f: Buffer) => Array.from({ length: Math.ceil(f.length / PART) }, (_, i) => f.subarray(i * PART, (i + 1) * PART));
 const oidc = (o: object = {}, key = privateKey) => { const t = Math.floor(Date.now() / 1000), b = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url'), m = `${b({ alg: 'RS256', kid: 'g1' })}.${b({ iss: 'https://token.actions.githubusercontent.com', aud: ORIGIN, exp: t + 300, nbf: t - 5, repository_id: '1515089211', ref: REF, event_name: 'push', runner_environment: 'github-hosted', job_workflow_ref: FLOW, sha: 'c'.repeat(40), ...o })}`; return `${m}.${sign('RSA-SHA256', Buffer.from(m), key).toString('base64url')}`; };
@@ -23,6 +23,9 @@ const WIN = 'elonext-tech/ELONEXT-NEXUS/.github/workflows/versao-computador.yml@
 /** O instalador sai do Actions e só depois o assinador o publica. Sem `built`, é uma credencial roubada enviando outro arquivo. */
 const setup = async (token: string, version_name: string, channel: string, built = true) => { const exe = Buffer.from('MZ' + version_name), ref = channel === 'beta' ? WORK : REF; if (built) expect((await n.call('POST', '/v1/builds', build(exe, { platform: 'windows', version_name, version_code: desktopCode(version_name) }), { token: oidc({ repository_id: '1515089211', ref, job_workflow_ref: WIN + ref }) })).status).toBe(200); const r = await n.call('POST', '/v1/publisher/releases', { platform: 'windows', channel, size: exe.length, sha256: sha(exe), hashes: [sha(exe)], version_name }, { token }); await raw('PUT', `/v1/publisher/releases/${r.json.id}?part=0`, exe, { authorization: 'Bearer ' + token, 'x-sha256': sha(exe) }); return n.call('POST', '/v1/publisher/releases/' + r.json.id, { action: 'publish' }, { token }); };
 const WORK = 'refs/heads/claude/intelligent-wright-0x9t47', working = () => oidc({ ref: WORK, job_workflow_ref: FLOW.replace(REF, WORK) });
+
+/** O oficial chega só à conta de teste; aqui o dono já o liberou para todos. */
+const toAll = async (h: Record<string, string>, id: string): Promise<void> => { const r = await n.call('POST', '/admin/v1/releases/' + id, { action: 'promote' }, { headers: h }); expect(r.status, r.text).toBe(200); };
 
 describe('assinador', () => {
   test('só vale depois que o dono aprova o código, e deixa de valer quando é retirado', async () => {
@@ -42,7 +45,7 @@ describe('assinador', () => {
     await start(); const { h, token } = await paired(), a = signed({ code: 1802, padding: 2 * PART }), one = await send(token, a); expect(one.r.status, one.r.text).toBe(200); expect(one.sent).toBe(3);
     const same = cut(a).map(sha), begin = await n.call('POST', '/v1/publisher/releases', { platform: 'windows', version_name: '0.1.0', channel: 'beta', size: a.length, sha256: sha(a), hashes: same }, { token }); await n.call('POST', '/v1/builds', build(a, { platform: 'windows', version_name: '0.1.0', version_code: desktopCode('0.1.0') }), { token: oidc({ repository_id: '1515089211', ref: WORK, job_workflow_ref: WIN + WORK }) }); expect(begin.json.have).toEqual([0, 1, 2]); const beta = await n.call('POST', '/v1/publisher/releases/' + begin.json.id, { action: 'publish' }, { token }); expect(beta.status, beta.text).toBe(200);
     const keys = async () => (await (await n.mf.getKVNamespace('HOT')).list({ prefix: 'chunk:' })).keys.length, total = await keys(); expect(total).toBe(new Set(same).size);
-    for (const x of ['withdraw', 'discard']) await n.call('POST', '/admin/v1/releases/' + begin.json.id, { action: x }, { headers: h }); expect(await keys()).toBe(total); expect(sha((await raw('GET', '/v1/downloads/' + one.r.json.release.id, undefined, {})).body)).toBe(sha(a));
+    for (const x of ['withdraw', 'discard']) await n.call('POST', '/admin/v1/releases/' + begin.json.id, { action: x }, { headers: h }); expect(await keys()).toBe(total); expect(sha((await raw('GET', '/admin/v1/releases/' + one.r.json.release.id, undefined, h)).body)).toBe(sha(a));
     for (const x of ['withdraw', 'discard']) await n.call('POST', '/admin/v1/releases/' + one.r.json.release.id, { action: x }, { headers: h }); expect(await keys()).toBe(0);
   });
   test('a central só diz que já tem um pedaço conferido, nunca um só anunciado', async () => { await start(); const { token } = await paired(), body = { platform: 'android', channel: 'stable', size: 10, sha256: 'a'.repeat(64), hashes: ['b'.repeat(64)] }; await n.call('POST', '/v1/publisher/releases', body, { token }); expect((await n.call('POST', '/v1/publisher/releases', body, { token })).json.have).toEqual([]); });
@@ -99,7 +102,7 @@ describe('compilação vinda do GitHub', () => {
 
 describe('página oficial e promoção', () => {
   test('qualquer pessoa vê e baixa o que está publicado, sem conta; o resto não aparece', async () => {
-    await start(); const { h, token } = await paired(), f = signed({ code: 1802, padding: PART }), { r } = await send(token, f), id = r.json.release.id, list = (await n.call('GET', '/v1/downloads')).json.items; expect(list).toHaveLength(1); expect(list[0]).toMatchObject({ version_name: r.json.release.version_name, sha256: sha(f) }); expect(JSON.stringify(list)).not.toContain('downloads":');
+    await start(); const { h, token } = await paired(), f = signed({ code: 1802, padding: PART }), { r } = await send(token, f), id = r.json.release.id; await toAll(h, id); const list = (await n.call('GET', '/v1/downloads')).json.items; expect(list).toHaveLength(1); expect(list[0]).toMatchObject({ version_name: r.json.release.version_name, sha256: sha(f) }); expect(JSON.stringify(list)).not.toContain('downloads":');
     const p = (await n.call('GET', `/v1/updates/${id}/pieces`)).json; expect(p).toEqual({ size: f.length, sha256: sha(f), part_size: PART, hashes: cut(f).map(sha) }); expect(sha((await raw('GET', '/v1/downloads/' + id, undefined, {})).body)).toBe(sha(f));
     await n.call('POST', '/admin/v1/releases/' + id, { action: 'withdraw' }, { headers: h }); expect((await n.call('GET', '/v1/downloads')).json.items).toEqual([]); expect((await raw('GET', '/v1/downloads/' + id, undefined, {})).status).toBe(404); expect((await n.call('GET', `/v1/updates/${id}/pieces`)).status).toBe(404);
   });
@@ -112,19 +115,30 @@ describe('página oficial e promoção', () => {
 });
 
 describe('teste separado do oficial', () => {
-  test('cada pacote só entra no seu canal, e o de teste nunca é promovido', async () => {
+  test('o aplicativo de teste nunca é promovido', async () => {
     await start(); const { h, token } = await paired(), no = async (f: Buffer, channel: string, why: string) => { const { r } = await send(token, f, channel); expect(r.status).toBe(400); expect(r.json.detail).toContain(why); };
-    await no(trial({ code: 1802 }), 'stable', 'ELONEXT TESTE. Ele só pode ser publicado no canal Beta'); await no(signed({ code: 1802 }), 'beta', 'ELONEXT oficial. Ele só pode ser publicado no canal Stable'); await no(trial({ code: 1802, certs: [OFFICIAL] }), 'beta', 'certificado');
+    await no(trial({ code: 1802, certs: [OFFICIAL] }), 'beta', 'certificado');
     const { r } = await send(token, trial({ code: 1802 }), 'beta'); expect(r.status, r.text).toBe(200); expect(r.json.release).toMatchObject({ package: TEST, channel: 'beta', cert_sha256: sha(TRIAL) });
     const up = await n.call('POST', '/admin/v1/releases/' + r.json.release.id, { action: 'promote' }, { headers: h }); expect(up.status).toBe(400); expect(up.json.detail).toContain('não vira a versão oficial'); expect((await n.sql('SELECT channel FROM releases WHERE package=?', TEST))[0]).toEqual({ channel: 'beta' });
   });
   test('de fora, a versão de teste não existe; o dono e o aparelho com conta baixam', async () => {
-    await start(); const { h, token } = await paired(), d = await n.device(), f = trial({ code: 1850 }), id = (await send(token, f, 'beta')).r.json.release.id, win = (await setup(token, '0.1.3', 'beta')).json.release.id; await send(token, signed({ code: 1802 }));
+    await start(); const { h, token } = await paired(), d = await n.device(), f = trial({ code: 1850 }), id = (await send(token, f, 'beta')).r.json.release.id, win = (await setup(token, '0.1.3', 'beta')).json.release.id; await toAll(h, (await send(token, signed({ code: 1802 }))).r.json.release.id);
     const out = await n.call('GET', '/v1/downloads'); expect(out.json.items.map((x: any) => x.package)).toEqual([MAIN]); expect(out.json.last_codes).toEqual({ [MAIN]: 1802, [TEST]: 1850, 'tech.elonext.nexus.teste': desktopCode('0.1.3') }); expect(out.text).not.toContain(id);
     expect((await n.call('GET', '/v1/updates?platform=windows&package=tech.elonext.nexus.teste&channel=beta&version_code=1', undefined, { token: d.token })).json.update).toMatchObject({ id: win, package: 'tech.elonext.nexus.teste', channel: 'beta' }); expect((await n.call('GET', '/v1/updates?platform=windows&channel=beta&version_code=1', undefined, { token: d.token })).json.update, 'o oficial nunca recebe o de teste').toBeNull();
     for (const x of [id, win]) for (const p of [`/v1/downloads/${x}`, `/v1/updates/${x}/pieces`]) expect((await n.call('GET', p)).status, p).toBe(404); expect((await n.call('GET', '/v1/updates/' + id)).status).toBe(401);
     const q = (channel: string, code = 1) => n.call('GET', `/v1/updates?platform=android&package=${TEST}&channel=${channel}&version_code=${code}&sdk=36&abi=arm64-v8a`, undefined, { token: d.token }); expect((await q('beta')).json.update).toMatchObject({ id, package: TEST, version_code: 1850 }); expect((await q('beta', 1850)).json.update).toBeNull(); expect((await q('stable')).json.update).toBeNull();
     expect(sha((await raw('GET', '/v1/updates/' + id, undefined, { authorization: 'Bearer ' + d.token })).body)).toBe(sha(f)); expect((await n.call('GET', `/v1/updates/${id}/pieces`, undefined, { token: d.token })).json.sha256).toBe(sha(f)); expect(sha((await raw('GET', '/admin/v1/releases/' + id, undefined, h)).body)).toBe(sha(f));
+  });
+  test('o oficial assinado chega só à conta de teste, e a todos só quando o dono promove', async () => {
+    await start(); const { h, token } = await paired(), f = signed({ code: 1802, padding: PART }), other = await n.device(), mine = await n.device();
+    await n.sql("UPDATE accounts SET firebase_uid='dono' WHERE id=(SELECT account_id FROM devices WHERE id=?)", mine.device_id); await n.sql("INSERT INTO flags(key,value) VALUES('beta.uid',?)", 'a'.repeat(16) + ':dono');
+    const { r } = await send(token, f), id = r.json.release.id; expect(r.json.release, 'o assinador pede Stable').toMatchObject({ package: MAIN, channel: 'beta' });
+    const q = async (t: string, channel = 'stable') => (await n.call('GET', `/v1/updates?platform=android&package=${MAIN}&channel=${channel}&version_code=1&sdk=36&abi=arm64-v8a`, undefined, { token: t })).json.update, get = (t: string, path: string) => raw('GET', path, undefined, t ? { authorization: 'Bearer ' + t } : {});
+    const out = await n.call('GET', '/v1/downloads'); expect(out.json.items).toEqual([]); expect(out.text).not.toContain(id); expect(await q(other.token)).toBeNull(); expect(await q(other.token, 'beta'), 'pedir o Beta não abre').toBeNull();
+    for (const t of ['', other.token]) for (const p of [`/v1/downloads/${id}`, `/v1/updates/${id}/pieces`]) expect((await get(t, p)).status, p).toBe(404); expect((await get(other.token, '/v1/updates/' + id)).status).toBe(404); expect((await get(mine.token, '/v1/downloads/' + id)).status).toBe(404);
+    expect(await q(mine.token)).toMatchObject({ id, channel: 'beta', version_code: 1802 }); expect(sha((await get(mine.token, '/v1/updates/' + id)).body)).toBe(sha(f)); expect((await get(mine.token, `/v1/updates/${id}/pieces`)).status).toBe(200);
+    expect((await n.call('POST', '/v1/publisher/releases/' + id, { action: 'promote' }, { token })).status, 'quem assina não libera').toBe(400);
+    await toAll(h, id); expect(await q(other.token)).toMatchObject({ id, channel: 'stable' }); expect(sha((await get('', '/v1/downloads/' + id)).body)).toBe(sha(f));
   });
   test('last_codes lembra o número de versão retirada, para ninguém repeti-lo', async () => {
     await start(); const { h, token } = await paired(), id = (await send(token, signed({ code: 1802 }))).r.json.release.id; await n.call('POST', '/admin/v1/releases/' + id, { action: 'withdraw' }, { headers: h }); expect((await n.call('GET', '/v1/downloads')).json).toEqual({ items: [], last_codes: { [MAIN]: 1802 } });

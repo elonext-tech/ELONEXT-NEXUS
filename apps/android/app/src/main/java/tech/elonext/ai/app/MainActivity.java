@@ -743,12 +743,19 @@ public final class MainActivity extends Activity {
         withMic(() -> {
             if (!core.voice().canBeCalled()) callNeedsPack();
             else if (core.voice().pausedByOwner()) core.voice().resume();
-            else { VoiceService.start(this, false); Launcher.offer(this, core.prefs); Reminders.ask(this); }
+            else { VoiceService.start(this, false); Launcher.offer(this, core.prefs); Reminders.ask(this); teachName(); }
         });
     }
 
     /** Honest about what this phone does today: a name that did not come ready is heard by the owner's recording or by the pack. */
     void callNeedsPack() { Ui.confirm(this, "Chamar pelo nome", VoiceStack.CALL_NEEDS_PACK, "Gravar o nome", () -> show(WakeNamesScreen.SCREEN)); }
+    /** The other names may work while the one the owner chose does not: it is said at once, not found out by calling in vain. */
+    boolean teachName() {
+        String n = core.assistantName();
+        if (!core.voice().howCalled(n).isEmpty()) return false;
+        Ui.confirm(this, "Ensinar o nome “" + n + "”", "Para eu atender por “" + n + "”, grave o nome 3 vezes. Leva uns 15 segundos e o som não é guardado.", "Gravar o nome", () -> show(WakeNamesScreen.SCREEN));
+        return true;
+    }
 
     boolean hasMic() { return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED; }
 
@@ -1415,6 +1422,7 @@ public final class MainActivity extends Activity {
                     Launcher.offer(this, core.prefs);
                     Reminders.ask(this);     // without it, the offer to listen again would not appear either
                     voiceState.setText("Ligando o microfone…");
+                    teachName();
                 });
             })));
         col.addView(Ui.listRow(this, R.drawable.ic_mic, "Nomes que me chamam", WakeNamesScreen.summary(vs), v -> show(WakeNamesScreen.SCREEN)));
@@ -1433,7 +1441,7 @@ public final class MainActivity extends Activity {
     private static String howHeard(VoiceStack vs) {
         if (vs.recognitionInstalled()) return "Sem internet. O som fica no celular.";
         tech.elonext.ai.voice.EarLadder.Ear e = vs.ears.first(true);
-        Boolean phone = e == null || "nexus".equals(e.id()) ? vs.phoneEars.turnBy() : Boolean.valueOf(e.local());
+        Boolean phone = e == null ? vs.phoneEars.turnBy() : "nexus".equals(e.id()) ? null : (Boolean) e.local();
         if (phone != null) return phone ? "Com o reconhecimento do Android, sem o som sair do celular." : "Com o reconhecimento do celular, que pode usar a internet. Você autorizou.";
         return e != null ? "Pela NEXUS, só o pedido que você faz. Você autorizou." : "Ainda não consigo: " + vs.whyDeaf() + ".";
     }
@@ -2951,6 +2959,7 @@ public final class MainActivity extends Activity {
             core.ai.setPersonality(n);
             if (!n.assistantName.equals(p.assistantName)) core.answersTo(n.assistantName);
             toast("Personalidade salva.");
+            if (!n.assistantName.equals(p.assistantName)) teachName();
         })));
         // T33: o que mudou pela conversa ("responda mais curto"), com volta ao estilo anterior.
         List<String> changes = core.ai.styleChanges();

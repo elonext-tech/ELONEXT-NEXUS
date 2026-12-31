@@ -83,6 +83,21 @@ class EarLadderTest {
         assertEquals("oi", hear(), "sozinho, volta a tentar");
     }
 
+    @Test void whoCouldNotHearGoesLastForADayAlsoAfterClosing() {
+        java.util.Map<String, Long> kept = new java.util.HashMap<>();
+        ladder.keeps((id, ms) -> { if (ms > 0) kept.put(id, ms); else kept.remove(id); });
+        pack.missing = "não há"; phone.says = "";
+        assertEquals("texto", hear()); now += EarLadder.MAX_REST_MS * 2; assertEquals("texto", hear());
+        assertEquals(EarLadder.DEAF_MS, kept.get("celular"));
+        ladder.refresh(); now += EarLadder.MAX_REST_MS * 2; int before = phone.calls;
+        assertEquals("nexus", ladder.first(true).id(), "a rede mudar não o faz ouvir"); hear(); assertEquals(before, phone.calls);
+        nexus.fails = new EarLadder.Unheard("sem conexão", false); phone.says = "oi";
+        assertEquals("oi", hear(), "sem os outros, ainda é tentado"); assertTrue(kept.isEmpty(), "ouviu: volta à frente");
+        EarLadder reopened = new EarLadder(() -> true, () -> now, pack, phone, nexus);
+        reopened.deaf("celular", 3_600_000); assertEquals("nexus", reopened.first(true).id());
+        now += 3_600_001; assertEquals("celular", reopened.first(true).id());
+    }
+
     @Test void nothingFromEveryoneIsNotAFault() {
         pack.says = phone.says = nexus.says = "";
         assertEquals("", hear());

@@ -211,7 +211,9 @@ final class VoiceStack {
         states = core.background;
         phoneEars = new PhoneEars(core.context, prefs);
         ears = new EarLadder(this::toUs, android.os.SystemClock::elapsedRealtime, pack, phoneEars.ear(true), phoneEars.ear(false),
-            new tech.elonext.ai.nexus.NexusEar(() -> core.nexus.client, () -> Nexus.voiceAllowed(prefs)));
+            new tech.elonext.ai.nexus.NexusEar(() -> core.nexus.client, () -> Nexus.voiceAllowed(prefs), core::online));
+        for (String k : prefs.getAll().keySet()) if (k.startsWith(DEAF)) ears.deaf(k.substring(DEAF.length()), prefs.getLong(k, 0) - System.currentTimeMillis());
+        ears.keeps((id, ms) -> { if (ms > 0) prefs.edit().putLong(DEAF + id, System.currentTimeMillis() + ms).apply(); else prefs.edit().remove(DEAF + id).apply(); });
         phoneEars.changed = ears::refresh;
         phoneEars.names = this::spokenNames;
         core.ioThread.execute(this::checkPhone);
@@ -395,9 +397,15 @@ final class VoiceStack {
     void earsChanged() { pack.checkedAt = 0; ears.refresh(); core.ioThread.execute(this::checkPhone); }
     private void checkPhone() { try { phoneEars.check(4_000); } catch (RuntimeException e) { core.ai.audit.record("voice", "app", "reconhecimento do Android não respondeu: " + e.getClass().getSimpleName()); } }
 
-    /** The recognizer of the phone takes the turn with its own microphone: nobody better can hear, and this one can. */
+    /** A recognizer that did not hear what another understood, and until when it goes last. */
+    private static final String DEAF = "voice_deaf:";
+
+    /**
+     * The recognizer of the phone takes the turn with its own microphone, only when nobody can hear the sound ELONEXT captures.
+     * That sound is lost if it understands nothing; the captured one still goes to the next, and to the central at the end.
+     */
     private Boolean liveBy() {
-        if (installed(VAD) != null) { EarLadder.Ear e = ears.first(true); if (e != null && !"nexus".equals(e.id())) return null; }
+        if (installed(VAD) != null && ears.first(true) != null) return null;
         return phoneEars.turnBy();
     }
 
