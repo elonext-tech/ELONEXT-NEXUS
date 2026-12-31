@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.22.4
+
+- Todo nome pode ser gravado três vezes, para acertar mais com a sua voz.
+- Um nome novo ainda sem gravação não desliga mais a escuta dos outros nomes.
+- Microfone que trava ou é tomado por outro aplicativo é percebido e reaberto. Com o assistente ativado, as tentativas seguem por cerca de 16 minutos antes de desistir.
+- Sala silenciosa não aparece mais como "microfone mudo".
+- O aviso "Diga …" mostra só os nomes que despertam de verdade.
+- Entende "cê abre o zap pra mim?", "tá abre o ff", "liga a lanterna pra mim, tá" e "cê me acorda às 6?". Nome de pessoa com "zap" fica como foi dito.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.3
 
 - "Quinze para as oito" marca 7h45; antes marcava 15h. "Meio-dia e meia" marca 12h30.
