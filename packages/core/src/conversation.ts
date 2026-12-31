@@ -4,6 +4,9 @@ const REPLIES: Array<[RegExp, string]> = [
   [/^(?:oi|ola|opa|e ai|eai|salve|hey|hello|hi)(?: elonext)?$/, 'Oi! O que você precisa?'],
   [/^bom dia$/, 'Bom dia!'], [/^boa tarde$/, 'Boa tarde!'], [/^boa noite$/, 'Boa noite!'],
   [/^(?:muito )?(?:obrigad[oa]|valeu|agradeco)(?: elonext)?$/, 'De nada!'], [/^(?:tchau|ate logo|ate mais|falou)$/, 'Até logo!'],
+  // Agradecer e se despedir juntos: "beleza, obrigado, até mais". Não gasta modelo.
+  [/^(?=.*\b(?:ate (?:logo|mais|amanha|ja|depois)|tchau|falou)\b)(?:(?:beleza|blz|ok|certo|ta bom|show|legal|entao|muito|obrigad[oa]|brigad[oa]|valeu|elonext|tchau|falou|ate (?:logo|mais|amanha|ja|depois))\b ?){2,}$/, 'De nada! Até mais.'],
+  [/^(?:(?:beleza|blz|ok|certo|ta bom|show|legal|entao|muito|obrigad[oa]|brigad[oa]|valeu|elonext)\b ?){2,}$/, 'De nada!'],
   [/^(?:quem e voce|o que e voce|qual (?:e )?o? ?seu nome)$/, 'Sou o ELONEXT, seu assistente. Tiro dúvidas, pesquiso, faço contas e guardo o que você pedir. Quando não souber, eu falo.'],
   // O que ele diz que faz é o que existe: pesquisa em `sources.ts`, comandos em `intent.ts`, memória e arquivos. Um modelo, perguntado, nega ou inventa.
   [/^(?:(?:e )?(?:voce|vc|tu) )?(?:pode|consegue|sabe|tem (?:acesso|como)) (?:a |ao |de |para |pra )?(?:(?:pesquisar|buscar|procurar|usar|acessar)(?: (?:alguma coisa|algo|coisas))? )?(?:no |o )?google(?: (?:para|pra) mim)?$/, 'O Google, não. Mas pesquiso em fontes abertas, como Wikipédia, IBGE, Banco Mundial e Agência Brasil, e mostro de onde veio. O que você quer saber?'],

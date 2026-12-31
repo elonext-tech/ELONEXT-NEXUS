@@ -35,7 +35,7 @@ test('o roteiro roda uma vez, passo a passo, e só mostra resultado', async () =
   expect(by['copia.ensaio_ficticio'].detail).toMatchObject({ items: 3, restored: 3, production_changed: false }); expect(by.desempenho.detail).toMatchObject({ right: by.desempenho.detail.judged }); expect(by.desempenho.detail.questions).toBeGreaterThan(8); expect(await n.sql("SELECT * FROM reviews WHERE status='open'")).toEqual([]);
   const text = JSON.stringify(r); for (const s of [SECRETS.INVITE_CODE, SECRETS.ADMIN_TOKEN, SECRETS.ADMIN_TOTP_SECRET, 'gsk_boa', 'sb_secret', 'ac_', 'nxd_']) expect(text).not.toContain(s);
   for (const t of ['accounts', 'devices', 'sync_items']) expect(await n.sql(`SELECT * FROM ${t}`), t).toEqual([]); expect(await n.sql('SELECT * FROM breakers')).toEqual([]);
-  expect(n.bodies.filter((b) => /gemini/.test(b?.model ?? ''))).toHaveLength(2);   // a prova do serviço e a troca de provedor, com frase fixa: as contas de teste não autorizaram treino
+  expect(n.bodies.filter((b) => /gemini/.test(b?.model ?? ''))).toHaveLength(3);   // a conferência da publicação, a prova do serviço e a troca de provedor, com frase fixa: as contas de teste não autorizaram treino
   n.calls = []; await tick(); expect(n.calls).toEqual([]);
 });
 test('com o Gemini ligado pelo proprietário: geração real, resposta conferida, ajuste preservado, e o painel separa certo de respondido', async () => {

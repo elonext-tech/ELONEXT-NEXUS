@@ -1,7 +1,7 @@
 import { hasKnownSecret } from './dlp.ts';
 import { refineAppIntent } from '@nexus/core/essentials/commands/index';
 import { compactHistory } from '@nexus/core/essentials/context/index';
-import { calculate, clip, comparison, detectIntent, detectLanguage, fits, fold, formatNumber, isAbout, normalize, plain, recall, sentences, signature, smallTalk, subjectOf, tokens, topicOfSearch, ttlSeconds, volatility, yours, type Command, type Intent, type Volatility } from '@nexus/core';
+import { calculate, clip, inTalk, leansOnTalk, roughly, comparison, detectIntent, detectLanguage, fits, fold, formatNumber, isAbout, normalize, plain, recall, sentences, signature, smallTalk, subjectOf, tokens, topicOfSearch, ttlSeconds, volatility, yours, type Command, type Intent, type Volatility } from '@nexus/core';
 import { db, now, type Env, type Statement } from './env.ts';
 import { flush, later, note, settle } from './ledger.ts';
 import { chatter, manner } from './personality.ts';
@@ -127,7 +127,7 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   }
   if (GEMINI.test(fold(req.question)) && on(f, who, 'gemini.1')) return local(await geminiNow(e, f, who), { direct: false });
   // 1-2. Intenção e comando local: não gastam rede, cota nem modelo.
-  const attached = req.attachments ?? [], intent: Intent = attached.length ? { type: 'creative' } : refineAppIntent(detectIntent(req.question, !!req.history?.length)); steps.push('intent:' + intent.type);
+  const attached = req.attachments ?? [], talking = !!req.history?.length, chats = !attached.length && on(f, who, 'conversa.1'), first: Intent = attached.length ? { type: 'creative' } : refineAppIntent(detectIntent(req.question, talking)), intent: Intent = first.type === 'knowledge' && chats && inTalk(req.question, talking) || first; steps.push('intent:' + intent.type);
   if (intent.command) return local(describe(intent.command), { kind: 'command', command: intent.command });
   if (intent.type === 'math') return local(`${formatNumber(intent.value ?? calculate(req.question)!, lang)}`);
   if (intent.type === 'logic') return local(intent.text!);
@@ -135,7 +135,9 @@ async function one(e: Env, f: Record<string, string>, who: Principal, req: AskRe
   if (intent.type === 'clarify') return local(intent.ask!, { confidence: 0, direct: false, notice: 'clarify' });
   if (intent.type === 'personal') { const mine = await personal(e, who.accountId, req.question); steps.push('memoria:' + (mine ? 'achou' : 'vazia')); return local(mine ?? 'Não encontrei isso no que você guardou.', mine ? {} : { confidence: 0, direct: false }); }
 
-  const { question, contextual } = resolve(req.question, req.history), privacy = scan(question), clean = redact(question), v = volatility(question);
+  const heard = resolve(req.question, req.history), leans = chats && talking && !heard.contextual && heard.question === topicOfSearch(req.question) && leansOnTalk(req.question), question = heard.question, contextual = heard.contextual || leans;
+  // Estimativa sobre o assunto da conversa não é o preço de hoje.
+  const privacy = scan(question), clean = redact(question), v = leans && roughly(question) ? 'stable' : volatility(question);
   const isPrivate = privacy.kinds.length > 0 || privacy.personal || attached.length > 0;
   const common = intent.type === 'knowledge' && !contextual && !isPrivate;
   // A previsão também é da fonte, com a hora dela, e nunca do modelo. Da pergunta só saem as coordenadas da cidade.
