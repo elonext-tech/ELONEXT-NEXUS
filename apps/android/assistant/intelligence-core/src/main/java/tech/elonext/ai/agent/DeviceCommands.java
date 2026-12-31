@@ -382,7 +382,7 @@ public final class DeviceCommands {
         Command said = parse(original);   // before abbreviations were expanded: "tá" stays "tá" in a message
         boolean longer = c.kind == Kind.NAVIGATE && said != null && said.arg(key) != null && c.arg(key) != null && said.arg(key).startsWith(c.arg(key) + " ");   // the place was already cut at its clause
         if (said != null && said.kind == c.kind && said.arg(key) != null && !longer) c = c.with(key, said.arg(key));
-        if (c.kind == Kind.CONTACT && said != null && said.kind == c.kind && said.arg("name") != null) c = typed(c.with("name", said.arg("name")), "name", original);   // "Zé Zap" is a person, not WhatsApp
+        if (c.kind == Kind.CONTACT && said != null && said.kind == c.kind && said.arg("name") != null && !said.arg("name").equals(c.arg("name"))) c = typed(c.with("name", said.arg("name")), "name", original);   // "Zé Zap" is a person, not WhatsApp
         return c.arg(key) == null ? c : typed(c, key, original);
     }
 
