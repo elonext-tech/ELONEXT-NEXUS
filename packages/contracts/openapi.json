@@ -120,7 +120,7 @@
   },
   "/v1/homologation": {
    "get": {
-    "summary": "Resultado da prova real feita pela própria central; exige o painel, salvo se ele abrir",
+    "summary": "Resultado da prova real feita pela própria central; restrito ao painel administrativo",
     "security": [
      {
       "admin": []

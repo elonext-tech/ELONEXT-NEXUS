@@ -46,6 +46,8 @@ jobs:
           TURSO_TOKEN: ${{ secrets.TURSO_TOKEN }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          BETA_EMAIL: ${{ secrets.BETA_EMAIL }}
       - name: Testes com credenciais reais
         if: inputs.testar
         run: |

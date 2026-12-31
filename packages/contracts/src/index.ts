@@ -98,7 +98,7 @@ export const OPERATIONS: Op[] = [
   ['get', '/v1/version', 'Versão do serviço e do contrato', null, 'Any', 'none'],
   ['get', '/v1/capabilities', 'O que está implementado e ligado agora', null, 'Any', 'none'],
   ['get', '/v1/config', 'Valores públicos que a página de entrada usa: login do Google e App Check', null, 'Any', 'none'],
-  ['get', '/v1/homologation', 'Resultado da prova real feita pela própria central; exige o painel, salvo se ele abrir', null, 'Any', 'admin'],
+  ['get', '/v1/homologation', 'Resultado da prova real feita pela própria central; restrito ao painel administrativo', null, 'Any', 'admin'],
   ['post', '/v1/devices/register', 'Cadastra um aparelho (convite) ou junta a uma conta (código)', 'RegisterRequest', 'RegisterResponse', 'none'],
   ['post', '/v1/devices/link', 'Cria código de 10 minutos para juntar outro aparelho', null, 'LinkResponse', 'device'],
   ['get', '/v1/devices', 'Aparelhos da conta', null, 'Any', 'device'],
