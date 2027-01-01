@@ -17,10 +17,13 @@ class MemoryPlanTest {
         assertTrue(MemoryPlan.onTrim(MemoryPlan.RUNNING_LOW, false).languageModel);
     }
     @Test void aQuietRoomLeavesOnlyTheDetector() {
-        assertTrue(MemoryPlan.restRecognizer(MemoryPlan.HIDDEN_MS, MemoryPlan.QUIET_MS, false));
-        assertFalse(MemoryPlan.restRecognizer(MemoryPlan.HIDDEN_MS, MemoryPlan.QUIET_MS - 1, false));
-        assertFalse(MemoryPlan.restRecognizer(-1, MemoryPlan.QUIET_MS, false));   // screen open: it answers at once
-        assertTrue(MemoryPlan.restRecognizer(-1, 0, true));
+        assertTrue(MemoryPlan.restRecognizer(MemoryPlan.QUIET_MS, false));
+        assertFalse(MemoryPlan.restRecognizer(MemoryPlan.QUIET_MS - 1, false));
+        assertTrue(MemoryPlan.restRecognizer(0, true));
+    }
+    @Test void theVoiceLeavesBetweenAnswersWhileListening() {
+        assertTrue(MemoryPlan.restVoice(MemoryPlan.VOICE_IDLE_MS, false)); assertFalse(MemoryPlan.restVoice(MemoryPlan.VOICE_IDLE_MS - 1, false));
+        assertTrue(MemoryPlan.restVoice(30_000, true)); assertFalse(MemoryPlan.restVoice(29_999, true));
     }
     @Test void hiddenForAWhileOrIdleVoice() {
         assertTrue(MemoryPlan.onIdle(5_000, 10_000, false, false).nothing());

@@ -20,6 +20,10 @@ class LiveRoundTest {
     @AfterEach void down() throws Exception { ai.close(); }
     String say(String s) { return ai.handle(Request.text(s), null).text; }
 
+    @Test void e07DivisionByZeroHasNoResult() {
+        for (String s : new String[] {"quanto e 9 dividido por zero", "9 / 0"}) { String r = say(s); assertTrue(r.contains("Não é possível") && r.contains("divisão por zero"), r); }
+    }
+
     @Test void e18TheResultBeforeIsCarriedOn() {
         assertTrue(say("quanto e 25 mais 17").contains("42")); assertTrue(say("e multiplica esse resultado por 3").contains("126"));
         assertTrue(say("na verdade divide por 3").contains("42")); assertTrue(say("soma 8 nesse resultado").contains("50")); assertTrue(say("tira 2 desse resultado").contains("48"));

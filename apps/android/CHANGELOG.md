@@ -1,5 +1,18 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.7
+
+Correções do que falhou nos testes feitos no celular com a 0.23.4. Conferidas em teste automático; falta repetir no celular.
+
+- Conta em sequência por extenso: "multiplica esse resultado por 3", "divide por 2", "soma 8 nesse resultado".
+- "Responda só a palavra X" e "repita a palavra X" respondem só a palavra, no próprio celular.
+- O que você diz que vale "nesta conversa" é lembrado até a conversa acabar, só na memória do celular.
+- "Explique a frase abra a calculadora" é pergunta, não ordem.
+- Ano bissexto tem 366 dias, e dividir por zero é explicado com clareza.
+- "Abre mensagens" abre o aplicativo Mensagens.
+- "Cria uma lista: ..." e "minhas listas" funcionam.
+- Com a escuta ligada, a voz TITAN sai da memória depois de 5 minutos sem uso, e o reconhecimento de voz depois de 10 minutos sem ouvir ninguém, mesmo com o aplicativo aberto. Voltam quando alguém fala.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.6
 
 - A voz TITAN mantém o tom. O motor sorteava a melodia de cada frase, e uma em cada três saía longe do tom e parecia outra pessoa. Agora cada frase é medida antes de tocar e refeita se fugir. Medido no computador; no celular ainda falta ouvir.

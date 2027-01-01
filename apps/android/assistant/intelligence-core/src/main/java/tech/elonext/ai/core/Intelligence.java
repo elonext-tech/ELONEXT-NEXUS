@@ -2735,7 +2735,7 @@ public final class Intelligence implements AutoCloseable {
                     turn.result = r.value.stripTrailingZeros().toPlainString();
                     return reply(req, t0, Response.Route.TOOL, "O resultado é " + r.formatted() + ".", Intents.MATH, 1, null, Collections.singletonList("math.evaluate: " + expr));
                 } catch (ArithmeticException e) {
-                    return reply(req, t0, Response.Route.TOOL, "Não consigo calcular isso: " + e.getMessage() + ".", Intents.MATH, 1, null, null);
+                    return reply(req, t0, Response.Route.TOOL, "divisão por zero".equals(e.getMessage()) ? "Não é possível dividir por zero: a divisão por zero não tem resultado." : "Não consigo calcular isso: " + e.getMessage() + ".", Intents.MATH, 1, null, null);
                 }
             }
         }

@@ -827,6 +827,14 @@ final class VoiceStack {
     /** The phone is short of memory and nobody is talking: the recognizer (the largest part) leaves and loads again on the next voice. */
     void lighten() { if (states.state() == State.IDLE && !busy && !recording && !speaking()) asr.release(); }
 
+    /** Listening goes on, but nobody has been answered for a while: the own voice leaves and comes back at the first sound of speech. */
+    synchronized boolean restVoice(boolean systemLow) {
+        if (tts == null || busy || speaking() || recording || live != null || !tech.elonext.ai.governor.MemoryPlan.restVoice(idleMs(), systemLow)) return false;
+        output.close(); output = null;
+        tts.close(); tts = null; ttsId = "";
+        return true;
+    }
+
     /** Starts the microphone: hands-free (wake word) or a single push-to-talk turn. A tap never ends hands-free listening. */
     synchronized void start(boolean handsFree) { yieldDictation(); open(handsFree, handsFree ? null : Listener.Mode.PUSH_TO_TALK); }
 
@@ -1417,7 +1425,7 @@ final class VoiceStack {
             if (expired && (l == null || !l.handing())) control(() -> { closeAfterTurn(); settleNow("fim da conversa"); });
         }
         @Override public void onRecognizing() { if (addressed()) states.to(State.RECOGNIZING, "reconhecendo"); Dictation t = dictation; if (t != null) t.recognizing(); }
-        @Override public void onSpeechStart() { spokeUp = android.os.SystemClock.elapsedRealtime(); if (greeting) { greeting = false; silence(); } Dictation t = dictation; if (t != null) t.speech(); if (!asr.loaded()) asr.preload(); if (addressed()) { states.to(State.LISTENING, "voz detectada"); view.onState("ouvindo"); } }
+        @Override public void onSpeechStart() { spokeUp = android.os.SystemClock.elapsedRealtime(); if (greeting) { greeting = false; silence(); } Dictation t = dictation; if (t != null) t.speech(); if (!asr.loaded()) asr.preload(); if (addressed()) { states.to(State.LISTENING, "voz detectada"); view.onState("ouvindo"); } if (output == null && voiceLoading == null && spokenAnswers() && speechInstalled()) loadVoiceSoon(); }
         /** Waiting for the name, "ouvindo" at every voice in the room looked like a request that got no answer. */
         private boolean addressed() { Listener l = listener; return l != null && l.addressed(); }
         @Override public void onWake() { askedAgain = follow = following = single = false; follows = 0; view.onSummoned(); states.to(State.LISTENING, "palavra de ativação"); view.onState("conversa aberta"); }
