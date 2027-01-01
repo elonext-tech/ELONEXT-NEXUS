@@ -7,7 +7,7 @@ from datetime import datetime
 AQUI = os.path.dirname(os.path.abspath(__file__)); CENTRAL = "https://elonext-nexus.junhodorval649.workers.dev/v1/capabilities"
 ESTADOS = {"APROVADO", "PARCIAL", "PENDENTE", "REPROVADO", "BLOQUEADO", "NAO_APLICAVEL"}
 # Passaram no Android emulado sem conta ligada (execução 53175659173), ou não fazem pergunta nenhuma. O que não está aqui conta como dependente da central.
-SEM_CENTRAL = set("E07 E17 E18 E19 E20 E21 E22 E23 E27 E33 E34 E36 E43 E45 E53 E55 O21 P03 QA_CRASH QA_L01 QA_L02 QA_L03 QA_L04 QA_L05 QA_L07 QA_L08 QA_PERM".split())
+SEM_CENTRAL = set("E07 E17 E18 E19 E20 E21 E22 E23 E27 E33 E34 E36 E43 E45 E53 E55 O21 P03 QA_CRASH QA_L01 QA_L02 QA_L03 QA_L04 QA_L05 QA_L07 QA_L08 QA_M500 QA_M600 QA_M800 QA_M_CODE QA_M_GRAPHICS QA_M_JAVA QA_M_NATIVE QA_M_OTHER QA_M_VOICE QA_PERM".split())
 # O que muda a resposta da central. Testes, telas e documentos não contam.
 CODIGO = ["apps/api/src", "apps/api/migrations", "packages/core/src", "packages/contracts/src", "packages/personality"]
 COMMIT, SOMA = r"[0-9a-f]{7,40}", r"[0-9a-f]{64}"

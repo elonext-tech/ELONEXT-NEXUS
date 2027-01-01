@@ -89,6 +89,21 @@ public class PhoneRoundTest {
         assumeTrue("SHORT_SAMPLE", false);
     }
 
+    /** The result carries only IDs and states, so the size of the peak comes back as ranges: passed is within the range, pending is above it. None of these approves the memory; P03 does. */
+    @Test public void qa_QA_M500() { peakWithin(500); }
+    @Test public void qa_QA_M600() { peakWithin(600); }
+    @Test public void qa_QA_M800() { peakWithin(800); }
+    @Test public void qa_QA_M_CODE() { partWithin("code"); }
+    @Test public void qa_QA_M_GRAPHICS() { partWithin("graphics"); }
+    @Test public void qa_QA_M_JAVA() { partWithin("java-heap"); }
+    @Test public void qa_QA_M_NATIVE() { partWithin("native-heap"); }
+    @Test public void qa_QA_M_OTHER() { partWithin("private-other"); }
+    /** Same limit as P03. Failing here means the voice models are not what takes it over the limit. */
+    @Test public void qa_QA_M_VOICE() { int left = QaRoom.withoutVoiceMb(); assertTrue("PSS_OVER_LIMIT total=" + left, left <= 400); }
+
+    private static void peakWithin(int mb) { assumeTrue("PSS_ABOVE_RANGE " + QaRoom.peakParts(), QaRoom.peakMb() <= mb); }
+    private static void partWithin(String part) { int mb = QaRoom.peakPart(part); assumeTrue("PART_ABOVE_RANGE " + part + "=" + mb, mb <= 100); }
+
     private static Response last(String... said) {
         Response r = null;
         for (String s : said) r = QaRoom.ask(s);

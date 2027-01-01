@@ -33,7 +33,8 @@ public final class QaRoom {
     private static final Pattern FRONT = Pattern.compile("(?:topResumedActivity|mResumedActivity)[=:].*? u\\d+ ([\\w.]+)/");
     private static final int NOT_SEEN = -1;
     private static int crashesBefore = NOT_SEEN, peakMb;
-    private static String peakParts = "";
+    private static final String[] PARTS = {"java-heap", "native-heap", "code", "stack", "graphics", "private-other", "system"};
+    private static final java.util.Map<String, Integer> peakParts = new java.util.LinkedHashMap<>();
 
     /** Screen on and unlocked, nobody on a call, the app in front, a new conversation. The phone is never unlocked from here. */
     public static void open() {
@@ -76,15 +77,21 @@ public final class QaRoom {
     public static int newCrashes() { return Core.get(C).crashes.recent().size() - crashesBefore; }
     public static int peakMb() { measure(); return peakMb; }
     /** Where the memory of the highest reading was, in MB: without it a failure says nothing about the cause. */
-    public static String peakParts() { return peakParts; }
+    public static String peakParts() { return "total=" + peakMb + " " + peakParts; }
+    public static int peakPart(String name) { measure(); return peakParts.get(name); }
+    /** What is left in memory once the voice models are out, in MB. Pending while the voice is in use. */
+    public static int withoutVoiceMb() {
+        VoiceStack v = Core.get(C).voice();
+        assumeTrue("BUSY", until(45_000, () -> { v.unloadIfIdle(); return !v.inUse(); }));
+        SystemClock.sleep(2_000);
+        return now().getTotalPss() / 1024;
+    }
+    private static Debug.MemoryInfo now() { Debug.MemoryInfo m = new Debug.MemoryInfo(); Debug.getMemoryInfo(m); return m; }
     private static void measure() {
-        Debug.MemoryInfo m = new Debug.MemoryInfo(); Debug.getMemoryInfo(m);
+        Debug.MemoryInfo m = now();
         if (m.getTotalPss() / 1024 <= peakMb) return;
         peakMb = m.getTotalPss() / 1024;
-        StringBuilder parts = new StringBuilder("total=" + peakMb);
-        for (String k : new String[]{"java-heap", "native-heap", "code", "stack", "graphics", "private-other", "system"})
-            parts.append(' ').append(k).append('=').append(Integer.parseInt(m.getMemoryStat("summary." + k)) / 1024);
-        peakParts = parts.toString();
+        for (String k : PARTS) peakParts.put(k, Integer.parseInt(m.getMemoryStat("summary." + k)) / 1024);
     }
 
     public static int volume() { return SOUND.getStreamVolume(AudioManager.STREAM_MUSIC); }

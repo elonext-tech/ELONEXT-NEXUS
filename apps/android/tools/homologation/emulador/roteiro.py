@@ -430,7 +430,8 @@ def rodada_dante(a):
     ruins = sorted(i for i, c in fim.items() if c in ("-1", "-2"))
     resumo = "%d passaram, %d pendentes, reprovados: %s" % (sum(c == "0" for c in fim.values()), sum(c in ("-3", "-4") for c in fim.values()), ", ".join(ruins) or "nenhum")
     exigir(set(fim) == set(job.matriz()), "faltam ou sobram: %s (%s)" % (sorted(set(fim) ^ set(job.matriz())), resumo))
-    exigir(not [i for i in ruins if i != "P03"], resumo)     # a memória do emulador x86 não é a do celular
+    resumo += "; memória: " + " ".join(sorted(set(re.findall(r"(?:PSS|PART)_\w+ [^\n]{1,200}", r))))
+    exigir(not [i for i in ruins if i not in ("P03", "QA_M_VOICE")], resumo)     # a memória do emulador x86 não é a do celular
     return resumo
 
 
