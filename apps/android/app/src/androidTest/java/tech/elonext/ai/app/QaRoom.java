@@ -86,13 +86,15 @@ public final class QaRoom {
         return seen[0];
     }
 
-    private static String front() {
-        try (ParcelFileDescriptor p = I.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).executeShellCommand("dumpsys activity activities"); InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(p)) {
+    private static String front() { Matcher m = FRONT.matcher(shell("dumpsys activity activities")); return m.find() ? m.group(1) : null; }
+
+    /** What a read-only shell command prints; empty when it could not be read. */
+    public static String shell(String command) {
+        try (ParcelFileDescriptor p = I.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).executeShellCommand(command); InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(p)) {
             ByteArrayOutputStream all = new ByteArrayOutputStream(); byte[] b = new byte[8192];
             for (int n; (n = in.read(b)) > 0; ) all.write(b, 0, n);
-            Matcher m = FRONT.matcher(all.toString("UTF-8"));
-            return m.find() ? m.group(1) : null;
-        } catch (IOException e) { return null; }
+            return all.toString("UTF-8");
+        } catch (IOException e) { return ""; }
     }
 
     public static String plain(String t) { return Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT).trim(); }

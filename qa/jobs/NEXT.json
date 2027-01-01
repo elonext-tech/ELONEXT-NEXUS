@@ -35,10 +35,11 @@
   "QA_L03",
   "QA_L04",
   "QA_L05",
-  "QA_L07",
   "QA_L08",
-  "P03",
+  "QA_L07",
+  "QA_NEXUS",
   "QA_PERM",
-  "QA_CRASH"
+  "QA_CRASH",
+  "P03"
  ]
 }

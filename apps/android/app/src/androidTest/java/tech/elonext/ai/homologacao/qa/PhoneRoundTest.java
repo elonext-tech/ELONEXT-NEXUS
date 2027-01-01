@@ -105,7 +105,9 @@ public class PhoneRoundTest {
 
     private static void forAPerson(String expected, String said) { says(expected, said); assumeTrue("NEEDS_HUMAN_REVIEW", false); }
 
+    /** Without the app on the phone there is nothing to open: pending. With it installed, not opening is a failure. */
     private static void opens(String app, String said) {
+        assumeTrue("APP_NOT_INSTALLED", Pattern.compile("(?m)^package:.*(?:" + app + ")").matcher(QaRoom.shell("pm list packages")).find());
         last(said);
         String seen = QaRoom.otherApp(12_000);
         assertNotNull("APP_NOT_OPEN", seen);
