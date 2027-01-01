@@ -6,7 +6,14 @@ Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho
 2. O GitHub roda os testes, compila e guarda `dante-qa-job-<tentativa>` com três arquivos: `job.json`, `candidate.apk` e `candidate-tests.apk`. Os APKs saem alinhados e **sem assinatura**; as somas do `job.json` são desses arquivos.
 3. O `DANTE-QA-AUTO-LOCAL.ps1` do notebook confere somas, pacotes e versão, assina os dois com a chave de teste de lá, instala e roda o pacote `tech.elonext.ai.homologacao.qa` no aparelho.
 4. O resultado volta para a rotina DANTE QA AUTO só com IDs e códigos.
-5. Depois de tratar o resultado, a rotina grava `AUTO_ACK.json` neste ramo, como última ação. Sem ele o notebook não instala outra versão.
+5. `python3 qa/registro.py RESULTADO.json JOB.json SAIDA.json` confere o resultado com o candidato e junta versão, somas, commit do aplicativo, commit da central, horas e cada teste. A saída é privada (pasta `DANTE-QA-AUDITORIA` do Drive); em `STATUS.md` entra só o resumo.
+6. Depois de tratar o resultado, a rotina grava `AUTO_ACK.json` neste ramo, como última ação. Sem ele o notebook não instala outra versão.
+
+## Quando um APROVADO vale
+
+- Só na rodada que terminou, com a versão do candidato instalada.
+- Teste que usa a central só vale se a central no ar tinha o mesmo código do commit do candidato, do começo ao fim. Senão fica `CENTRAL_DIFERENTE` ou `CENTRAL_DESCONHECIDA`, e é refeito depois que a central certa estiver no ar.
+- A central no ar diz o próprio commit em `/v1/capabilities`, em `update.version`.
 
 ## Regras do executor do notebook
 
@@ -21,6 +28,7 @@ Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho
 | `apps/android/app/src/androidTest/.../homologacao/qa/` | Os testes de aparelho: IDs, frases e critérios |
 | `DANTE_QA_WORKER.ps1` | Executor anterior, por ADB. O `DANTE-QA-AUTO-LOCAL.ps1` não o usa; os códigos abaixo são dele. Contém a matriz de IDs, frases e critérios; do `job.json` só aproveita IDs. Mudou, precisa de nova revisão e novo hash no notebook |
 | `job.py` | Confere o marcador e escreve o `job.json` |
+| `registro.py` | Registro completo de um resultado recebido, e quais aprovados valem |
 | `jobs/NEXT.json` | `schema`, `objetivo` e `testIds`. Reteste sem mudança de código diz o motivo no objetivo |
 | `STATUS.md` | Em que pé está o ciclo |
 | `AUTO_ACK.json` | Só existe depois de um `DANTE_QA_RESULT` processado |
