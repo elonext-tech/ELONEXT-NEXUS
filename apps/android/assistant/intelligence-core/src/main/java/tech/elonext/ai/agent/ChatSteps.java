@@ -34,8 +34,10 @@ public final class ChatSteps {
     private static final Pattern TALK = pattern(LEAD + "(?:conversa|conversar|fala|falar|chama|chamar)(?: com)?(?: (?:o|a))?(?: (?:meu|minha))? " + WHO + ZAP + "$");
     private static final Pattern ASK = pattern(LEAD + "(?:pergunt[ae]|perguntar)(?: " + TO + WHO + ")?" + ZAP + "(?: (?:ai|la))? ((?:se|quando|onde|aonde|que horas|que dia|como|o que|qual|quais|quem|quant[oa]s?|por que|porque|cade) .{1,600})$");
     private static final Pattern MAIL_ASK = pattern(LEAD + "(?:mand[ae]|envi[ae]|escrev[ae])(?: uma?)? (?:mensagem|recado) " + TO + WHO + ZAP + " perguntando ((?:se|quando|onde|que horas|como|o que|qual|quem|quant[oa]s?|por que|porque) .{1,600})$");
-    private static final Pattern SAY = pattern(LEAD + "(?:diz|diga|fal[ae]|avis[ae]|respond[ae]|escrev[ae]|mand[ae]|envi[ae])(?: (?:uma |a )?(?:mensagem|recado))?(?: " + TO + WHO + ")?" + ZAP + "(?: (?:dizendo|falando|assim|avisando))?(?: que|:) ?(.{1,900})$");
+    private static final Pattern SAY = pattern(LEAD + "(?:diz|diga|fal[ae]|avis[ae]|respond[ae]|escrev[ae]|mand[ae]|envi[ae])(?: (?:uma |a )?(?:mensagem|recado))?(?: " + TO + WHO + ")?" + ZAP + "(?:(?: (?:dizendo|falando|assim|avisando))(?: que|:)?|(?: que|:)) ?(.{1,900})$");
     private static final Pattern WRITE = pattern(LEAD + "(?:respond[ae]|escrev[ae]|mand[ae]|envi[ae])(?: (?:uma |a )?(?:mensagem|recado))?(?: (?:dizendo|falando|assim))? (?:um |uma )?(.{1,900})$");
+    /** "Abre o zap e …": the app first, then the step. The recognizer also writes "abri". */
+    private static final Pattern FIRST = pattern(LEAD + "(?:abr[aei]|abrir|entr[ae] (?:no|em)|vai no)(?: o)? (whatsapp business|zap business|whatsapp comercial|whatsapp|zapzap|zap|whats|wpp)(?: (?:e|ai|depois))* (.+)$");
     /** Asked of the assistant, or something a text cannot carry. */
     private static final Pattern NOT_TEXT = Pattern.compile("^(?:(?:que )?(?:horas|dia)(?: (?:sao|e|e hoje))?|(?:(?:a|o|as|os|uma?|minha|meu|essa?|esta?) )*(?:foto|video|audio|localizacao|figurinha|arquivo|documento|contato|print|link|mensagem|isso|gif)\\b.*|(?:para|pra|pro) .{1,24}|del[ea]s?)$");
     private static final Pattern NOBODY = Pattern.compile("^(?:(?:que|o que|como|quando|onde|qual|quanto|sobre|comigo|se|isso|algo|alto|baixo)\\b.*|el[ae]s?|dele|dela|mim|voce|vc|sim|que|se|isso|serio|algo|alguem|todos?|novo|trabalho|grupo\\b.*|(?:o |a )?(?:tempo|clima|volume|tela|mais|menos)\\b.*)$");
@@ -48,6 +50,10 @@ public final class ChatSteps {
         if (original == null || original.length() > 1000) return null;
         String raw = original.trim().replaceAll("[.!?\\s]+$", ""), t = Text.foldSameLength(raw);
         Matcher m;
+        if ((m = FIRST.matcher(t)).matches()) {
+            Step s = parse(raw.substring(m.start(2)), true);
+            return s == null || s.app != null ? s : new Step(s.who, s.words, s.asks, app(m.group(1)));
+        }
         if ((m = MAIL_ASK.matcher(t)).matches() || (m = ASK.matcher(t)).matches()) {
             String who = who(raw, m, 1);
             if (!inside && (who == null || m.group(2) == null && !m.pattern().equals(MAIL_ASK))) return null;

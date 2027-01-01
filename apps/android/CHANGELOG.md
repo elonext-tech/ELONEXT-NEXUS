@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.5
+
+- WhatsApp: "abre o zap e manda mensagem pro João perguntando se ele já dormiu" vale como um pedido só.
+- "no zap" depois do nome não entra mais no nome da pessoa.
+- A agenda é procurada também pelo som e pelo começo do nome: "Polly" acha Poli, Poly e Pollyana. O nome achado aparece antes do seu sim.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.4
 
 - Ao falar com a NEXUS, o celular pede ao Google uma confirmação de que o aplicativo é o original. Nada do que você diz ou guarda vai junto, e ninguém é bloqueado: por enquanto a central só conta.

@@ -37,15 +37,16 @@ public final class ChatPeople {
         for (Map.Entry<String, Person> n : nicknames.entrySet()) if (key(n.getKey()).equals(want)) return Collections.singletonList(n.getValue());
         List<String> same = Collections.singletonList(want);
         for (String[] f : FAMILY) if (Arrays.asList(f).contains(want)) same = Arrays.asList(f);
-        List<Person> exact = new ArrayList<>(), part = new ArrayList<>(), like = new ArrayList<>();
+        List<Person> exact = new ArrayList<>(), part = new ArrayList<>(), like = new ArrayList<>(), longer = new ArrayList<>();
         for (Person p : all) {
             String name = key(p.name);
             if (same.contains(name)) { exact.add(p); continue; }
             List<String> words = Arrays.asList(name.split(" "));
             if (words.containsAll(Arrays.asList(want.split(" ")))) part.add(p);
-            else if (near(want, name) || near(want, words.get(0)) || want.contains(" ") && nearEach(want.split(" "), words)) like.add(p);
+            else if (near(want, name) || near(want, words.get(0)) || want.contains(" ") && nearEach(want.split(" "), words) || words.stream().anyMatch(w -> sound(w).equals(sound(want)))) like.add(p);
+            else if (want.length() >= 4 && sound(words.get(0)).startsWith(sound(want))) longer.add(p);     // "Polly" for Pollyana
         }
-        for (List<Person> tier : Arrays.asList(exact, part, like)) {
+        for (List<Person> tier : Arrays.asList(exact, part, like, longer)) {
             List<Person> one = distinct(tier);
             if (one.size() > 1) {
                 List<Person> dear = new ArrayList<>();
@@ -57,6 +58,8 @@ public final class ChatPeople {
         return Collections.emptyList();
     }
 
+    /** Names written in more than one way: Polly, Poly, Poli. */
+    private static String sound(String w) { return w.replace('y', 'i').replace("ph", "f").replaceAll("(.)\\1+", "$1"); }
     private static boolean near(String a, String b) { int max = a.length() >= 7 ? 2 : a.length() >= 4 ? 1 : 0; return max > 0 && a.charAt(0) == b.charAt(0) && Text.distance(a, b, max) <= max; }
     private static boolean nearEach(String[] want, List<String> words) {
         for (String w : want) { boolean found = false; for (String x : words) found |= w.equals(x) || !x.isEmpty() && near(w, x); if (!found) return false; }

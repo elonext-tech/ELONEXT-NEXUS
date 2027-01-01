@@ -117,7 +117,10 @@ final class ChatFlow {
         DeviceCommands.Executor dx = ai.executor();
         if (dx == null) return null;
         ChatSteps.Step step = ChatSteps.parse(original, false);
-        return step == null || people() == null ? null : step(req, t0, dx, step, null);
+        if (step == null) return null;
+        if (people() != null) return step(req, t0, dx, step, null);
+        String text = step.text(step.who == null ? null : ChatPeople.family(step.who));     // without the contacts the owner picks the person in WhatsApp
+        return step.app == null || step.who == null || text == null ? null : ai.deviceRequest(req, t0, dx, DeviceCommands.conversation(step.app, step.who, text));
     }
 
     private Response step(Request req, long t0, DeviceCommands.Executor dx, ChatSteps.Step step, State s) {

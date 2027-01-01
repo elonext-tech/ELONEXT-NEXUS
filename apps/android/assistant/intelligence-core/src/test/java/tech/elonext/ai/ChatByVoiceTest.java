@@ -122,7 +122,31 @@ class ChatByVoiceTest {
         assertTrue(db.query("SELECT * FROM experiences").stream().noneMatch(r -> r.toString().contains("segredo") || r.toString().contains("55119")));
     }
 
+    /** What the owner said on the phone with 0.23.4. */
+    @Test void theAppFirstAndTheAppAfterTheName() {
+        for (String s : new String[] {"Abri zap e manda mensagem pro João Teste perguntando se ele já dormiu", "abre o WhatsApp e pergunta pro João Teste se ele já dormiu",
+                "manda mensagem pro João Teste no ZAP perguntando se ele já dormiu"}) {
+            Response r = say(s); assertTrue(r.text.contains("“Você já dormiu?” para João Teste"), s + ": " + r.text); say("cancela");
+        }
+        for (String s : new String[] {"abre o zap e manda mensagem pro João Teste dizendo feliz ano novo pra você", "abre o zap, manda pro João Teste dizendo que feliz ano novo pra você"}) {
+            Response r = say(s); assertTrue(r.text.contains("“Feliz ano novo pra você” para João Teste"), s + ": " + r.text); say("cancela");
+        }
+        assertTrue(ran.isEmpty());
+        assertNull(ChatSteps.parse("abre o zap e lê as mensagens", false)); assertNull(ChatSteps.parse("abre o zap e manda a localização", false));
+    }
+
+    @Test void theAppAfterTheNameWithoutContacts() {
+        people = null;
+        for (String s : new String[] {"manda mensagem pro primata no ZAP perguntando se ele tá bem", "Abri zap e manda mensagem pro primata perguntando se ele tá bem"}) {
+            Response r = say(s); if (ran.isEmpty()) say("confirmo");
+            assertEquals(DeviceCommands.Kind.CHAT, last().kind, s + ": " + r.text); assertEquals("primata", last().arg("name")); assertEquals("Você tá bem?", last().arg("text")); ran.clear();
+        }
+    }
+
     @Test void similarNames() {
+        for (String written : new String[] {"Polly", "Poli", "Poly Silva", "Pollyana", "Polly 💕", "Amor Poly"})
+            assertEquals(1, ChatPeople.find("Polly", List.of(people.get(0), new Person(written, "5511900000009", false)), Map.of()).size(), written);
+        assertEquals("Maria", ChatPeople.find("Maria", List.of(new Person("Mariana", "1", false), new Person("Maria", "2", false)), Map.of()).get(0).name);
         assertEquals("João Teste", ChatPeople.find("Joao Testi", people, Map.of()).get(0).name);
         assertEquals("Pai", ChatPeople.find("o papai", people, Map.of()).get(0).name);
         assertTrue(ChatPeople.find("Roberto", people, Map.of()).isEmpty());
