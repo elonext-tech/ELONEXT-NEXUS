@@ -7,7 +7,8 @@ Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho
 3. O `DANTE-QA-AUTO-LOCAL.ps1` do notebook confere somas, pacotes e versão, assina os dois com a chave de teste de lá, instala e roda o pacote `tech.elonext.ai.homologacao.qa` no aparelho.
 4. O resultado volta para a rotina DANTE QA AUTO só com IDs e códigos.
 5. `python3 qa/registro.py RESULTADO.json JOB.json SAIDA.json` confere o resultado com o candidato e junta versão, somas, commit do aplicativo, commit da central, horas e cada teste. A saída é privada (pasta `DANTE-QA-AUDITORIA` do Drive); em `STATUS.md` entra só o resumo.
-6. Depois de tratar o resultado, a rotina grava `AUTO_ACK.json` neste ramo, como última ação. Sem ele o notebook não instala outra versão.
+6. A rotina encaminha as falhas: uma tarefa `PR58` em `fila.json` por causa, com os IDs, e nunca por teste. Se corrigir neste ramo, diz isso na tarefa. `NEXT.json` só muda quando a central do candidato estiver no ar.
+7. Depois de tratar o resultado, a rotina grava `AUTO_ACK.json` neste ramo, como última ação. Sem ele o notebook não instala outra versão.
 
 ## Quem escreve onde
 
