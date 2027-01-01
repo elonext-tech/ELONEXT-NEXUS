@@ -87,6 +87,7 @@ public class CipherDbTest {
         fill(); open().db.close(); open().db.close();
         try (RandomAccessFile f = new RandomAccessFile(file, "rw")) { f.seek(100); f.write(new byte[8000]); }
         DbRescue.Opened<LocalDb> o = open(); assertTrue(o.rescued()); assertTrue(o.kept.isFile()); assertTrue(sealed[0]);
+        Schema.migrate(o.db);   // as Intelligence does when the app opens
         assertEquals(0, o.db.count("SELECT COUNT(*) FROM notes")); o.db.close();
         o = open(); assertNull(o.kept); o.db.close();
     }
