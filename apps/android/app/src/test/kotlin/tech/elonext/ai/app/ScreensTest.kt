@@ -44,6 +44,44 @@ class ScreensTest {
         }
     }
 
+    /**
+     * What TextContrastCheck and SpeakableTextPresentCheck of Google's Accessibility Test Framework (Apache-2.0) look for, adapted
+     * to the views themselves, without the library: see THIRD_PARTY_NOTICES.md. The background is the commonest colour drawn behind
+     * the words. TalkBack itself was not used.
+     */
+    @Test fun everyControlHasANameAndEveryTextCanBeRead() {
+        val app = RuntimeEnvironment.getApplication()
+        app.applicationInfo.nativeLibraryDir = app.cacheDir.path
+        app.getSharedPreferences("elonext", 0).edit().putBoolean("setup_done", true).commit()
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val silent = sortedSetOf<String>(); val faint = sortedSetOf<String>(); var seen = 0
+        for (s in Navigation.screens().distinct()) {
+            a.show(s)
+            repeat(6) { Thread.sleep(40); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
+            val root = a.window.decorView
+            val b = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888); root.draw(Canvas(b))
+            each(root) { v ->
+                if (v.isClickable && v.contentDescription.isNullOrBlank() && texts(v).isEmpty() && (v as? android.widget.EditText)?.hint.isNullOrBlank()) silent += "$s: ${v.javaClass.simpleName}"
+                if (v is android.widget.TextView && v.text.isNotBlank() && v.isEnabled) contrast(v, b)?.let { seen++; if (it < (if (large(v)) 3.0 else 4.5) - 0.01) faint += "$s: \"${v.text.toString().take(40)}\" %.2f".format(java.util.Locale.ROOT, it) }
+            }
+            b.recycle()
+        }
+        assertTrue("só $seen textos medidos", seen > 100)
+        assertEquals("controles sem nome", emptySet<String>(), silent)
+        assertEquals("textos apagados", emptySet<String>(), faint)
+    }
+
+    private fun each(v: View, f: (View) -> Unit) { if (v.visibility != View.VISIBLE || v.alpha < 1f) return; f(v); if (v is ViewGroup) for (i in 0 until v.childCount) each(v.getChildAt(i), f) }
+    private fun large(t: android.widget.TextView): Boolean { val dp = t.textSize / t.resources.displayMetrics.density; return dp >= 18f || dp >= 14f && t.typeface?.isBold == true }
+    private fun contrast(t: android.widget.TextView, b: Bitmap): Double? {
+        val at = android.graphics.Rect()
+        if (!t.getGlobalVisibleRect(at) || at.width() < 8 || at.height() < 8 || at.right > b.width || at.bottom > b.height) return null
+        val px = IntArray(at.width() * at.height()); b.getPixels(px, 0, at.width(), at.left, at.top, at.width(), at.height())
+        val back = px.toList().groupingBy { it }.eachCount().maxBy { it.value }.key
+        val fore = androidx.core.graphics.ColorUtils.compositeColors(t.currentTextColor, back or 0xFF000000.toInt())
+        return androidx.core.graphics.ColorUtils.calculateContrast(fore, back or 0xFF000000.toInt())
+    }
+
     /** A long category name shrinks in the bar instead of losing letters, and the next short one is back to full size. */
     @Test fun theBarNeverCutsATitle() = titlesFit(20f)
 
