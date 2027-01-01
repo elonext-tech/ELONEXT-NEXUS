@@ -60,7 +60,11 @@ class VoiceOutcomeAppTest {
     private val sink get() = field("sink").get(voice) as Listener.Sink
     private fun sounds(phone: Boolean, on: Boolean) = VoiceStack::class.java.getDeclaredMethod("sounds", Boolean::class.java, Boolean::class.java).apply { isAccessible = true }.invoke(voice, phone, on)
     private fun turn() = VoiceDiagnostics.Turn()
-    private fun open(state: State) { core.background.to(State.STARTING, ""); assertTrue(core.background.to(state, "")) }
+    private fun open(state: State) {
+        // A service that ended turns the voice off on another thread: that comes first, or it lands between these two states.
+        java.util.concurrent.CountDownLatch(1).let { voice.control { it.countDown() }; assertTrue("o desligamento anterior não terminou", it.await(5, java.util.concurrent.TimeUnit.SECONDS)) }
+        core.background.to(State.STARTING, ""); assertTrue(core.background.to(state, ""))
+    }
 
     /** A real listener with a detector and a recognizer of the test. */
     private fun ears(heard: () -> String): Listener {
