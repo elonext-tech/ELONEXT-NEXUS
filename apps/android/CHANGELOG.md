@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.2
+
+- Foto borrada: avisa quando a imagem ficou tremida ou fora de foco. Em 200 fotos tremidas de verdade, de um conjunto público, avisou em todas e não acusou nenhuma das 200 nítidas. Muito ruído ou só o centro fora de foco ainda passam.
+- Perguntas sobre os seus documentos: quando eles não trazem a resposta, diz que não encontrou em vez de mostrar outro trecho.
+- "Afirmativo", "concordo", "confirmada", "errada" e "discordo" também valem como sim ou não.
+- O diagnóstico conta quantas vezes o aplicativo fechou sozinho pelo mesmo motivo nas últimas 24 horas.
+- Chaves privadas, tokens e chaves da AWS são escondidos nos registros.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.1
 
 - Só responde quando é chamado pelo nome. Depois de cada ordem a conversa fecha; vozes da sala, música, vídeo e a própria voz do assistente não abrem outra.
