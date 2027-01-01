@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "objetivo": "0.23.11, com o mesmo código da central publicada: substitui a 0.23.10, que usava central diferente, e refaz os 39 casos, com os 12 que dependem da central.",
+ "objetivo": "0.23.12: correções de lembrete, os 39 casos de novo e nove medidas QA_M que dizem a faixa da memória e se ela passa de 400 MiB sem os modelos de voz.",
  "testIds": [
   "E07",
   "E17",
@@ -40,6 +40,15 @@
   "QA_NEXUS",
   "QA_PERM",
   "QA_CRASH",
-  "P03"
+  "P03",
+  "QA_M500",
+  "QA_M600",
+  "QA_M800",
+  "QA_M_CODE",
+  "QA_M_GRAPHICS",
+  "QA_M_JAVA",
+  "QA_M_NATIVE",
+  "QA_M_OTHER",
+  "QA_M_VOICE"
  ]
 }
