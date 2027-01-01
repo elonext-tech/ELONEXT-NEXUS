@@ -96,7 +96,7 @@ public final class PhoneWords {
         if ((m = COUNT.matcher(t)).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "count", "app", m.group(1));
         if (IMPORTANT.matcher(t).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "important");
         if ((m = LAST.matcher(t)).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "last", "app", m.group(1));
-        if ((m = OPEN_ONE.matcher(t)).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "open", "app", m.group(1));
+        if ((m = OPEN_ONE.matcher(t)).matches() && !t.matches("abr[aie]r? mensagens")) return DeviceCommands.of(Kind.NOTICES, "action", "open", "app", m.group(1));
         if (SUM_UP.matcher(t).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "read", "messages", String.valueOf(t.endsWith("mensagens")));
         if (WATCH.matcher(t).matches()) return DeviceCommands.of(Kind.EXPLAIN, "text", NO_WATCH);
         if ((m = NOTICES.matcher(t)).matches()) return DeviceCommands.of(Kind.NOTICES, "action", "read", "app", firstOf(m), "messages", String.valueOf(t.contains("mensage") || t.contains("sms") || t.startsWith("quem")));

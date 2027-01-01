@@ -1512,6 +1512,11 @@ public final class Intelligence implements AutoCloseable {
             boolean open = runDevice(req, t0, deviceExec, DeviceCommands.openApp("alarme")).route == Response.Route.TOOL;
             return reply(req, t0, Response.Route.RULE, open ? "Abri o Relógio: o Android só deixa apagar alarme e timer por lá. Ainda não foi cancelado." : "Não consigo apagar alarme por aqui. Abra o Relógio do celular e desligue por lá: ele continua marcado.", Intents.DEVICE, 1, null, null);
         }
+        String[] fact = hereFacts.tell(original);
+        String word = tech.elonext.ai.language.SayBack.of(original), here = hereFacts.ask(original);
+        if (word == null && fact != null) word = "Certo, vale só para esta conversa: " + fact[1] + ".";
+        if (word == null && here != null) word = "É " + here + ".";
+        if (word != null) return reply(req, t0, Response.Route.RULE, word, Intents.CHAT, 1, null, null);
         Identity.Query q = Identity.resolve(original, true);
         return q != null && q.aspect == Identity.Aspect.MADE ? identity(req, t0, q, Intents.IDENTITY, 1) : null;
     }
@@ -2583,7 +2588,7 @@ public final class Intelligence implements AutoCloseable {
     }
 
     /** "como tirar o passaporte?" asks for an explanation, it is not an order to the phone. */
-    private static final Pattern HOW_TO = Pattern.compile("^(?:como|por que|o que|para que serve|quando|quem|onde) .*");
+    private static final Pattern HOW_TO = Pattern.compile("^(?:como|por que|o que|para que serve|quando|quem|onde|expli(?:ca|que|car)(?: me)?) .*");
     private static final Pattern DROP_IT = Pattern.compile("^(?:(?:ah|nao|ok|ta)[ ,]+)*(?:deixa|deixe) (?:para la|quieto|isso|isso para la)(?: entao)?$|^esquece(?: entao)?$|^nao precisa(?: mais)?$");
     private static final Pattern CALL_THEM = Pattern.compile("^(?:liga|ligue|ligar|telefona|telefone|(?:manda|mande|envia|envie|escreve|escreva)(?: uma)? (?:mensagem|sms))(?: de novo)? (?:para|pro) (?:ele|ela)$");
     private static final Pattern VOICE_RATE = Pattern.compile("^(?:(?:fala|fale|falar|le|leia) )?(?:um pouco )?(mais devagar|mais lento|mais rapido|mais depressa)(?: por favor)?$");
@@ -3130,7 +3135,8 @@ public final class Intelligence implements AutoCloseable {
         synchronized (talked) { talked.addLast(new Object[] {Text.clip(question, 1200), Text.clip(text, 1200), clock.getAsLong()}); while (talked.size() > 6) talked.removeFirst(); }
     }
 
-    private void forgetTalk() { synchronized (talked) { talked.clear(); } pendingSend = null; messageFocus.clear(); }
+    private final tech.elonext.ai.context.HereFacts hereFacts = new tech.elonext.ai.context.HereFacts();
+    private void forgetTalk() { hereFacts.clear(); synchronized (talked) { talked.clear(); } pendingSend = null; messageFocus.clear(); }
 
     /** Conversation, translation or writing by the central; null when it is not the case or it did not work. */
     private Response talk(Request req, Sink sink, long t0, String original, String norm, String intent, double conf) {
