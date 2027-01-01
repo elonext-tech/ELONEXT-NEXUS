@@ -1,4 +1,4 @@
-# DANTE QA AUTO: marcador novo → testes → ELONEXT TESTE sem assinatura → artefato que o executor do notebook assina com a chave de TESTE, instala e testa.
+# DANTE QA AUTO: marcador novo → testes → ELONEXT TESTE e testes de aparelho sem assinatura → artefato que o executor do notebook assina com a chave de TESTE, instala e testa.
 # Outro aplicativo: nada daqui toca no oficial, na central ou na main. Emulador e CI não são homologação física.
 name: DANTE QA AUTO
 on:
@@ -52,20 +52,25 @@ jobs:
       - name: ELONEXT TESTE completo, ainda sem assinatura
         run: |
           python3 -m venv "$RUNNER_TEMP/voz" && "$RUNNER_TEMP/voz/bin/pip" install -q -r tools/release/modelos/requisitos.txt
-          ./gradlew --console=plain -PelonextUnsigned :app:assembleDebug && mkdir -p saida
+          ./gradlew --console=plain -PelonextUnsigned :app:assembleDebug :app:assembleDebugAndroidTest && mkdir -p saida
           "$RUNNER_TEMP/voz/bin/python" tools/release/completar.py app/build/outputs/apk/debug/app-debug-unsigned.apk build/modelos saida/cheio.apk --baixar
           "$ANDROID_HOME/build-tools/37.0.0/zipalign" -f -P 16 4 saida/cheio.apk saida/reto.apk
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -f -P 16 4 app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk saida/testes.apk
           ELX_APK=saida/cheio.apk python3 -m unittest discover -s tests/release
       # Sai sem assinatura: quem assina é o executor do notebook, com a chave de teste de lá. Nenhum segredo entra aqui.
       # A chave deste passo nasce e morre nele: só prova que o candidato aceita assinatura e passa na verificação do Android.
       - name: Conferência e job.json
         run: |
-          b="$ANDROID_HOME/build-tools/37.0.0"; mkdir -p pronto; cp saida/reto.apk pronto/candidate.apk
-          if "$b/apksigner" verify pronto/candidate.apk > /dev/null 2>&1; then echo "::error::O candidato saiu assinado"; exit 1; fi
-          "$b/zipalign" -c -P 16 4 pronto/candidate.apk; "$b/aapt2" dump badging pronto/candidate.apk > saida/badging.txt; ! grep -q application-debuggable saida/badging.txt
-          grep -q "versionCode='$(python3 -c "import json;print(json.load(open('assistant/integration/elonext-bridge.json'))['elonext']['versionCode'])")'" saida/badging.txt
+          b="$ANDROID_HOME/build-tools/37.0.0"; mkdir -p pronto; cp saida/reto.apk pronto/candidate.apk; cp saida/testes.apk pronto/candidate-tests.apk
           keytool -genkeypair -keystore saida/prova.jks -storepass android -alias prova -keyalg RSA -keysize 2048 -validity 1 -dname CN=prova 2> /dev/null
-          "$b/apksigner" sign --ks saida/prova.jks --ks-pass pass:android --out saida/prova.apk pronto/candidate.apk && "$b/apksigner" verify saida/prova.apk && "$b/zipalign" -c -P 16 4 saida/prova.apk; rm -f saida/prova.*
-          python3 ../../qa/job.py montar pronto/candidate.apk saida/badging.txt pronto/job.json; cat pronto/job.json; ls -l pronto; [ "$(ls pronto | sort | tr '\n' ' ')" = "candidate.apk job.json " ]
+          for n in candidate candidate-tests; do
+            if "$b/apksigner" verify "pronto/$n.apk" > /dev/null 2>&1; then echo "::error::$n saiu assinado"; exit 1; fi
+            "$b/zipalign" -c -P 16 4 "pronto/$n.apk"; "$b/aapt" dump badging "pronto/$n.apk" > "saida/$n.txt"
+            "$b/apksigner" sign --ks saida/prova.jks --ks-pass pass:android --out saida/prova.apk "pronto/$n.apk"; "$b/apksigner" verify saida/prova.apk; "$b/zipalign" -c -P 16 4 saida/prova.apk
+          done; rm -f saida/prova.*
+          ! grep -q application-debuggable saida/candidate.txt
+          grep -q "versionCode='$(python3 -c "import json;print(json.load(open('assistant/integration/elonext-bridge.json'))['elonext']['versionCode'])")'" saida/candidate.txt
+          "$b/aapt" dump xmltree pronto/candidate-tests.apk AndroidManifest.xml > saida/manifesto.txt; grep -q 'targetPackage.*="tech.elonext.ai.homologacao"' saida/manifesto.txt; grep -q 'name.*="androidx.test.runner.AndroidJUnitRunner"' saida/manifesto.txt
+          python3 ../../qa/job.py montar pronto/candidate.apk pronto/candidate-tests.apk saida/candidate.txt saida/candidate-tests.txt pronto/job.json; cat pronto/job.json; ls -l pronto; [ "$(ls pronto | wc -l)" = 3 ]
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: 'dante-qa-job-${{ github.run_attempt }}', path: apps/android/pronto/, retention-days: 5, if-no-files-found: error, compression-level: 0 }

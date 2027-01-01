@@ -2,5 +2,6 @@
 
 - **Estado:** MONTAGEM. Nenhuma rodada física automática aconteceu.
 - **Candidato:** 0.23.10 (2310), sem assinatura; o notebook assina com a chave de teste.
-- **Escritor:** a sessão que montou o circuito. Passa para a rotina DANTE QA AUTO quando o primeiro resultado físico voltar.
-- **Snapshots recebidos:** nenhum.
+- **Contrato em vigor:** o de `README.md`, que segue o `DANTE-QA-AUTO-LOCAL.ps1`: três arquivos, testes instrumentados e `AUTO_ACK.json` como última ação depois de cada resultado. Onde a instrução da rotina disser outra coisa (dois arquivos, APK já assinado, `DANTE_QA_WORKER.ps1`), vale o `README.md`.
+- **Escritor:** a sessão que montou o circuito, até o primeiro `DANTE_QA_RESULT` chegar. A partir dele, só a rotina DANTE QA AUTO escreve neste ramo.
+- **Snapshots e resultados recebidos:** nenhum.

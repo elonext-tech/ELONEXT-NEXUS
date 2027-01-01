@@ -67,7 +67,7 @@ jobs:
           - parte: chamados
             provas: som_no_microfone,chamado_minimizado,chamado_sem_ghost,chamado_fora_dos_recentes,chamado_bloqueado,chamado_gravado,fala_comum
           - parte: geral
-            provas: instalacao,configuracao,outro_aplicativo,tela_apagada,verdade,pedidos,busca_com_som,confirmacao,parar,recuperacao,assistente_volta,reinicio,rotacao,negado,sem_rede,capsula,banco,acessibilidade,letra,volume,abertura,fluidez,memoria,tempo_comando
+            provas: instalacao,configuracao,outro_aplicativo,tela_apagada,verdade,pedidos,busca_com_som,confirmacao,parar,recuperacao,assistente_volta,reinicio,rotacao,negado,sem_rede,capsula,banco,rodada_dante,acessibilidade,letra,volume,abertura,fluidez,memoria,tempo_comando
     name: Android 16, ${{ matrix.parte }}
     env:
       ANDROID_AVD_HOME: /home/runner/avd

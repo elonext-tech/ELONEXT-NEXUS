@@ -3,20 +3,31 @@
 Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho real. É outro aplicativo, com outra chave e outros dados: nada daqui assina, instala ou publica o ELONEXT oficial.
 
 1. Uma mudança em `jobs/NEXT.json` no ramo `claude/dante-qa-auto` dispara `.github/workflows/dante-qa-auto.yml`.
-2. O GitHub roda os testes, compila e guarda `dante-qa-job-<tentativa>` com `job.json` e `candidate.apk`, alinhado e **sem assinatura**. `apkSha256` é a soma desse arquivo, antes de assinar.
-3. O `DANTE-QA-AUTO-LOCAL.ps1` do notebook confere soma, pacote e versão, assina com a chave de teste de lá (sempre a mesma; sem mexer no alinhamento), instala e chama `DANTE_QA_WORKER.ps1`.
-4. O resultado volta só com IDs e códigos. Os textos das respostas ficam no notebook, em `EVIDENCIA`, ao lado do resultado.
+2. O GitHub roda os testes, compila e guarda `dante-qa-job-<tentativa>` com três arquivos: `job.json`, `candidate.apk` e `candidate-tests.apk`. Os APKs saem alinhados e **sem assinatura**; as somas do `job.json` são desses arquivos.
+3. O `DANTE-QA-AUTO-LOCAL.ps1` do notebook confere somas, pacotes e versão, assina os dois com a chave de teste de lá, instala e roda o pacote `tech.elonext.ai.homologacao.qa` no aparelho.
+4. O resultado volta para a rotina DANTE QA AUTO só com IDs e códigos.
+5. Depois de tratar o resultado, a rotina grava `AUTO_ACK.json` neste ramo, como última ação. Sem ele o notebook não instala outra versão.
+
+## Regras do executor do notebook
+
+- Ele pega **toda** execução bem-sucedida do workflow, da mais antiga para a mais nova. Só mude o marcador quando a rodada anterior já tiver `AUTO_ACK.json`.
+- `AUTO_ACK.json` tem só `{"schema":1,"jobId":"<ID recebido>","state":"DONE"}`. Nunca com um `jobId` que não chegou.
+- O `testIds` precisa listar todos os métodos `qa_<ID>` do APK de testes, nem mais nem menos; o `job.py` confere. ID só com letra maiúscula, número e `_`.
+- APROVADO e REPROVADO vêm de um teste que rodou no aparelho. PENDENTE é `ASSUMPTION_FAILED`: NEXUS não conectada, cota, confirmação pedida, tela bloqueada, sem resposta ou caso que pede julgamento de pessoa. Se `QA_NEXUS` estiver pendente, os que dependem da central também estarão.
+- Uma queda do aplicativo encerra a rodada sem resultado, e o notebook para até alguém revisar.
 
 | Arquivo | Para quê |
 |---|---|
-| `DANTE_QA_WORKER.ps1` | O executor. Contém a matriz de IDs, frases e critérios; do `job.json` só aproveita IDs. Mudou, precisa de nova revisão e novo hash no notebook |
+| `apps/android/app/src/androidTest/.../homologacao/qa/` | Os testes de aparelho: IDs, frases e critérios |
+| `DANTE_QA_WORKER.ps1` | Executor anterior, por ADB. O `DANTE-QA-AUTO-LOCAL.ps1` não o usa; os códigos abaixo são dele. Contém a matriz de IDs, frases e critérios; do `job.json` só aproveita IDs. Mudou, precisa de nova revisão e novo hash no notebook |
 | `job.py` | Confere o marcador e escreve o `job.json` |
 | `jobs/NEXT.json` | `schema`, `objetivo` e `testIds`. Reteste sem mudança de código diz o motivo no objetivo |
 | `STATUS.md` | Em que pé está o ciclo |
+| `AUTO_ACK.json` | Só existe depois de um `DANTE_QA_RESULT` processado |
 | `LIVE_ACK.json` | Só existe depois de um `DANTE_QA_LIVE_SNAPSHOT` processado |
 
-## Como o executor testa
-O pedido entra pela sonda do aplicativo de teste (`TestProbe`, que só o ADB alcança), no ponto em que a transcrição entrega o texto. Prova o entendimento, a central, a resposta e a ação no aparelho. **Não prova** microfone, reconhecimento de voz, chamada pelo nome, teclado nem a tela da conversa. Esses IDs continuam nos roteiros do notebook.
+## Como se testa
+O pedido entra no ponto em que a transcrição entrega o texto. Prova o entendimento, a central, a resposta e a ação no aparelho. **Não prova** microfone, reconhecimento de voz, chamada pelo nome, teclado nem a tela da conversa. Esses IDs continuam nos roteiros do notebook.
 
 Ele não desbloqueia a tela, não confirma nada, não dá permissão e para se outro aplicativo ou outra rodada estiver usando o celular. O volume é zerado e devolvido.
 

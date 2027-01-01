@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"
+    android:versionCode="1" android:versionName="1">   <!-- sem versão, o executor do notebook não reconhece o pacote -->
     <!-- O pacote de teste é outro aplicativo: serve de "aplicativo da frente", de vídeo em tela cheia e de tocador de música. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application android:label="Vizinho" android:theme="@android:style/Theme.Material.Light.NoActionBar" tools:ignore="MissingApplicationIcon">

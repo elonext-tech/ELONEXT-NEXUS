@@ -418,6 +418,22 @@ def acessibilidade(a):
     return "%d teste, todas as telas; a lista de controles pequenos está na evidência" % instrumentados(a, "ScreensOnPhoneTest#everyControlHasSomethingToSay")
 
 
+@prova("A rodada do DANTE QA AUTO termina e devolve todos os IDs")
+def rodada_dante(a):
+    """O mesmo comando do executor do notebook. Aqui não há conta ligada: o que depende da NEXUS fica pendente, e isso também é prova."""
+    pronto(a); desligar(a)
+    r = a.sh("am", "instrument", "-w", "-r", "-e", "package", "tech.elonext.ai.homologacao.qa", VIZINHO + "/androidx.test.runner.AndroidJUnitRunner", prazo=2400)
+    a.anotar("instrumentacao.txt", r)
+    exigir(re.search(r"^INSTRUMENTATION_CODE: -1\s*$", r, re.M) and not re.search(r"^INSTRUMENTATION_(?:FAILED|ABORTED)", r, re.M), "não terminou: " + r[-400:])
+    fim = dict(re.findall(r"^INSTRUMENTATION_STATUS: test=qa_(\w+)\s*\nINSTRUMENTATION_STATUS_CODE: (0|-\d)\s*$", r, re.M))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "..", "qa")); import job
+    ruins = sorted(i for i, c in fim.items() if c in ("-1", "-2"))
+    resumo = "%d passaram, %d pendentes, reprovados: %s" % (sum(c == "0" for c in fim.values()), sum(c in ("-3", "-4") for c in fim.values()), ", ".join(ruins) or "nenhum")
+    exigir(set(fim) == set(job.matriz()), "faltam ou sobram: %s (%s)" % (sorted(set(fim) ^ set(job.matriz())), resumo))
+    exigir(not [i for i in ruins if i != "P03"], resumo)     # a memória do emulador x86 não é a do celular
+    return resumo
+
+
 @prova("O banco cifrado guarda tudo e aguenta uma parada no meio")
 def banco(a):
     pronto(a); desligar(a)
