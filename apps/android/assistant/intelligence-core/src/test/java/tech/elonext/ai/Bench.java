@@ -127,7 +127,10 @@ final class Bench {
     /** Builds the rag-bench library (one document per passage) and runs every question through KnowledgeBase.search. */
     static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut) throws Exception { return ragRun(embedder, reranker, msOut, false); }
 
-    static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut, boolean expansion) throws Exception {
+    static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut, boolean expansion) throws Exception { return ragRun(embedder, reranker, msOut, expansion, false); }
+
+    /** @param sure what the library is allowed to answer with, instead of what it shows as evidence */
+    static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut, boolean expansion, boolean sure) throws Exception {
         JdbcDb db = JdbcDb.memory();
         Schema.migrate(db);
         KnowledgeBase kb = new KnowledgeBase(db, System::currentTimeMillis);
@@ -146,7 +149,7 @@ final class Bench {
         kb.setQueryExpansion(expansion);
         long t0 = System.nanoTime();
         for (RagCase c : cases)
-            for (KnowledgeBase.Evidence ev : kb.search(c.question, 5)) {
+            for (KnowledgeBase.Evidence ev : sure ? kb.sure(c.question, 5) : kb.search(c.question, 5)) {
                 Db.Row r = db.first("SELECT document FROM document_chunks WHERE id = ?", ev.chunk);
                 c.got.add(passageOf.get(r.num("document")));
                 c.scores.add(ev.score);

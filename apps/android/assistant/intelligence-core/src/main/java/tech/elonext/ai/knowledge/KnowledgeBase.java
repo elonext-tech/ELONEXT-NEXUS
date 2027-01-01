@@ -159,7 +159,7 @@ public final class KnowledgeBase {
         java.util.Set<String> q = new java.util.HashSet<>(DocumentIntelligence.words(question));
         if (q.isEmpty()) return a;
         List<Object[]> scored = new ArrayList<>();
-        for (Evidence e : search(question, 4)) {
+        for (Evidence e : sure(question, 4)) {
             DocumentParser.Parsed one = new DocumentParser.Parsed(e.title, "", java.util.Collections.singletonList(new DocumentParser.Section(e.heading, e.text, e.page)));
             for (DocumentIntelligence.Sentence s : DocumentIntelligence.sentences(one)) {
                 java.util.Set<String> w = new java.util.HashSet<>(DocumentIntelligence.words(s.text));
@@ -306,15 +306,22 @@ public final class KnowledgeBase {
      * scored jointly with the question by the cross-encoder and those below its calibrated threshold are dropped
      * (abstention). Without a reranker, or if it fails, the RRF order with the fixed relevance gates stands.
      */
-    public List<Evidence> search(String query, int k, Filter filter) { return search(query, k, filter, reranker); }
+    public List<Evidence> search(String query, int k, Filter filter) { return search(query, k, filter, reranker, EVIDENCE); }
 
-    private List<Evidence> search(String query, int k, Filter filter, Reranker rr) {
+    /** Only what is enough to answer with the document's own words: fewer passages, and hardly ever one that is not about the question. */
+    public List<Evidence> sure(String question, int k) { return search(question, k, null, reranker, ANSWER); }
+
+    /** How much of the question's rare words a passage must have when there is no reranker. Chosen on rag-bench.tsv: with the first more right
+     * passages come than before (52 against 46 of 75) and fewer wrong ones; with the second the precision is 0.95, and fewer questions get one. */
+    static final double EVIDENCE = 0.44, ANSWER = 0.6;
+
+    private List<Evidence> search(String query, int k, Filter filter, Reranker rr, double rare) {
         long t0 = System.nanoTime();
         double lexRatio = rr == null ? 0.5 : 0.34, minCos = rr == null ? 0.5 : 0.40;
         int pool = filter == null ? 30 : 200;
         List<Long> lexIds = new ArrayList<>();
         Map<Long, String> via = new HashMap<>();
-        for (Lexical.Hit h : Lexical.search(db, "chunk_fts", query, pool)) if (h.covers(lexRatio)) { lexIds.add(h.id); via.put(h.id, "bm25"); }
+        for (Lexical.Hit h : Lexical.search(db, "chunk_fts", query, pool)) if (h.covers(lexRatio) && (rr != null || h.weight >= rare)) { lexIds.add(h.id); via.put(h.id, "bm25"); }
         List<Long> vecIds = new ArrayList<>();
         Embedder e = embedder;
         if (e != null) {
@@ -365,7 +372,7 @@ public final class KnowledgeBase {
             return out.size() > k ? new ArrayList<>(out.subList(0, k)) : out;
         } catch (Exception x) {
             // Reranker unavailable (not installed, refused by the governor, failed): fixed gates, RRF order.
-            List<Evidence> plain = search(query, k, filter, null);
+            List<Evidence> plain = search(query, k, filter, null, rare);
             lastSearch = diag + "; reranker indisponível (" + x.getMessage() + "), ordem RRF";
             return plain;
         }
