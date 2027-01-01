@@ -105,6 +105,9 @@ class WhatsAppTest {
 
     @Test fun `apelido fica no celular, vale no proximo pedido e sai ao desligar`() {
         install(WhatsApp.PERSONAL); on()
+        // The Brazilian number of libphonenumber's tests (Apache-2.0), in the ways it is written there.
+        for (n in listOf("031 2128-6979", "(31) 2128-6979", "+55 31 2128-6979", "+553121286979")) assertEquals(n, "553121286979", WhatsApp.whole(app, n))
+        for (n in listOf("2128-6979", "12345", "", "abc")) assertNull(n, WhatsApp.whole(app, n))
         WhatsApp.nickname(app, "chefe", ChatPeople.Person("João Teste", "5547900000002", false))
         say("entra na conversa do chefe no whatsapp"); assertEquals("https://wa.me/5547900000002", started()!!.dataString)
         WhatsApp.forget(app); assertTrue(WhatsApp.nicknames(app).isEmpty()); assertFalse(WhatsApp.on(app))
