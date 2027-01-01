@@ -120,7 +120,8 @@ def atualizacao(a):
 
 @prova("Instala do zero e abre")
 def instalacao(a):
-    a.sh("pm", "uninstall", PACOTE)
+    a.sh("pm", "uninstall", PACOTE); time.sleep(2)
+    a.adb("logcat", "-b", "all", "-c")     # a versão antiga pode cair enquanto o Android apaga a pasta dela; aqui só conta a instalação nova
     r = a.adb("install", a.novo, prazo=300)
     exigir("Success" in r, "não instalou: " + r[-200:])
     a.abrir()
