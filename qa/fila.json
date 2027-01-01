@@ -7,7 +7,7 @@
   "de": "QA",
   "para": "NOTEBOOK",
   "tarefa": "Assinar com a chave de teste, instalar e rodar os 39 testes depois da rodada física atual.",
-  "estado": "ABERTA"
+  "estado": "FEITA"
  },
  {
   "id": "53179304146-1/CENTRAL",
@@ -37,6 +37,36 @@
   "de": "QA",
   "para": "PR58",
   "tarefa": "Executor final: SHA-256 5b80094d64459c061d54afe3a82fe87d3a4e896aee742c0958751531e7260a06. Grava QA_STATUS.json, com Executor.RodadaAnteriorTerminadaUTC, e roda só o candidato mais novo. NEXT.json fica com a sessão do PR 58.",
+  "estado": "ABERTA"
+ },
+ {
+  "id": "53179304146-1/P03_MEMORIA",
+  "jobId": "53179304146-1",
+  "commit": "80e93bbd945ccf9f4119f240a2662c56ce9549c4",
+  "versionCode": 2310,
+  "de": "QA",
+  "para": "PR58",
+  "tarefa": "P03 reprovada no POCO: pico acima de 400 MiB em uso contínuo; o relatório não traz o valor. Hipótese, sem prova no aparelho: a voz que responde fica carregada entre respostas (MemoryPlan: 150 a 270 MB, só sai após 5 min parada). No emulador, execução 53190172373: 121,7 MB parado e 399,9 MB ouvindo. O commit 78373ed faz o teste dizer o total e a divisão por tipo. Medir antes de mudar: soltar a voz mais cedo aumenta a espera da resposta seguinte. O limite não muda.",
+  "estado": "ABERTA"
+ },
+ {
+  "id": "53179304146-1/CONTA_TESTE",
+  "jobId": "53179304146-1",
+  "commit": "80e93bbd945ccf9f4119f240a2662c56ce9549c4",
+  "versionCode": 2310,
+  "de": "QA",
+  "para": "PROPRIETARIO",
+  "tarefa": "Conectar a conta de QA à NEXUS dentro do ELONEXT TESTE. QA_NEXUS ficou pendente, e com ela E24, E25, E26, E35, E37, E39, E46, E47, E54, Q19 e Q23. Publicar a central não basta: sem a conta conectada, continuam pendentes.",
+  "estado": "ABERTA"
+ },
+ {
+  "id": "53179304146-1/DIVISAO_MEMORIA",
+  "jobId": "53179304146-1",
+  "commit": "80e93bbd945ccf9f4119f240a2662c56ce9549c4",
+  "versionCode": 2310,
+  "de": "QA",
+  "para": "NOTEBOOK",
+  "tarefa": "Guardar no relatório local a linha PSS_OVER_LIMIT da saída da instrumentação quando a P03 reprovar. Ela só traz números de memória.",
   "estado": "ABERTA"
  }
 ]
