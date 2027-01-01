@@ -28,5 +28,15 @@
   "para": "PR58",
   "tarefa": "Levar ao PR 58 o seletor por nome de apps/web/test/e2e.mjs: o primeiro summary do cartão é Modelos, não Soma de 90 dias.",
   "estado": "ABERTA"
+ },
+ {
+  "id": "53179304146-1/EXECUTOR_FINAL",
+  "jobId": "53179304146-1",
+  "commit": "80e93bbd945ccf9f4119f240a2662c56ce9549c4",
+  "versionCode": 2310,
+  "de": "QA",
+  "para": "PR58",
+  "tarefa": "Executor final: SHA-256 5b80094d64459c061d54afe3a82fe87d3a4e896aee742c0958751531e7260a06. Grava QA_STATUS.json, com Executor.RodadaAnteriorTerminadaUTC, e roda só o candidato mais novo. NEXT.json fica com a sessão do PR 58.",
+  "estado": "ABERTA"
  }
 ]

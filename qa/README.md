@@ -27,7 +27,7 @@ Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho
 
 ## Regras do executor do notebook
 
-- Ele pega **toda** execução bem-sucedida do workflow, da mais antiga para a mais nova. Só mude o marcador quando a rodada anterior já tiver `AUTO_ACK.json`.
+- Ele pega só a execução bem-sucedida **mais nova** do workflow; as anteriores ficam substituídas. Só mude o marcador quando a rodada anterior já tiver `AUTO_ACK.json`.
 - `AUTO_ACK.json` tem só `{"schema":1,"jobId":"<ID recebido>","state":"DONE"}`. Nunca com um `jobId` que não chegou.
 - O `testIds` precisa listar todos os métodos `qa_<ID>` do APK de testes, nem mais nem menos; o `job.py` confere. ID só com letra maiúscula, número e `_`.
 - APROVADO e REPROVADO vêm de um teste que rodou no aparelho. PENDENTE é `ASSUMPTION_FAILED`: NEXUS não conectada, cota, confirmação pedida, tela bloqueada, sem resposta ou caso que pede julgamento de pessoa. Se `QA_NEXUS` estiver pendente, os que dependem da central também estarão.
