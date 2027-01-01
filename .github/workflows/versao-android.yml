@@ -40,6 +40,9 @@ jobs:
         run: ./gradlew --console=plain :assistant:intelligence-core:test :assistant:voice-sherpa:test :assistant:onnx-bridge:test :assistant:neural-contract:test
       - name: Testes e análise do aplicativo
         run: ./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug
+      # Ensaio da Google Play: o pacote AAB monta com o próximo alvo. Nada daqui é assinado, guardado ou publicado.
+      - name: Ensaio do AAB com targetSdk 36
+        run: ./gradlew --console=plain -PelonextUnsigned -PelonextAlvo=36 :app:bundleRelease
       - name: Ferramentas que refazem a voz TITAN compacta
         run: python3 -m venv "$RUNNER_TEMP/voz" && "$RUNNER_TEMP/voz/bin/pip" install -q -r tools/release/modelos/requisitos.txt
       - name: Compilação de entrega
