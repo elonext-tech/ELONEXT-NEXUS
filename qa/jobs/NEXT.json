@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "objetivo": "Primeira rodada automática da 0.23.9: retesta os corrigidos e pendentes nos ciclos 1 a 3 e confere que o que passou na 0.23.7 continua passando.",
+ "objetivo": "Primeira rodada automática, com a 0.23.10: retesta os corrigidos e pendentes dos ciclos 1 a 3 e confere que o que passou na 0.23.7 continua passando.",
  "testIds": [
   "E07",
   "E17",

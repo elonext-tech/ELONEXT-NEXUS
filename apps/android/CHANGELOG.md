@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.10
+
+Conferidas em teste automático; falta repetir no celular.
+
+- Pedido indireto: "dá um jeito de abrir a calculadora", "me empresta a lanterna", "preciso da câmera agora".
+- "Tenho 3 notas de 20 e 2 de 5, quanto eu tenho?" soma o dinheiro; "5 km por dia, quantos em 2 semanas?" converte a semana em dias.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.9
 
 Achadas por um laboratório que inventa frases e confere o sentido. Conferidas em teste automático; falta repetir no celular.

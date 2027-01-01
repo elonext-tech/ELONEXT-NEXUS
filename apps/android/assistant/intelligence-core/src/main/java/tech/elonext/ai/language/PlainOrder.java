@@ -61,6 +61,8 @@ public final class PlainOrder {
         Matcher m;
         for (String before = null; !t.equals(before); ) { before = t; t = HEAD.matcher(t).replaceFirst(""); t = MAY.matcher(t).replaceFirst(""); if (TAIL.matcher(t).replaceFirst("").indexOf(' ') > 0) t = TAIL.matcher(t).replaceFirst(""); }
         t = t.replaceAll("\\bentr(?:a|e|ar) (?:em|no|na) ", "abre ");
+        Matcher way = WAY.matcher(t);
+        if (way.find()) { String act = t.substring(way.end()), plain = of(act); return plain == null ? act : plain; }     // "dá um jeito de abrir a calculadora" asks for what comes after it
         if ((m = SECOND_THOUGHT.matcher(t)).matches() && VERB.containsKey(t.substring(0, t.indexOf(' ')))) {     // "abre a câmera, aliás, a calculadora": what was said last counts
             String last = m.group(1), first = last.split(" ")[0]; last = VERB.containsKey(first) ? last : t.substring(0, t.indexOf(' ')) + " " + last;
             String plain = of(last);
@@ -70,6 +72,7 @@ public final class PlainOrder {
         int why = plain == null ? REASON.matcher(t).replaceFirst("\0").indexOf(0) : -1;
         return why > 0 ? read(TAIL.matcher(t.substring(0, why)).replaceFirst("")) : plain;     // "aumenta o volume que não tô ouvindo": the reason is not part of the order
     }
+    private static final Pattern WAY = Pattern.compile("^(?:da|de|dar) (?:um )?jeito de (?=[a-z]+r\\b)");
     private static final Pattern SECOND_THOUGHT = Pattern.compile("^.+? (?:alias|quer dizer|ou melhor|minto|opa|pera(?: ai)?) ((?!nao\\b|deixa\\b|esquece\\b|cancela\\b|so\\b|quando\\b|se\\b).+)$"), REASON = Pattern.compile(" (?:que|porque|pq|pois|ja que|senao|pra eu|para eu) (?!horas|dia).+$");
 
     private static String read(String t) {
@@ -94,7 +97,7 @@ public final class PlainOrder {
     }
 
     /** The same acts said as what they bring about: "deixa o som mais alto", "dá uma aumentada no brilho", "turn on the …". */
-    private static final String[][] SAID_AS = {{"^(?:da|de|dar) (?:um )?jeito (?:de|para|pra) ", ""}, {"^bora ", ""}, {"^turn (on|off|up|down) ", "$1 "}, {"^on ", "liga "}, {"^off ", "apaga "}, {"^up ", "aumenta "}, {"^down ", "abaixa "},
+    private static final String[][] SAID_AS = {{"^(?:da|de|dar) (?:um )?jeito (?:para|pra) ", ""}, {"^(?:me empresta|(?:eu )?(?:preciso|to precisando|estou precisando) d)(?: )?a (?=lanterna$|camera$)", "abre "}, {"^abre lanterna$", "liga lanterna"}, {"^bora ", ""}, {"^turn (on|off|up|down) ", "$1 "}, {"^on ", "liga "}, {"^off ", "apaga "}, {"^up ", "aumenta "}, {"^down ", "abaixa "},
         {"^(?:mexer n|usar |mexer com )([ao]) ", "abre $1 "}, {"^volt(?:a|e|ar) (?:para |pra )?(?:a )?(musica|faixa) (?:anterior|passada|de antes|que (?:ta|tava|estava) (?:tocando )?antes)$", "vai $1 anterior"}, {"^(?:musica|faixa) anterior$", "vai musica anterior"},
         {"^lanterna (?:ligada|acesa)$|^lights? liga$|^lights? on$", "liga lanterna"}, {"^lanterna (?:desligada|apagada)$|^lights? off$", "apaga lanterna"}, {"^(?:set|start) (?:a |the )?timer (?:for|to) (\\d+) minutes?$", "marca timer de $1 minutos"}, {"^(?:set|start) (?:a |the )?timer (?:for|to) (\\d+) seconds?$", "marca timer de $1 segundos"},
         {"^(?:me )?(?:da|de|dar|coloca|coloque|poe|bota|marca|quero) (\\d+ (?:segundos?|minutos?|horas?)) (?:no|de) (?:timer|cronometro|temporizador)$", "marca timer de $1"}, {"^(?:da|de|dar) uma (aumenta|abaixa|diminui|baixa|subi)d(?:a|inha) n([oa]) ", "$1 $2 "}, {"^subi ", "sobe "}, {"^(?:essa nao|nao gostei(?: dess[ae])?) (?=proxima)", ""}, {"^proxima(?: musica| faixa)?$", "pula proxima"},

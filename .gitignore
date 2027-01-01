@@ -29,3 +29,4 @@ serviceaccount*.json
 google-services.json
 id_rsa
 id_ed25519
+__pycache__/

@@ -54,7 +54,7 @@ final class LedgerMath {
         if ((a = shared(t, all)) != null || (a = service(t, all)) != null || (a = rest(t, all)) != null || (a = fee(t, all)) != null) return a;
         if (t.indexOf('%') >= 0 || BLOCK.matcher(t).find()) return null;
         if ((a = grades(t, all)) != null || (a = legs(t, all)) != null || (a = years(t, all)) != null || (a = body(t, all)) != null || (a = area(t, all)) != null || (a = average(t, all)) != null || (a = daily(t, all)) != null || (a = groups(t, all)) != null) return a;
-        if ((a = shopping(t, all)) != null || (a = table(t, all)) != null || (a = herd(t, all)) != null || (a = production(t, all)) != null || (a = tank(t, all)) != null) return a;
+        if ((a = shopping(t, all)) != null || (a = table(t, all)) != null || (a = herd(t, all)) != null || (a = production(t, all)) != null || (a = tank(t, all)) != null || (a = cash(t, all)) != null) return a;
         return stock(prepared);
     }
 
@@ -112,9 +112,22 @@ final class LedgerMath {
     /** "85 litro por dia, em 30 dia dá quantos litro". */
     private static Answer production(String t, List<BigDecimal> all) {
         Matcher m = all.size() != 2 ? null : find(t, N + " ([a-z]+)(?: de [a-z]+)? (?:por|ao|a cada|no) (dia|mes|semana|hora|ano)\\b.*\\b(?:em|durante|por) " + N + " (dia|mes|mese|semana|hora|ano)s?\\b");
-        if (m == null || !m.group(3).equals(m.group(5).equals("mese") ? "mes" : m.group(5)) || !t.contains("quant") && !has(t, "da|total")) return null;
-        BigDecimal v = bd(m.group(1)).multiply(bd(m.group(4)));
-        return say("Dá ", v, " " + (one(m.group(2)).matches("litro|quilo|metro|peca|caixa|saco|hora|pagina|grama") ? one(m.group(2)) + "s" : m.group(2)), m.group(1) + " × " + m.group(4));
+        boolean weeks = m != null && m.group(3).equals("dia") && m.group(5).equals("semana");     // "5 km por dia, em 2 semanas"
+        if (m == null || !weeks && !m.group(3).equals(m.group(5).equals("mese") ? "mes" : m.group(5)) || !t.contains("quant") && !has(t, "da|total")) return null;
+        BigDecimal times = weeks ? bd(m.group(4)).multiply(bd("7")) : bd(m.group(4)), v = bd(m.group(1)).multiply(times);
+        return say("Dá ", v, " " + (one(m.group(2)).matches("litro|quilo|metro|peca|caixa|saco|hora|pagina|grama") ? one(m.group(2)) + "s" : m.group(2)), m.group(1) + " × " + f(times));
+    }
+
+    /** "tenho 3 notas de 20 e 2 de 5". */
+    private static Answer cash(String t, List<BigDecimal> all) {
+        if (all.size() < 4 || !t.contains("quant") || has(t, "centavos?") || find(t, N + " (?:notas?|cedulas?|moedas?) de " + N) == null) return null;
+        Matcher m = Pattern.compile(N + " (?:(?:notas?|cedulas?|moedas?) )?de " + N).matcher(t);
+        BigDecimal sum = BigDecimal.ZERO; StringBuilder how = new StringBuilder(); int used = 0;
+        while (m.find()) {
+            sum = sum.add(bd(m.group(1)).multiply(bd(m.group(2)))); used += 2;
+            how.append(how.length() == 0 ? "" : " + ").append(m.group(1)).append(" × ").append(MathSolver.money(bd(m.group(2))));
+        }
+        return used == all.size() ? money(sum, how.toString()) : null;
     }
 
     /** "gasolina a 6,20 e botei 35 litros, quanto paguei". */

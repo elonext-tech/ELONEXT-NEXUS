@@ -3,14 +3,13 @@
 Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho real. É outro aplicativo, com outra chave e outros dados: nada daqui assina, instala ou publica o ELONEXT oficial.
 
 1. Uma mudança em `jobs/NEXT.json` no ramo `claude/dante-qa-auto` dispara `.github/workflows/dante-qa-auto.yml`.
-2. O GitHub roda os testes, compila, assina com a chave de teste e guarda `dante-qa-job-<tentativa>` com `job.json` e `candidate.apk`.
-3. A ponte do notebook confere certificado, soma, pacote e versão, instala e chama `DANTE_QA_WORKER.ps1`.
+2. O GitHub roda os testes, compila e guarda `dante-qa-job-<tentativa>` com `job.json` e `candidate.apk`, alinhado e **sem assinatura**. `apkSha256` é a soma desse arquivo, antes de assinar.
+3. O `DANTE-QA-AUTO-LOCAL.ps1` do notebook confere soma, pacote e versão, assina com a chave de teste de lá (sempre a mesma; sem mexer no alinhamento), instala e chama `DANTE_QA_WORKER.ps1`.
 4. O resultado volta só com IDs e códigos. Os textos das respostas ficam no notebook, em `EVIDENCIA`, ao lado do resultado.
 
 | Arquivo | Para quê |
 |---|---|
-| `DANTE_QA_WORKER.ps1` | O executor. Contém a matriz de IDs, frases e critérios; do `job.json` só aproveita IDs. Mudou, precisa de nova revisão e novo hash na ponte |
-| `CHAVE_DE_TESTE.ps1` | Uma vez só: prepara o segredo `DANTE_QA_CHAVE` |
+| `DANTE_QA_WORKER.ps1` | O executor. Contém a matriz de IDs, frases e critérios; do `job.json` só aproveita IDs. Mudou, precisa de nova revisão e novo hash no notebook |
 | `job.py` | Confere o marcador e escreve o `job.json` |
 | `jobs/NEXT.json` | `schema`, `objetivo` e `testIds`. Reteste sem mudança de código diz o motivo no objetivo |
 | `STATUS.md` | Em que pé está o ciclo |
