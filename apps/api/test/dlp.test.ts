@@ -41,6 +41,7 @@ describe('prevenção de vazamento na central', () => {
   test('stream normal preserva todos os caracteres e relatório não conserva dados sensíveis', () => {
     const chunks: string[] = [], guard = protectedStream([], (s) => chunks.push(s));
     guard.push('Olá, '); guard.push('mundo!'); expect(guard.finish('Olá, mundo!')).toBe('Olá, mundo!'); expect(chunks.join('')).toBe('Olá, mundo!');
+    const named = protectReport(e, JSON.parse(JSON.stringify({ a: 1, [example]: 2, ['x ' + example]: 3, __proto__x: 4 }))); expect(Object.values(named)).toEqual([1, 2, 3, 4]); expect(JSON.stringify(named)).not.toContain(example);
     const report = protectReport(e, { checks: [{ id: example, value: 42 }], model: 'pessoa@example.com', state: 'ok' });
     expect(JSON.stringify(report)).not.toContain(example); expect(JSON.stringify(report)).not.toContain('pessoa@example.com'); expect(report.checks[0]?.value).toBe(42); expect(report.state).toBe('ok');
   });
