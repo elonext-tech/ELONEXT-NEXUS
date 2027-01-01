@@ -3,7 +3,7 @@ import { verify } from '../src/verify.ts';
 import { ftsQuery, rrf, search } from '../src/knowledge.ts';
 import { relation, terms } from '../src/research.ts';
 import { answersAlone, resolve, splitQuestions } from '../src/ask.ts';
-import { percentile } from '../src/limits.ts';
+import { latencyBucket, OVER, percentile } from '../src/limits.ts';
 import { egress } from '../src/http.ts';
 import { totpStep } from '../src/crypto.ts';
 import { PROVIDERS, isPaidSwitch } from '../src/registry.ts';
@@ -45,6 +45,7 @@ describe('planejamento e contexto', () => {
 });
 describe('custo e acesso', () => {
   test('nenhum provedor pago tem modelo nem endereço', () => { for (const p of PROVIDERS.filter((x) => x.billing === 'paid')) { expect(p.models).toEqual([]); expect(p.endpoint).toBeUndefined(); expect(isPaidSwitch(`provider.${p.id}.enabled`, 'on')).toBe(true); } });
+  test('demora acima da última faixa nunca aparece menor do que foi', () => { const c = (ms: number, n: number) => ({ le: latencyBucket(ms), n }); expect(percentile([c(10, 980), c(90_000, 20)], 0.99)).toBe(120_000); expect(latencyBucket(400_000)).toBe(OVER); });
   test('percentis', () => { const c = [{ le: 50, n: 90 }, { le: 500, n: 9 }, { le: 5000, n: 1 }]; expect([percentile(c, 0.5), percentile(c, 0.95), percentile(c, 1), percentile([], 0.5)]).toEqual([50, 500, 5000, 0]); });
   test('TOTP aceita a janela e recusa o resto', async () => { const s = 'JBSWY3DPEHPK3PXP', t = 1_800_000_000_000; expect(await totpStep(s, totp(s, t), t)).toBe(t / 30_000); expect(await totpStep(s, totp(s, t - 30_000), t)).not.toBeNull(); expect(await totpStep(s, totp(s, t - 120_000), t)).toBeNull(); });
   test('SSE cortado no meio de um caractere', async () => { const b = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ação"}}]}\n\ndata: {"response":"!"}\n\ndata: [DONE]\n'); const out: string[] = [];

@@ -57,10 +57,12 @@ export async function setFlag(e: Env, key: string, value: string): Promise<void>
 export const limitOf = (f: Record<string, string>, key: string): number => Number(f['limits.' + key] ?? 0);
 
 /** Latência em faixas fixas: um contador por faixa basta para p50, p95 e p99 sem guardar cada pedido. */
-export const BUCKETS = [25, 50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000];
+export const BUCKETS = [25, 50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000, 60_000, 120_000, 300_000];
 /** Meia hora do dia, para as medidas que só valem agora. */
 export const windowOf = (at = Date.now()): number => Math.floor(at % 86_400_000 / 1_800_000);
-export const latencyBucket = (ms: number): number => BUCKETS.find((b) => ms <= b) ?? 60_000;
+/** Acima da última faixa (o estouro do HdrHistogram): um teto que nenhum pedido alcança, para a demora nunca aparecer menor do que foi. */
+export const OVER = 3_600_000;
+export const latencyBucket = (ms: number): number => BUCKETS.find((b) => ms <= b) ?? OVER;
 export function percentile(counts: Array<{ le: number; n: number }>, p: number): number {
   const s = [...counts].sort((a, b) => a.le - b.le), total = s.reduce((a, x) => a + x.n, 0); let seen = 0;
   for (const x of s) if ((seen += x.n) >= total * p && total > 0) return x.le; return 0;
