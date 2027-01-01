@@ -1,0 +1,41 @@
+# DANTE QA AUTO
+
+Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho real. É outro aplicativo, com outra chave e outros dados: nada daqui assina, instala ou publica o ELONEXT oficial.
+
+1. Uma mudança em `jobs/NEXT.json` no ramo `claude/dante-qa-auto` dispara `.github/workflows/dante-qa-auto.yml`.
+2. O GitHub roda os testes, compila, assina com a chave de teste e guarda `dante-qa-job-<tentativa>` com `job.json` e `candidate.apk`.
+3. A ponte do notebook confere certificado, soma, pacote e versão, instala e chama `DANTE_QA_WORKER.ps1`.
+4. O resultado volta só com IDs e códigos. Os textos das respostas ficam no notebook, em `EVIDENCIA`, ao lado do resultado.
+
+| Arquivo | Para quê |
+|---|---|
+| `DANTE_QA_WORKER.ps1` | O executor. Contém a matriz de IDs, frases e critérios; do `job.json` só aproveita IDs. Mudou, precisa de nova revisão e novo hash na ponte |
+| `CHAVE_DE_TESTE.ps1` | Uma vez só: prepara o segredo `DANTE_QA_CHAVE` |
+| `job.py` | Confere o marcador e escreve o `job.json` |
+| `jobs/NEXT.json` | `schema`, `objetivo` e `testIds`. Reteste sem mudança de código diz o motivo no objetivo |
+| `STATUS.md` | Em que pé está o ciclo |
+| `LIVE_ACK.json` | Só existe depois de um `DANTE_QA_LIVE_SNAPSHOT` processado |
+
+## Como o executor testa
+O pedido entra pela sonda do aplicativo de teste (`TestProbe`, que só o ADB alcança), no ponto em que a transcrição entrega o texto. Prova o entendimento, a central, a resposta e a ação no aparelho. **Não prova** microfone, reconhecimento de voz, chamada pelo nome, teclado nem a tela da conversa. Esses IDs continuam nos roteiros do notebook.
+
+Ele não desbloqueia a tela, não confirma nada, não dá permissão e para se outro aplicativo ou outra rodada estiver usando o celular. O volume é zerado e devolvido.
+
+## Códigos
+| `reasonCode` | Estado | Significado |
+|---|---|---|
+| `MATCH` | APROVADO | Cumpriu o critério |
+| `ANSWER_WRONG`, `ROUTE_WRONG` | REPROVADO | Resposta fora do critério; `ROUTE_WRONG` quando veio de enciclopédia |
+| `WRONG_APP`, `APP_NOT_OPEN`, `NO_EFFECT` | REPROVADO | A ação no aparelho não aconteceu como pedida |
+| `UNEXPECTED_ACTION` | REPROVADO | Abriu algo que ninguém pediu |
+| `NEXUS_FAILED` | REPROVADO | Conectado, e a central não entregou |
+| `FORBIDDEN_PERMISSION`, `APP_CRASHED`, `PROCESS_RESTARTED`, `PSS_OVER_LIMIT` | REPROVADO | Permissão proibida, queda, reinício, memória acima de 400 MiB |
+| `CONFIRM_ASKED` | PARCIAL | Pediu confirmação; não foi dada |
+| `NEEDS_HUMAN_REVIEW`, `SHORT_SAMPLE` | PARCIAL | Falta julgamento de pessoa ou amostra longa |
+| `NO_ANSWER`, `CONTEXT_NOT_PROVEN`, `WORKER_ERROR`, `NOT_MEASURED` | PENDENTE | Nada se provou |
+| `DEVICE_OFFLINE`, `DEVICE_BUSY`, `SCREEN_LOCKED`, `OTHER_ROUND_ACTIVE`, `SETUP_NEEDED`, `VERSION_MISMATCH`, `VOLUME_UNREADABLE`, `WORKER_OUTDATED` | BLOQUEADO | O teste não rodou |
+| `NEXUS_NOT_CONNECTED`, `NEXUS_UNREACHABLE`, `QUOTA_EXHAUSTED` | BLOQUEADO | Conta não conectada no ELONEXT TESTE, central fora de alcance, cota gratuita acabou |
+
+`expectedCode`: `EXPECT_` e o que se esperava. `observedCode`: `LAT_LT_1S`, `LAT_1_3S`, `LAT_3_8S`, `LAT_GT_8S` (tempo de resposta, sem contar o ADB); `PSS_LE_400`, `PSS_401_500`, `PSS_501_600`, `PSS_601_800`, `PSS_GT_800`; `ROUTE_` e a rota que respondeu; `ASK_` e o tipo de confirmação; `OTHER_APP`; `TIMEOUT`.
+
+IDs `QA_` são novos. Os demais mantêm frase e critério do roteiro original. Resultado no ELONEXT TESTE não homologa o aplicativo oficial.

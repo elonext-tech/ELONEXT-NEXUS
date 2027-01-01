@@ -1,0 +1,82 @@
+# DANTE QA AUTO: marcador novo → testes → ELONEXT TESTE assinado com a chave de TESTE → artefato que a ponte do notebook instala e testa.
+# Outro aplicativo e outra chave: nada daqui toca no oficial, na central ou na main. Emulador e CI não são homologação física.
+name: DANTE QA AUTO
+on:
+  push:
+    branches: [claude/dante-qa-auto]
+    paths: [qa/jobs/NEXT.json]
+permissions:
+  contents: read
+concurrency:
+  group: dante-qa-auto
+  cancel-in-progress: false
+env:
+  OFICIAL: 83d622d4d5dfe863a9df56ed645c404360606044a9af91d621c85b1aa7cf79a5
+jobs:
+  central:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run secrets
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx vitest run
+  # O executor roda no Windows PowerShell 5.1 do notebook: aqui é o mesmo PowerShell, com um ADB simulado.
+  executor:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - run: python -B -m unittest discover -s qa -p test_job.py
+      - run: python -B qa/test_worker.py
+        env: { PYTHONUTF8: '1' }
+      - name: A chave de teste nasce, serve ao Java e é reaproveitada
+        shell: powershell
+        run: |
+          $p = Join-Path $env:RUNNER_TEMP 'chave'; ./qa/CHAVE_DE_TESTE.ps1 -Pasta $p -SemCopiar; $h = (Get-FileHash "$p/teste.keystore").Hash
+          ./qa/CHAVE_DE_TESTE.ps1 -Pasta $p -SemCopiar; if ((Get-FileHash "$p/teste.keystore").Hash -ne $h) { throw 'trocou a chave' }
+          & "$env:JAVA_HOME_21_X64/bin/keytool.exe" -list -keystore "$p/teste.keystore" -storepass android; if ($LASTEXITCODE) { throw 'o Java nao abriu a chave' }
+  candidato:
+    needs: [central, executor]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults: { run: { working-directory: apps/android } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Java 21 e SDK
+        run: |
+          python3 ../../qa/job.py conferir
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"; echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;37.0.0" "platforms;android-37.0" > /dev/null || true
+      - run: ./gradlew --console=plain :assistant:intelligence-core:test :assistant:voice-sherpa:test :assistant:onnx-bridge:test :assistant:neural-contract:test
+      - run: ./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug
+      - name: ELONEXT TESTE completo, ainda sem assinatura
+        run: |
+          python3 -m venv "$RUNNER_TEMP/voz" && "$RUNNER_TEMP/voz/bin/pip" install -q -r tools/release/modelos/requisitos.txt
+          ./gradlew --console=plain -PelonextUnsigned :app:assembleDebug && mkdir -p saida
+          "$RUNNER_TEMP/voz/bin/python" tools/release/completar.py app/build/outputs/apk/debug/app-debug-unsigned.apk build/modelos saida/cheio.apk --baixar
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -f -P 16 4 saida/cheio.apk saida/reto.apk
+          ELX_APK=saida/cheio.apk python3 -m unittest discover -s tests/release
+      # Só este passo vê a chave, e ela é só de teste. Sem ela o trabalho para aqui: o Android não instala APK sem assinatura.
+      - name: Assinatura com a chave de teste
+        env: { CHAVE: '${{ secrets.DANTE_QA_CHAVE }}' }
+        run: |
+          [ -n "$CHAVE" ] || { echo "::error::Falta o segredo DANTE_QA_CHAVE. Rode qa/CHAVE_DE_TESTE.ps1 uma vez no notebook."; exit 1; }
+          b="$ANDROID_HOME/build-tools/37.0.0"; k="$RUNNER_TEMP/qa.keystore"; trap 'rm -f "$k"' EXIT; umask 077; printf %s "$CHAVE" | tr -d '\r\n ' | base64 -d > "$k"
+          mkdir -p pronto; "$b/apksigner" sign --ks "$k" --ks-pass pass:android --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --out pronto/candidate.apk saida/reto.apk; rm -f pronto/*.idsig
+      - name: Conferência e job.json
+        run: |
+          b="$ANDROID_HOME/build-tools/37.0.0"; "$b/apksigner" verify --print-certs pronto/candidate.apk > saida/cert.txt; c="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' saida/cert.txt)"
+          echo "Certificado de teste SHA-256: $c" | tee -a "$GITHUB_STEP_SUMMARY"; [ "${#c}" = 64 ]; [ "$c" != "$OFICIAL" ]
+          "$b/zipalign" -c -P 16 4 pronto/candidate.apk; "$b/aapt2" dump badging pronto/candidate.apk > saida/badging.txt; ! grep -q application-debuggable saida/badging.txt
+          grep -q "versionCode='$(python3 -c "import json;print(json.load(open('assistant/integration/elonext-bridge.json'))['elonext']['versionCode'])")'" saida/badging.txt
+          python3 ../../qa/job.py montar pronto/candidate.apk saida/badging.txt pronto/job.json; cat pronto/job.json; ls -l pronto; [ "$(ls pronto | sort | tr '\n' ' ')" = "candidate.apk job.json " ]
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: 'dante-qa-job-${{ github.run_attempt }}', path: apps/android/pronto/, retention-days: 5, if-no-files-found: error, compression-level: 0 }

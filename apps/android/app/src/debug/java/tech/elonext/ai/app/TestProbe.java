@@ -13,8 +13,8 @@ import tech.elonext.ai.util.Json;
 /**
  * Só no APK de teste: "fala" entra no ponto em que a transcrição entrega o texto, sem abrir tela nenhuma, então o que o Android
  * permite ou recusa é o mesmo de um pedido falado. "estado" conta o que o aplicativo afirma de si, para o teste comparar com o
- * que o Android diz. "vigia" anota o que acontece quando o som entra pelo microfone, e "encerra" fecha a conversa como o toque na
- * cápsula. "grava" guarda alguns segundos do que o microfone entrega, para o teste saber se havia som. Protegida por DUMP no manifesto: só o sistema e o ADB alcançam. Os tempos saem no registro ELX-PROVA.
+ * que o Android diz. "vigia" anota o que acontece quando o som entra pelo microfone, "nova" começa outra conversa
+ * e "encerra" fecha a conversa como o toque na cápsula. "grava" guarda alguns segundos do que o microfone entrega, para o teste saber se havia som. Protegida por DUMP no manifesto: só o sistema e o ADB alcançam. Os tempos saem no registro ELX-PROVA.
  */
 public final class TestProbe extends BroadcastReceiver {
     static final String TAG = "ELX-PROVA";
@@ -29,6 +29,7 @@ public final class TestProbe extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         Core core = Core.get(c);
         VoiceStack v = core.voice();
+        if (i.getStringExtra("nova") != null) core.ai.newConversation();
         String said = i.getStringExtra("fala");
         if (said != null && !said.trim().isEmpty()) {
             watch(v);
@@ -69,6 +70,7 @@ public final class TestProbe extends BroadcastReceiver {
         m.put("lembretes", (long) core.ai.reminders.pending().size());
         m.put("nome", core.ai.personality().ownerTreatment);
         m.put("modo_seguro", core.safeMode);
+        m.put("central", core.nexus.connected());
         m.put("quedas", (long) core.crashes.recent().size());
         return m;
     }
@@ -95,17 +97,20 @@ public final class TestProbe extends BroadcastReceiver {
             @Override public void onState(String s) { if (following) note("estado", s); }
             @Override public void onUser(String t) { if (following) note("ouviu", t); }
             @Override public void onStage(String s) { if ("executando".equals(s)) note("acao", null); }
-            @Override public void onAnswer(Response r) { note("resposta", r.route.name() + "|" + r.intent + "|" + r.text.replace('\n', ' ')); }
+            @Override public void onAnswer(Response r) { note("resposta", r.route.name() + "|" + r.intent + "|" + r.text.replace('\n', ' '), r.asked == null ? null : r.asked.kind.name()); }
             @Override public void onSpeakLevel(float rms) { if (!heard && rms > 0.01f) { heard = true; note("som", null); } }
             @Override public void onError(String m) { note("erro", m); }
         });
     }
 
-    private static void note(String what, String text) {
+    private static void note(String what, String text) { note(what, text, null); }
+
+    private static void note(String what, String text, String asks) {
         if (asked == null) return;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", asked); m.put("evento", what); m.put("ms", SystemClock.elapsedRealtime() - since);
         if (text != null) m.put("texto", text.length() > 600 ? text.substring(0, 600) : text);
+        if (asks != null) m.put("confirma", asks);   // ficou uma pergunta de sim ou não: nada foi feito ainda
         Log.i(TAG, Json.write(m));
     }
 }
