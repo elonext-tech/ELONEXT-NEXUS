@@ -9,6 +9,9 @@ Trechos adaptados de outros projetos. Todos foram alterados em relação ao orig
 | [gitleaks/gitleaks](https://github.com/gitleaks/gitleaks) | `5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c` | `config/gitleaks.toml` | MIT | scripts/secrets.ts e Redactor.java: formatos npm, Hugging Face, Stripe e chave privada |
 | [Yelp/detect-secrets](https://github.com/Yelp/detect-secrets) | `5e141933554a0b74e7341841f318be21e895339c` | `detect_secrets/plugins/aws.py e jwt.py` | Apache-2.0 | scripts/secrets.ts e Redactor.java: prefixos da AWS e forma do JWT; a verificação pela rede ficou de fora |
 | [ACRA/acra](https://github.com/ACRA/acra) | `fc20a41090cde31290a7f6e5cd881a4896a4bbb1` | `acra-limiter/…/LimitingReportAdministrator.kt` | Apache-2.0 | ProcessEnd.java: contagem por tipo dentro de uma janela, passada de Kotlin para Java |
+| [google/Accessibility-Test-Framework-for-Android](https://github.com/google/Accessibility-Test-Framework-for-Android) | `c65cab02b2a845c29c3da100d6adefd345a144e3` | `checks/TextContrastCheck.java e SpeakableTextPresentCheck.java` | Apache-2.0 | ScreensTest.kt, só em teste: nome dos controles e contraste dos textos, refeitos em Kotlin |
+| [AmenRa/ranx](https://github.com/AmenRa/ranx) | `7363db0c35e92e90d6fa6fe73907b760678f765e` | `ranx/metrics/ndcg.py` | MIT | Bench.java, só em teste: nDCG, passado de Python para Java |
+| [google/libphonenumber](https://github.com/google/libphonenumber) | `ab26fc93529a2ed465456ea565f01aeeeca11bb4` | `PhoneNumberUtilTest.java` | Apache-2.0 | WhatsAppTest.kt, só em teste: número brasileiro de exemplo |
 
 O limite para demoras acima da última faixa (`apps/api/src/limits.ts`) segue a ideia do HdrHistogram, sem trecho copiado.
 
@@ -74,4 +77,30 @@ Copyright (c) 2013 Kevin Gaudin
 http://acra.ch
 
 This product is licensed under the terms of the Apache Software License 2.0. See the LICENSE file for the full license text.
+```
+
+### ranx
+
+```
+MIT License
+
+Copyright (c) 2020 Elias Bassani
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```

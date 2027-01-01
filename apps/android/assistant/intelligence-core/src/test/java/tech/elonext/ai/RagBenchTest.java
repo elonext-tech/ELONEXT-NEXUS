@@ -19,5 +19,6 @@ class RagBenchTest {
         assertEquals(75, r.queries);
         assertEquals(20, r.negatives);
         assertTrue(r.recall5() > 0.3, r.toString());
+        assertTrue(r.ndcg5() > 0.3 && r.recall1() <= r.ndcg5() && r.ndcg5() <= r.recall5(), r.toString());
     }
 }
