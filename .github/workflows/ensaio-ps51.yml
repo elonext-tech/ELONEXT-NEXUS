@@ -1,0 +1,36 @@
+# Ensaio único: o que o Windows PowerShell 5.1 põe no corpo enviado à API da rotina. Dados falsos, servidor local.
+name: Ensaio PowerShell 5.1
+on:
+  push:
+    branches: [claude/festive-turing-j1hpk8]
+    paths: [.github/workflows/ensaio-ps51.yml]
+permissions:
+  contents: read
+jobs:
+  corpo:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - shell: powershell
+        run: |
+          "versao $($PSVersionTable.PSVersion)"
+          $f="$env:TEMP\r.json"; [ordered]@{schema=1;kind='DANTE_QA_RESULT';counts=[ordered]@{APROVADO=1};tests=@([pscustomobject]@{id='E17';status='APROVADO'})} | ConvertTo-Json -Depth 12 -Compress | Set-Content -LiteralPath $f -Encoding UTF8
+          $antigo=Get-Content -LiteralPath $f -Raw -Encoding UTF8; $a=@{text=$antigo}|ConvertTo-Json -Compress
+          $novo=[IO.File]::ReadAllText($f).Trim(); $b=@{text=$novo}|ConvertTo-Json -Compress
+          "ANTIGO inicio: $($a.Substring(0,60)) | tipo de text: $((ConvertFrom-Json $a).text.GetType().Name)"
+          "NOVO inicio: $($b.Substring(0,60)) | tipo de text: $((ConvertFrom-Json $b).text.GetType().Name)"
+          if((ConvertFrom-Json $b).text -isnot [string]){throw 'o corpo novo nao e texto'}
+          if(((ConvertFrom-Json $b).text | ConvertFrom-Json).tests[0].id -ne 'E17'){throw 'conteudo mudou'}
+          # Servidor com a regra da API: text tem de ser texto, senao 400 com a explicacao no corpo.
+          $j=Start-Job { $l=New-Object Net.HttpListener; $l.Prefixes.Add('http://localhost:8765/'); $l.Start()
+            foreach($i in 1..2){ $c=$l.GetContext(); $t=(New-Object IO.StreamReader($c.Request.InputStream,[Text.Encoding]::UTF8)).ReadToEnd()|ConvertFrom-Json
+              if($t.text -is [string]){$s=200;$r='{"claude_code_session_id":"cse_1"}'}else{$s=400;$r='{"type":"error","error":{"type":"invalid_request_error","message":"text: Input should be a valid string"}}'}
+              $x=[Text.Encoding]::UTF8.GetBytes($r); $c.Response.StatusCode=$s; $c.Response.ContentType='application/json'; $c.Response.OutputStream.Write($x,0,$x.Length); $c.Response.Close() } }
+          Start-Sleep 4
+          foreach($corpo in @($a,$b)){
+            try{ $r=Invoke-RestMethod -Method Post -Uri 'http://localhost:8765/' -MaximumRedirection 0 -TimeoutSec 45 -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)); "ACEITO $($r.claude_code_session_id)" }
+            catch{ $code=0; try{$code=[int]$_.Exception.Response.StatusCode}catch{}
+              $m=[string]$_.ErrorDetails.Message; if(!$m){try{$s=$_.Exception.Response.GetResponseStream();$s.Position=0;$m=(New-Object IO.StreamReader($s)).ReadToEnd()}catch{}}
+              try{$m=[string]($m|ConvertFrom-Json).error.message}catch{}
+              "RECUSADO HTTP $code $m" }
+          }
