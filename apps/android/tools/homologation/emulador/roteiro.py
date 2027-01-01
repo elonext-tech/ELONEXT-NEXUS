@@ -418,6 +418,12 @@ def acessibilidade(a):
     return "%d teste, todas as telas; a lista de controles pequenos está na evidência" % instrumentados(a, "ScreensOnPhoneTest#everyControlHasSomethingToSay")
 
 
+@prova("O banco cifrado guarda tudo e aguenta uma parada no meio")
+def banco(a):
+    pronto(a); desligar(a)
+    return "%d testes com o SQLCipher e o Keystore deste Android" % instrumentados(a, "CipherDbTest")
+
+
 @prova("Letra em 200%")
 def letra(a):
     pronto(a); desligar(a); a.sh("settings", "put", "system", "font_scale", "2.0"); time.sleep(4)

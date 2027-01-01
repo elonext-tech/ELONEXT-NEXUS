@@ -2679,7 +2679,7 @@ public final class MainActivity extends Activity {
         b.append("Memórias ").append(core.ai.memory.size()).append(" · documentos ").append(core.ai.knowledge.count())
             .append(" · lembretes pendentes ").append(core.ai.reminders.pending().size()).append('\n');
         File dbf = getDatabasePath("elonext.db");
-        b.append("Banco: ").append(Ui.size(dbf.length())).append(" · modelos: ").append(Ui.size(dirSize(new File(getFilesDir(), "models")))).append('\n');
+        b.append("Banco: ").append(Ui.size(dbf.length())).append(core.databaseSealed ? ", cifrado pelo aplicativo" : ", protegido só pela criptografia do Android").append(" · modelos: ").append(Ui.size(dirSize(new File(getFilesDir(), "models")))).append('\n');
         tech.elonext.ai.governor.DeviceSnapshot snap = core.device.snapshot();
         tech.elonext.ai.governor.ModelRouting.Pick route = core.ai.lastRouting;
         if (route != null) b.append("Último modelo escolhido: ").append(route.model.id).append(" · pedido ").append(route.demand).append(" · ").append(route.reason).append('\n');
@@ -3034,6 +3034,7 @@ public final class MainActivity extends Activity {
                 core.voice().clearSpeaker();
                 core.voice().forgetTurns();
                 new OwnerFaceStore(this).erase();
+                tech.elonext.ai.storage.DbSeal.forgetPlain(getDatabasePath("elonext.db"));
                 int copies = 0;
                 for (File f : core.snapshots.list()) if (f.delete()) copies++;
                 final int removed = n, gone = copies;

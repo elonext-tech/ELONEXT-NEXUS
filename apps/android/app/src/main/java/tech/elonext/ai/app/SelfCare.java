@@ -12,7 +12,7 @@ final class SelfCare implements Intelligence.Recovery {
 
     SelfCare(Core core, File dbFile) { this.core = core; restore = new MemoryRestore(core.ai, core.db, core.snapshots, dbFile); }
 
-    void afterRescue(DbRescue.Opened<AndroidDb> o) { restore.afterRescue(o); rearm(); }
+    void afterRescue(DbRescue.Opened<LocalDb> o) { restore.afterRescue(o); rearm(); }
 
     @Override public boolean safeMode() { return core.safeMode; }
     @Override public void leaveSafeMode() { core.leaveSafeMode(); }

@@ -25,6 +25,7 @@ public final class TestEntry extends Activity {
 
     private void take(Intent i) {
         String said = i.getStringExtra("pedido"), audio = i.getStringExtra("audio");
+        if (i.getBooleanExtra("banco", false)) { plainCopy(); return; }
         Intent main = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Consumer<MainActivity> then;
         if (said != null && !said.trim().isEmpty()) { main.putExtra("screen", "conversa"); then = a -> a.typed(said.trim()); }
@@ -53,6 +54,21 @@ public final class TestEntry extends Activity {
         else then = a -> { };
         MainActivity.onFront = a -> { a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); then.accept(a); };
         startActivity(main);
+    }
+
+    /** O banco é cifrado e só este celular o abre: a prova de atualização lê uma cópia aberta, que só este APK de homologação sabe fazer. */
+    private void plainCopy() {
+        File to = new File(getCacheDir(), "copia-aberta.db"), part = new File(to.getPath() + ".parte"); to.delete(); part.delete();
+        Core.get(this).ioThread.execute(() -> {
+            try {
+                net.zetetic.database.sqlcipher.SQLiteDatabase d = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(getDatabasePath("elonext.db").getPath(), CipherDb.key(this), null, net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE, null, null);
+                try {
+                    d.execSQL("ATTACH DATABASE ? AS aberto KEY ''", new Object[] {part.getPath()});
+                    d.rawExecSQL("SELECT sqlcipher_export('aberto')"); d.rawExecSQL("PRAGMA aberto.user_version = " + d.getVersion()); d.execSQL("DETACH DATABASE aberto");
+                } finally { d.close(); }
+                if (!part.renameTo(to)) throw new java.io.IOException("não gravou");
+            } catch (Exception e) { android.util.Log.e("ELX-BANCO", "sem cópia", e); }
+        });
     }
 
     private static ScrollView scroll(View v) {

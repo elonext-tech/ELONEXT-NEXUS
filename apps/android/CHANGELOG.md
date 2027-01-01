@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.3
+
+- Conversas, memórias, lembretes e anotações ficam num banco cifrado pelo próprio aplicativo, além da criptografia do Android. A passagem acontece sozinha na primeira abertura: o banco cifrado é conferido linha por linha antes de valer, e o antigo só sai depois que o novo abre de novo.
+- A chave fica no cofre do celular e não sai dele. Antes de atualizar, faça uma cópia com frase em Ajustes: é ela que volta se o celular perder a chave.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.2
 
 - Foto borrada: avisa quando a imagem ficou tremida ou fora de foco. Em 200 fotos tremidas de verdade, de um conjunto público, avisou em todas e não acusou nenhuma das 200 nítidas. Muito ruído ou só o centro fora de foco ainda passam.

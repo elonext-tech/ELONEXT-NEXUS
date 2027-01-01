@@ -64,7 +64,10 @@ Todos os números vêm de um host x86-64 ou do qemu-aarch64. Ainda não foram me
 - O impacto no Free Fire não foi medido.
 
 ## 7. Segurança
-- O banco SQLite não é cifrado pelo app: depende da criptografia do Android (FBE). Adotar o SQLCipher depende de decisão do proprietário (ADR-035).
+- O banco é cifrado pelo app com o SQLCipher (AES-256), por autorização do proprietário, além da criptografia do Android. A chave é aleatória e fica selada pelo Android Keystore: se o aparelho perder essa chave, o banco não abre mais, nem as cópias locais; só a cópia exportada com frase volta.
+- Se o Keystore ou a biblioteca não funcionarem, ou faltar espaço, o banco continua como estava, protegido só pelo Android. O diagnóstico diz qual dos dois vale.
+- O banco aberto antigo é apagado depois que o cifrado abre pela segunda vez. Blocos antigos podem restar na memória flash, fora do alcance de um aplicativo.
+- Os pacotes de conhecimento, que são públicos, não são cifrados. Uma versão anterior à 0.23.3 não abre o banco cifrado.
 - O KDF da exportação é o PBKDF2 (600 mil iterações), porque Argon2id exigiria uma biblioteca nova.
 - O teste de penetração da ponte no aparelho está pendente.
 
