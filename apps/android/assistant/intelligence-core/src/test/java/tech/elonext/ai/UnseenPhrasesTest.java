@@ -140,13 +140,31 @@ class UnseenPhrasesTest {
         {"se ontem foi domingo que dia é amanhã", "=terça"}
     };
 
+    /** "muda o lembrete do remédio pras 9" moves that one. It used to create a second one with the whole sentence as its title. */
+    @Test void aReminderIsMovedByItsName() {
+        CrossScenariosTest.Phone p = new CrossScenariosTest.Phone();
+        p.say("me lembra de tomar o remédio às 8"); p.say("me lembra de pagar a luz amanhã às 10");
+        p.say("muda o lembrete do remédio pras 9"); String one = p.last.text;
+        p.say("passa o lembrete da luz pras 11"); String two = p.last.text;
+        p.say("adia o lembrete da luz pra depois de amanhã"); String three = p.last.text;
+        p.say("muda o lembrete do dentista pras 9"); String none = p.last.text;
+        p.say("quais são meus lembretes"); String all = p.last.text;
+        p.say("me lembra de tomar a vitamina às 8 e às 20"); String both = p.last.text; p.close();
+        assertTrue(one.startsWith("Mudei") && one.contains("09:00") && one.contains("remédio"), one);
+        assertTrue(two.startsWith("Mudei") && two.contains("11:00") && two.contains("24 de dezembro"), two);
+        assertTrue(three.contains("11:00") && three.contains("25 de dezembro"), three);
+        assertTrue(none.contains("não mudei nada"), none);
+        assertEquals(2, all.split("•").length - 1, all);
+        assertTrue(both.contains("tomar a vitamina —") && both.contains("08:00") && both.contains("20:00"), both);
+    }
+
     /** Denied, asked about, or said without the plural: none of them is an order to create a reminder, and what is on the phone is answered by the phone. */
     @Test void whatIsDeniedOrAskedCreatesNothing() {
         String[][] said = {
             {"nao me lembra de nada hj", "não criei"}, {"não me lembra todo dia às 8 de tomar água", "não criei"}, {"não precisa me avisar de nada", "não criei"}, {"não quero que você me lembre disso", "não criei"},
             {"quais lembrete eu tenho", "não tem lembretes"}, {"quais são meus lembrete?", "não tem lembretes"},
             {"não, me lembra às 10 de pagar a conta", "criado: pagar a conta"}, {"nao esquece de me lembrar de pagar a conta amanha", "criado: pagar a conta"}, {"lembra eu de tomar o remédio amanhã às 8", "criado: tomar o remédio"},
-            {"nao liga a lanterna", "não vou fazer isso"}, {"não abre o whatsapp não", "não vou fazer isso"}, {"desliga o alarme das 7", "relógio"}, {"qual o dobro de 37", "74"}, {"quantos gramas tem 2 kilos e meio", "2.500"}, {"o que eu anotei sobre leite", "não achei anotação sobre leite"} };
+            {"nao liga a lanterna", "não vou fazer isso"}, {"não abre o whatsapp não", "não vou fazer isso"}, {"desliga o alarme das 7", "relógio"}, {"divide a conta de 120 pra 4", "30"}, {"qual o dobro de 37", "74"}, {"quantos gramas tem 2 kilos e meio", "2.500"}, {"o que eu anotei sobre leite", "não achei anotação sobre leite"} };
         List<String> wrong = new ArrayList<>();
         for (String[] s : said) {
             CrossScenariosTest.Phone p = new CrossScenariosTest.Phone(); GenerativeLabTest.Central c = new GenerativeLabTest.Central(); p.ai.setCentral(c); p.say(s[0]);
@@ -157,7 +175,7 @@ class UnseenPhrasesTest {
         for (String told : new String[]{"não me lembro do nome dele", "me lembro do nome dele", "não me lembro de ter pedido isso", "não me lembra se eu já te contei isso", "não lembra de mim"}) {
             p = new CrossScenariosTest.Phone(); p.ai.setCentral(new GenerativeLabTest.Central()); p.say(told); if (p.last.text.contains("embrete")) wrong.add(told + " => " + p.last.text); p.close();
         }
-        for (String[] s : new String[][]{{"to sem internet?", "status.*network"}, {"bota o modo escuro", "settings.*tela"}, {"que alarme eu tenho", "clock"}, {"mostra meus alarmes", "clock"}, {"le minhas notificacao", "notices"}, {"liga a lanterna e o bluetooth", "torch.*bluetooth"}}) {
+        for (String[] s : new String[][]{{"muda pro modo silencioso", "volume.*mute"}, {"to sem internet?", "status.*network"}, {"bota o modo escuro", "settings.*tela"}, {"que alarme eu tenho", "clock"}, {"mostra meus alarmes", "clock"}, {"le minhas notificacao", "notices"}, {"liga a lanterna e o bluetooth", "torch.*bluetooth"}}) {
             p = new CrossScenariosTest.Phone(); p.say(s[0]); if (!java.util.regex.Pattern.compile(s[1]).matcher(String.join(";", p.ran)).find()) wrong.add(s[0] + " => " + p.ran + " " + p.last.text); p.close();
         }
         p = new CrossScenariosTest.Phone(); p.ai.setCentral(new GenerativeLabTest.Central()); p.say("como fala obrigado em japonês"); if (p.last.text.contains("Por nada")) wrong.add("obrigado em japonês => " + p.last.text); p.close();

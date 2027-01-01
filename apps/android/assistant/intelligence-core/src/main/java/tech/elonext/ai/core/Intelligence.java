@@ -955,6 +955,8 @@ public final class Intelligence implements AutoCloseable {
             else if (!Character.isDigit(moved.group(1).charAt(0)))
                 return reply(req, t0, Response.Route.CLARIFY, "Não sei qual lembrete mudar. Diga o que é junto com o novo horário, por exemplo: \"me lembra de pagar a conta às 10\".", Intents.REMINDER, 1, null, null);
         }
+        Matcher byName = MOVE_NAMED.matcher(Text.foldSameLength(original));
+        if (req.owner() && req.can(Request.REMINDERS) && byName.matches()) return moveReminder(req, t0, original.substring(byName.start(1), byName.end(1)).trim(), byName.group(2));
         Dialogue.Understanding understanding = Dialogue.understand(original, ctx, clock.getAsLong());
         turn.understanding = understanding;
         if (!CONFIRM.matcher(normalizer.normalize(original)).matches()) pendingForget.remove(req.client);   // any other answer cancels, as the question says
@@ -2445,6 +2447,9 @@ public final class Intelligence implements AutoCloseable {
         return norm.matches("^(me )?(lembr[ae]|avis[ae]) (me )?(de|para) .*") || norm.matches(".*\\blembretes?\\b.*");
     }
 
+    /** "muda o lembrete do remédio pras 9": which one, and when. */
+    private static final Pattern MOVE_NAMED = Pattern.compile("^(?:mud[ae]|mudar|troc[ae]|troque|pass[ae]|adi[ae]|adiar|alter[ae]|remarc[ae]|remarque|remarcar|transfer[ei]|transfira)(?: ai)?(?: o)?(?: horario do| hora do)?(?: meu)? lembrete (?:de |do |da |dos |das )(.{2,80}?) (?:para|pra|pras|pro|pros|as) ((?:as |a )?(?:\\d|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|meio|meia|amanha|depois|segunda|terca|quarta|quinta|sexta|sabado|domingo).{0,40}?)[ .!]*$"),
+        NAMES_DAY = Pattern.compile("\\b(?:hoje|amanha|depois|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia)\\b"), NAMES_HOUR = Pattern.compile("\\d|\\b(?:uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|meio dia|meia noite)\\b");
     private static final Pattern MOVE_IT = Pattern.compile("^(?:mud[ae]|troc[ae]|troque|pass[ae]|adi[ae]|remarc[ae]|remarque|coloc[ae]|bot[ae])(?: isso| ele| o lembrete| esse lembrete| o horario| a hora)?(?: ai)? (?:para|pra|pras|pro) ((?:as |a )?(?:\\d|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|meio|meia|amanha|depois|segunda|terca|quarta|quinta|sexta|sabado|domingo).{0,40}?)[ .!]*$");
     private static final Pattern WEEKDAY = Pattern.compile("(?i)\\s*\\b(?:(?:n[ao]|para|pra|ess[ae]|pr[oó]xim[ao])\\s+)+(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo)(?:[- ]feira)?(?:\\s+que vem)?(?=\\s|$)");
     private static final Pattern MEMORY_FIX = Pattern.compile("^(?:(?:nao|errado|ta errado|esta errado|voce errou|na verdade|corrija|corrige|corrigindo|ops|opa)\\s*[,:;.!-]?\\s+)+(?:e que |eh que |e |que )?(.{6,})$");
@@ -2509,6 +2514,7 @@ public final class Intelligence implements AutoCloseable {
     private static final Pattern TRANSLATE_THAT = Pattern.compile("^(?:me )?(?:traduz|traduza|traduzir|faz a traducao|faca a traducao)(?: (?:isso|isto|isso ai|esse texto|este texto|essa mensagem|o texto|a mensagem|disso))(?: (?:para|pro|pra|em) (?:o |a )?(ingles|espanhol|frances|italiano|alemao|portugues|japones|chines))?(?: (?:pra|para) mim)?(?: por favor)?$");
     /** Common English words: a shared text with them is translated into Portuguese instead of English. */
     private static final Pattern ENGLISH_TEXT = Pattern.compile(" (?:the|and|is|are|you|with|this|that|have|for|of) ");
+    private static final Pattern TWO_TIMES = Pattern.compile("\\bas (\\d{1,2}(?:[:h]\\d{2}|h| horas)?) e as (\\d{1,2}(?:[:h]\\d{2}|h| horas)?)(?=$| (?:hoje|amanha|de|do|da|para|pra|que))");
     private static final Pattern REMIND_THAT = Pattern.compile("^(?:me )?(?:lembra|lembre|lembrar)(?: me)?(?: (?:disso|disto|daquilo|dessa|desse|isso))?((?: (?:amanha|hoje|depois|mais tarde|de noite|a noite|de manha|a tarde|daqui a .{1,20}|as \\d{1,2}(?:h| horas)?(?:\\d{2})?|na (?:segunda|terca|quarta|quinta|sexta)(?: feira)?|no (?:sabado|domingo)))*)(?: por favor)?$");
     private static final Pattern BY_VOICE = Pattern.compile("^(?:pode )?(?:me )?(?:responde|responda|responder|fala|fale|falar|responde me)(?: comigo| as respostas)? (?:por voz|em voz alta|falando|com voz|com a voz)$|^(?:ativa|ative|liga|ligue) (?:as )?respostas (?:por voz|faladas)$");
     private static final Pattern NO_VOICE = Pattern.compile("^(?:para|pare) de (?:falar|responder por voz)$|^(?:me )?(?:responde|responda) (?:so |apenas )?por (?:texto|escrito)$|^(?:desativa|desative|desliga|desligue) (?:as )?respostas (?:por voz|faladas)$|^nao (?:me )?(?:responde|responda|fala|fale) (?:por voz|em voz alta)$");
@@ -2900,6 +2906,9 @@ public final class Intelligence implements AutoCloseable {
             if (past(when)) return reply(req, t0, Response.Route.CLARIFY, PASSED, Intents.REMINDER, 1, null, null);
             String title = tech.elonext.ai.agent.ReminderWords.title(original);
             if (when != null) title = WEEKDAY.matcher(title).replaceAll("").replaceAll("(?i)^\\s*(?:de|para|pra|que)\\s+", "").trim();
+            Matcher two = TWO_TIMES.matcher(norm);     // "às 8 e às 20": one reminder for each
+            if (two.find()) title = title.replaceFirst("(?i)\\s+e$", "");
+            two.reset();
             if (title.isEmpty()) return reply(req, t0, Response.Route.CLARIFY, "Do que devo lembrar você?", Intents.REMINDER, conf, null, null);
             Map<String, String> args = new LinkedHashMap<>();
             args.put("title", Text.clip(title, 200));
@@ -2909,7 +2918,16 @@ public final class Intelligence implements AutoCloseable {
             if (!o.ok()) return reply(req, t0, Response.Route.TOOL, "Não consegui criar o lembrete (" + o + ").", Intents.REMINDER, conf, null, Collections.singletonList("reminder.create: " + o));
             Matcher created = Pattern.compile("lembrete #(\\d+)").matcher(o.detail);
             if (created.find()) turn.reminderId = Long.parseLong(created.group(1));
-            return reply(req, t0, Response.Route.TOOL, remembered(o) + title + (when == null ? " (sem horário)" : " — " + fmt(when.toInstant().toEpochMilli())) + "." + silent(when != null),
+            String also = "";
+            if (two.find()) {
+                ZonedDateTime second = Entities.ahead(norm.substring(0, two.start(1)) + norm.substring(two.start(2)), now);
+                if (second != null && !second.equals(when)) {
+                    args.put("due_epoch_ms", Long.toString(second.toInstant().toEpochMilli()));
+                    Outcome o2 = executor.execute(new ToolCall("reminder.create", args, req.id + ":2", ToolCall.Origin.USER_RULE), (s, a) -> false);
+                    also = o2.ok() ? " e " + fmt(second.toInstant().toEpochMilli()) : ". O segundo horário não entrou (" + o2 + ")";
+                }
+            }
+            return reply(req, t0, Response.Route.TOOL, remembered(o) + title + (when == null ? " (sem horário)" : " — " + fmt(when.toInstant().toEpochMilli())) + also + "." + silent(when != null),
                 Intents.REMINDER, 1, null, Collections.singletonList("reminder.create: " + o));
         }
         if (Intents.GREETING.equals(intent) && conf >= 0.5 && norm.split(" ").length <= 4) {
@@ -3423,6 +3441,36 @@ public final class Intelligence implements AutoCloseable {
     private static final Pattern CANCEL_THAT = Pattern.compile("^(?:cancel[ae]r?|desfaz|desfazer|desfaca)(?: (?:isso|esse|este|ele|isso ai|isso tambem))?$");
 
     /** Cancels the reminder the person means: by title words, the one just created, or the only one pending. */
+    /** The new one is created before the old one goes, so a failure in the middle loses nothing. What was not said (the day or the hour) stays as it was. */
+    private Response moveReminder(Request req, long t0, String words, String to) {
+        List<Reminders.Item> found = new ArrayList<>();
+        for (Reminders.Item i : reminders.pending()) if (Text.words(i.title).containsAll(Text.words(words))) found.add(i);
+        if (found.isEmpty()) return reply(req, t0, Response.Route.TOOL, "Não encontrei um lembrete pendente com \"" + words + "\", então não mudei nada.", Intents.REMINDER, 1, null, null);
+        if (found.size() > 1) {
+            StringBuilder b = new StringBuilder("Tenho mais de um assim. Qual lembrete devo mudar?");
+            for (Reminders.Item i : found.subList(0, Math.min(5, found.size()))) b.append("\n• ").append(i.title).append(i.due == null ? "" : " — " + fmt(i.due));
+            return reply(req, t0, Response.Route.CLARIFY, b.toString(), Intents.REMINDER, 1, null, null);
+        }
+        Reminders.Item old = found.get(0);
+        ZonedDateTime now = Instant.ofEpochMilli(clock.getAsLong()).atZone(zone()), when = Entities.ahead(normalizer.normalize(to.matches("(?:\\d|uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|meio|meia).*") ? "as " + to : to), now);
+        if (when != null && old.due != null) {
+            ZonedDateTime was = Instant.ofEpochMilli(old.due).atZone(zone());
+            if (!NAMES_DAY.matcher(to).find() && was.isAfter(now)) when = when.with(was.toLocalDate());
+            else if (!NAMES_HOUR.matcher(to).find()) when = when.with(was.toLocalTime());
+        }
+        if (when == null) return reply(req, t0, Response.Route.CLARIFY, "Para quando eu mudo o lembrete \"" + old.title + "\"?", Intents.REMINDER, 1, null, null);
+        if (!when.isAfter(now)) return reply(req, t0, Response.Route.CLARIFY, PASSED, Intents.REMINDER, 1, null, null);
+        if (stopped()) return stopped(req, t0, Intents.REMINDER);
+        Map<String, String> args = new LinkedHashMap<>(); args.put("title", old.title); args.put("due_epoch_ms", Long.toString(when.toInstant().toEpochMilli()));
+        Outcome o = executor.execute(new ToolCall("reminder.create", args, req.id, ToolCall.Origin.USER_RULE), (s, a) -> false);
+        if (!o.ok()) return reply(req, t0, Response.Route.TOOL, "Não consegui mudar o lembrete (" + o + "). Ele continua como estava.", Intents.REMINDER, 1, null, Collections.singletonList("reminder.create: " + o));
+        Matcher created = Pattern.compile("lembrete #(\\d+)").matcher(o.detail);
+        if (created.find()) turn.reminderId = Long.parseLong(created.group(1));
+        Outcome gone = executor.execute(new ToolCall("reminder.cancel", Collections.singletonMap("id", Long.toString(old.id)), req.id + ":" + old.id, ToolCall.Origin.USER_RULE), (s, a) -> false);
+        audit.record("reminder", req.client, "lembrete #" + old.id + " mudado de horário: " + gone);
+        return reply(req, t0, Response.Route.TOOL, "Mudei o lembrete: " + old.title + " — " + fmt(when.toInstant().toEpochMilli()) + "." + (gone.ok() ? "" : " O antigo não saiu: apague-o em Lembretes."), Intents.REMINDER, 1, null, Arrays.asList("reminder.create: " + o, "reminder.cancel: " + gone));
+    }
+
     private Response cancelReminder(Request req, long t0, String words, Long justCreated, boolean plural) {
         List<Reminders.Item> pending = reminders.pending();
         if (plural && words.isEmpty() && pending.size() > 1) {

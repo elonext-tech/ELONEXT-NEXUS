@@ -13,6 +13,8 @@ public final class SaidEarlier {
 
     private static final Pattern ASKS = Pattern.compile("^(?:(?:e|entao|mas|ei|me (?:diz|fala|lembra)) )*(?:(?:em|a|de|com|para|por|no|na) )?(?:que|qual|quais|quem|onde|aonde|quando|quanto|quantos|quantas|como (?:e|era|se chama)|o que)\\b.*");
     private static final Pattern TOLD = Pattern.compile("\\beu (?:te |lhe )?(?:disse|falei|contei|comentei|mencionei|citei)\\b|\\b(?:falei|disse|contei) (?:para|pra) voce\\b");
+    /** What the phone keeps in a list of its own: the list answers, never a sentence that mentioned one of them. */
+    private static final Pattern KEPT = Pattern.compile("^(?:me (?:diz|fala|mostra) )?(?:quais|quantos|quantas|que)\\b.*\\b(?:lembretes|tarefas|rotinas|alarmes|anotacoes|notas|listas)\\b");
     private static final Pattern MINE = Pattern.compile("\\b(?:eu|meu|minha|meus|minhas|a gente|nosso|nossa)\\b");
     private static final Pattern OUR_SUBJECT = Pattern.compile("^(?:e )?(?:quem (?!e |foi |era |sao |foram |inventou |descobriu |criou |escreveu |pintou |fundou )|qual d[aeo]s? |que dia (?:e|era|vai ser|cai|foi) [oa] |a que horas )");
     /** Words of the question itself: they never have to be in the sentence found. */
@@ -22,6 +24,7 @@ public final class SaidEarlier {
 
     /** The earlier sentence that answers, or null. {@code said}: the owner's earlier turns, oldest first. */
     public static String find(String question, String norm, List<String> said) {
+        if (KEPT.matcher(norm).find()) return null;
         if (said.isEmpty() || !ASKS.matcher(norm).matches()) return null;
         boolean told = TOLD.matcher(norm).find(), mine = MINE.matcher(norm).find();
         // "Quem foi Getúlio Vargas?" asks about the world even after "estudei Getúlio Vargas".

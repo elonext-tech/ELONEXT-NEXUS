@@ -27,7 +27,7 @@ public final class MathEngine {
         t = t.replaceAll(" uma? (?=(?:mais|menos|vezes|dividido|divido|sobre) )", " 1 ").replaceAll("(?<= (?:mais|menos|vezes|por)) uma? (?=$|mais|menos|vezes|dividido)", " 1 ");
         t = t.replaceAll("^ (?:(?:me|diz|diga|fala|sabe|dizer|voce|pode|quero|saber|por favor|qual|e|o|a) )+(?=(?:quanto|raiz|dobro|triplo|metade|quadrado|cubo|fatorial|resultado) )", " ")
             .replaceAll(" (?:da|e|fica|sao) quanto(?: (?:para mim|por favor))? $", " ").replaceAll(" (?:para mim|por favor) $", " ");
-        t = t.replaceAll("^ (?:me )?divid[ae]r? (\\d\\S*) (?:por|para|entre) (\\d\\S*) $", " $1 / $2 ").replaceAll("^ (?:me )?multipli(?:ca|que|car) (\\d\\S*) (?:por|com|e) (\\d\\S*) $", " $1 * $2 ")
+        t = t.replaceAll("^ (?:me )?divid[ae]r? (?:(?:a|uma|essa) conta de |o valor de )?(\\d\\S*)(?: reais)? (?:por|para|entre) (\\d\\S*)(?: pessoas| amigos)? $", " $1 / $2 ").replaceAll("^ (?:me )?multipli(?:ca|que|car) (\\d\\S*) (?:por|com|e) (\\d\\S*) $", " $1 * $2 ")
             .replaceAll("^ (?:me )?som[ae]r? (\\d\\S*) (?:com|mais|e) (\\d\\S*) $", " $1 + $2 ").replaceAll("^ (?:subtrai|subtraia|subtrair|tira|tire) (\\d\\S*) de (\\d\\S*) $", " $2 - $1 ");
         t = t.replaceAll(" (?:ola |oi |ei )?(quanto e|quanto da|quanto sao|quanto que e|calcule|calcular|calcula|resolva|resultado de|qual o resultado de|qual e|me diz|diga) ", " ");
         t = t.replaceAll(" (\\d+(?:\\.\\d+)?) ?% de ", " $1 % ");

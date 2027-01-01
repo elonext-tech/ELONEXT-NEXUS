@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.12
+
+Conferidas em teste automático; falta repetir no celular.
+
+- "Muda o lembrete do remédio pras 9" muda o que já existe. Antes criava um segundo lembrete.
+- "Às 8 e às 20" cria os dois horários.
+- "Quais são meus lembretes" mostra a lista mesmo depois de uma conversa sobre lembretes.
+- "Muda pro modo silencioso" e "divide a conta de 120 pra 4" são resolvidos no celular.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.11
 
 Conferidas em teste automático; falta repetir no celular.
