@@ -5,7 +5,7 @@ import type { Job, Message } from './providers.ts';
 
 const MASK = '[dado protegido]';
 // Apenas valores de segredos do servidor. Identificadores públicos do Firebase e chaves de configuração não entram aqui.
-const KEYS = ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET', 'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'SUPABASE_SERVICE_KEY', 'TURSO_TOKEN'] as const;
+const KEYS = ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET', 'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'NVIDIA_API_KEY', 'SUPABASE_SERVICE_KEY', 'TURSO_TOKEN'] as const;
 // Endereços não são senha: saem do que vai a modelo ou relatório, mas a pessoa pode perguntar com o dela e guardá-lo nas próprias notas.
 const PEOPLE = ['ADMIN_EMAIL', 'BETA_EMAIL'] as const;
 const valuesOf = (e: Env, keys: readonly (typeof KEYS[number] | typeof PEOPLE[number])[]): string[] => [...new Set(keys.map((k) => e[k]?.trim()).filter((v): v is string => !!v && v.length >= 8))].sort((a, b) => b.length - a.length);
@@ -86,13 +86,13 @@ export function protectedStream(values: string[], emit: (t: string) => void, res
   };
 }
 
-/** Diagnóstico conserva números e estrutura, não os identificadores/credenciais que possam vir nos campos textuais. */
+/** O nome do campo também pode trazer credencial; o número evita que dois campos ocultos virem um. Diagnóstico conserva números e estrutura, não os identificadores/credenciais que possam vir nos campos textuais. */
 export function protectReport<T>(e: Env, body: T): T {
   const values = secretValues(e);
   const walk = (v: unknown): unknown => {
     if (typeof v === 'string') return redact(maskCredentials(v, values), true);
     if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, value]) => [k, walk(value)]));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, value], i) => { const safe = maskCredentials(k, values); return [safe === k ? k : `${safe} ${i + 1}`, walk(value)]; }));
     return v;
   };
   return walk(body) as T;

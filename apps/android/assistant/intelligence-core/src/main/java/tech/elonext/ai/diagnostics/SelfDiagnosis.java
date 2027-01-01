@@ -19,6 +19,8 @@ public final class SelfDiagnosis {
         public Boolean serviceRunning, serviceWanted; public String servicePausedBy;
         /** Code of ApplicationExitInfo for the last time the app ended; null when Android does not tell. */
         public Integer lastEnd;
+        /** How many times in the last 24 hours the app ended for that same reason. */
+        public int lastEndTimes;
         /** Installed models that are damaged, by the name the owner sees; empty when all were checked and are fine. */
         public List<String> damagedModels; public Integer installedModels;
         public Boolean engineWorks; public String engineDetail;
@@ -78,9 +80,9 @@ public final class SelfDiagnosis {
             "Nada foi apagado. Diga \"restaura minhas memórias\" para eu separar o arquivo danificado e voltar à última cópia boa.", "quick_check: " + f.database);
         j.add(false, "modo seguro", f.safeMode, Level.PROBLEM, "fechei sozinho várias vezes seguidas e estou em modo seguro, com menos coisas ligadas",
             "Diga \"sai do modo seguro\" quando quiser que eu volte ao normal.", "quedas recentes: " + f.recentCrashes);
-        j.add(true, "reconhecimento de voz", not(f.recognitionInstalled), Level.PROBLEM, "falta o reconhecimento de voz", "Libere o reconhecimento do celular em Ajustes › Voz e personalidade › Voz e fala, ou a voz pela NEXUS em Ajustes › Sincronização NEXUS.", "detector e reconhecedor " + (Boolean.TRUE.equals(f.recognitionInstalled) ? "instalados" : "ausentes"));
+        j.add(true, "reconhecimento de voz", not(f.recognitionInstalled), Level.PROBLEM, "falta o reconhecimento de voz", "Libere o reconhecimento do celular em Ajustes › Voz e segundo plano › Voz e fala, ou a voz pela NEXUS em Ajustes › Conta e NEXUS.", "detector e reconhecedor " + (Boolean.TRUE.equals(f.recognitionInstalled) ? "instalados" : "ausentes"));
         j.add(true, "reconhecimento parado", f.recognitionPaused, Level.PROBLEM, "o reconhecimento de voz falhou várias vezes e eu o deixei parado", "Diga \"tenta de novo\" ou reinicie o ELONEXT.", "guardião: asr " + (Boolean.TRUE.equals(f.recognitionPaused) ? "parado" : "liberado"));
-        j.add(true, "escuta", f.serviceWanted == null || f.serviceRunning == null ? null : f.serviceWanted && !f.serviceRunning, Level.PROBLEM, "a escuta está desligada, embora devesse estar ligada" + (f.lastEnd == null || ProcessEnd.words(f.lastEnd) == null ? "" : ": " + ProcessEnd.words(f.lastEnd)),
+        j.add(true, "escuta", f.serviceWanted == null || f.serviceRunning == null ? null : f.serviceWanted && !f.serviceRunning, Level.PROBLEM, "a escuta está desligada, embora devesse estar ligada" + (f.lastEnd == null || ProcessEnd.words(f.lastEnd) == null ? "" : ": " + ProcessEnd.words(f.lastEnd) + ProcessEnd.again(f.lastEndTimes)),
             ("Abra o ELONEXT e ligue a escuta de novo. " + (f.lastEnd == null ? "" : ProcessEnd.advice(f.lastEnd))).trim(), "serviço " + (Boolean.TRUE.equals(f.serviceRunning) ? "em execução" : "parado") + ", desejado: " + f.serviceWanted);
         j.add(true, "escuta ligada", f.serviceWanted == null || f.serviceRunning == null ? null : !f.serviceWanted && !f.serviceRunning, Level.WARNING, "a escuta está desligada",
             "Ligue a escuta no ELONEXT ou toque no botão do microfone para falar.", "escuta contínua " + (Boolean.TRUE.equals(f.serviceWanted) ? "ligada" : "desligada") + " pelo dono");

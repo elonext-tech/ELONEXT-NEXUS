@@ -48,7 +48,7 @@ public final class DeviceCommands {
 
     /** "mostra a conversa", "abre minhas memórias", "abre configurações", "fecha tudo": the ELONEXT's own screens. */
     private static final Pattern SCREEN = Pattern.compile("^(?:(?:abre|abra|abrir|mostra|mostre|mostrar|me mostra|quero ver|deixa eu ver|exibe|exibir) (?:a |as |o |os |minhas? |meus? |nossa )?"
-        + "(conversa|conversa escrita|chat|memorias|modelos|modulos|capacidades|ghost one|central|central de controle|configuracoes|ajustes|configuracoes do elonext|ajustes do elonext|biblioteca|pacotes(?: de conhecimento)?|diagnostico|aprendizado|agentes|privacidade)"
+        + "(conversa|conversa escrita|chat|memorias|modelos|modulos|capacidades|recursos|ghost one|central|central de controle|configuracoes|ajustes|configuracoes do elonext|ajustes do elonext|biblioteca|pacotes(?: de conhecimento)?|diagnostico|aprendizado|agentes|privacidade)"
         + "|(fecha tudo|feche tudo|fechar tudo|fecha a conversa|fecha a central|fecha as configuracoes|fecha isso|volta (?:para|pra|pro|ao) (?:o |a )?(?:inicio|tela inicial|principal)|tela inicial))$");
 
     // ---- IA PRO: direct phone actions. Free text (place, title, message) is matched on the text without digit conversion.
@@ -61,7 +61,7 @@ public final class DeviceCommands {
     static final Pattern BRIGHTNESS = Pattern.compile("^(?:(?:aument[ae]|aumentar|reduz|reduza|reduzir|clare(?:ia|ie|ar)|diminui|diminuir|baix[ae]|baixar|abaix[ae]|abaixar|sob[ae]|subir|mud[ae]|mudar|ajust[ae]|ajustar|coloc[ae]|colocar|coloqu[ae]|deix[ae]|mex[ae] n[oa]|abr[ae]|abrir)(?: um pouco)?(?: o| a)? )?(?:brilho|claridade da tela|luminosidade da tela)(?: da tela| do celular)?(?: (?:em|no|para|pra|pro)(?: o)? (?:\\d{1,3}(?: ?%| por ?(?:cento|100))?|maximo|minimo|metade))?$");
     static final Pattern NAVIGATE = Pattern.compile("^(?:(?:me (?:lev[ae]|gui[ae])|(?:trac[ae]|tracar|faz|faca|abr[ae]|abrir|cri[ae]|mostr[ae])(?: a| uma)? rota|rota|naveg[ae]|navegar|quero ir) (?:ate|para|pra|pro|a)|(como (?:eu )?(?:chego|chegar|faco para chegar)) (?:em|no|na|ate|a|ao))(?: o| a| os| as)? (.{2,100})$");
     /** "como chego no mestre", "me leva a sério": destinations that are not places on a map. */
-    private static final Pattern NOT_PLACE = Pattern.compile("^(?:serio|mal|mal .*|crer|inicio|conversa|tela .*|configuracoes.*|ajustes.*|la|ai|isso|ele|ela|memorias|modelos|dormir|jogar|.*\\b(?:nivel|mestre|diamante|desafiante|patente|ranking|rank|elo|acordo|conclusao|resultado|solucao|resposta|objetivo|meta|verdade|fim|final|topo)\\b.*)$");
+    private static final Pattern NOT_PLACE = Pattern.compile("^(?:serio|(?:proxima|anterior)(?: (?:musica|faixa|tela|pagina|etapa|fase))?|toc[a-z]+ .*|mal|mal .*|crer|inicio|conversa|tela .*|configuracoes.*|ajustes.*|la|ai|isso|ele|ela|memorias|modelos|dormir|jogar|.*\\b(?:nivel|mestre|diamante|desafiante|patente|ranking|rank|elo|acordo|conclusao|resultado|solucao|resposta|objetivo|meta|verdade|fim|final|topo)\\b.*)$");
     static final Pattern SHARE = Pattern.compile("^(?:compartilh[ae]|compartilhar) (?:(?:o |esse |este |um )?(?:texto|recado)(?: que diz| dizendo)?:? (.{1,4000})|(isso|isto|(?:o |um |esse )?texto|essa resposta|a resposta|uma mensagem))$");
     private static final String HOST = "((?:https?://)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}(?:/[a-z0-9./%=+#:@-]{0,200})?)";
     static final Pattern SITE = Pattern.compile("^(?:abr[ae]|abrir|entr[ae] (?:em|n[oa])|entrar (?:em|n[oa])|acess[ae]|acessar|visit[ae]|visitar|vai (?:em|n[oa]))(?: o| a)?(?: (?:site|pagina)(?: d[aoe])?)? " + HOST + "$");
@@ -100,7 +100,7 @@ public final class DeviceCommands {
             case "aprendizado": return "Aprendizado";
             case "agentes": return "Agentes";
             case "privacidade": return "Privacidade";
-            default: return word.startsWith("pacotes") ? "Armazenamento" : word.startsWith("central") || word.equals("modulos") || word.equals("capacidades") ? "Capacidades" : word.equals("ghost one") ? "GHOST ONE" : "Ajustes";
+            default: return word.startsWith("pacotes") ? "Armazenamento" : word.startsWith("central") || word.equals("modulos") || word.equals("capacidades") || word.equals("recursos") ? "Recursos" : word.equals("ghost one") ? "GHOST ONE" : "Ajustes";
         }
     }
 
@@ -121,7 +121,7 @@ public final class DeviceCommands {
                 case WEB_SEARCH: return "pesquisar \"" + arg("query") + "\" no navegador";
                 case ALARM: return String.format(Locale.ROOT, "criar um alarme para %s:%s", arg("hour"), arg("minute"));
                 case TIMER: return "iniciar um timer de " + human(Integer.parseInt(arg("seconds")));
-                case SMS: return "abrir a mensagem (SMS) para o número " + arg("number");
+                case SMS: return "abrir a mensagem (SMS) para o número " + arg("number") + (arg("text") == null ? "" : " com o texto \"" + arg("text") + "\"; o envio é seu");
                 case SETTINGS: return arg("state") != null ? "abrir o painel " + SWITCH_NAMES.get(arg("panel"))[1] + " para você " + ("on".equals(arg("state")) ? "ligar" : "desligar")
                     : "abrir as configurações" + (arg("panel").equals("geral") ? "" : " de " + arg("panel"));
                 case MEDIA: return MEDIA_WORDS.get(arg("action"));
@@ -146,7 +146,7 @@ public final class DeviceCommands {
                 case NOTICES: return "playing".equals(arg("action")) ? "ver que música está tocando" : "open".equals(arg("action")) ? "abrir a notificação" + (arg("app") == null ? " mais recente" : " de " + arg("app")) : "ler as suas notificações" + (arg("app") == null ? "" : " de " + arg("app"));
                 case PHONE: return "ver os dados do celular";
                 case REPLY: return "responder " + (arg("name") == null ? "a última mensagem" : arg("name")) + (arg("app") == null ? "" : " no " + arg("app")) + " com o texto \"" + arg("text") + "\"";
-                case CHAT: return "abrir o " + ("telegram".equals(arg("app")) ? "Telegram" : "WhatsApp") + " com o texto \"" + arg("text") + "\"";
+                case CHAT: return "abrir o " + ("telegram".equals(arg("app")) ? "Telegram" : "WhatsApp") + (arg("text") == null ? " na conversa com " + arg("name") : " com o texto \"" + arg("text") + "\"");
                 case EMAIL: return "abrir um e-mail" + (arg("to") == null ? "" : " para " + arg("to"));
                 case TOUCH: return ScreenAgent.describe(arg("app"), arg("steps"));
                 case HOME: return tech.elonext.ai.home.HomePhrases.describe(args);
@@ -180,6 +180,11 @@ public final class DeviceCommands {
         default String missing(Kind k) { return null; }
         /** The conversation waiting for an answer: {key, person, app}; {@code name} null for the newest. Null when there is none. */
         default String[] replyTarget(String name) { return null; }
+        /** The contacts the owner authorized for WhatsApp; null when he did not, or took it back. Read when asked, never kept by the core. */
+        default List<ChatPeople.Person> people() { return null; }
+        /** What the owner calls somebody → that person. */
+        default Map<String, ChatPeople.Person> nicknames() { return Collections.emptyMap(); }
+        default void nickname(String said, ChatPeople.Person who) {}
         /** Explicit app scope must be supported by the native executor, never silently ignored. */
         default String[] replyTarget(String name, String app) { return app == null ? replyTarget(name) : null; }
     }
@@ -192,7 +197,7 @@ public final class DeviceCommands {
     static final Pattern TIMER = Pattern.compile("^(?:(?:cri[ae]|criar|coloqu[ae]|coloca|colocar|bot[ae]|botar|inici[ae]|iniciar|marc[ae]|marcar|program[ae]|programar)(?: um)? )?(?:timer|time(?= de \\d)|temporizador|cronometro)(?: de| para| por)? (\\d{1,4}) (segundos?|minutos?|horas?)$");
     static final Pattern DIAL = Pattern.compile("^(?:liga|ligue|ligar|disca|disque|discar|telefona|telefone|telefonar) (?:para o |para |pro |pra )?(?:numero |o numero )?(1[0-9]{2}|\\+?[0-9][0-9 ()-]{6,19})$");
 
-    static final Pattern SMS = Pattern.compile("^(?:mand[ae]|mandar|envi[ae]|enviar|escrev[ae]|escrever)(?: uma?)? (?:mensagem|sms|torpedo)(?: de texto)? (?:para |pro |pra )(?:o numero )?(\\+?[0-9][0-9 ()-]{6,19})$");
+    static final Pattern SMS = Pattern.compile("^(?:mand[ae]|mandar|envi[ae]|enviar|escrev[ae]|escrever)(?: uma?)? (?:mensagem|sms|torpedo)(?: de texto)? (?:para |pro |pra )(?:o numero )?(\\+?[0-9][0-9 ()-]{6,19}?)(?:,? (?:dizendo|falando|avisando|com o texto)(?: que)? (.{1,300}))?$");
     static final Pattern SETTINGS = Pattern.compile("^(?:abr[ae]|abrir|abre|mostr[ae]|mostrar|vai para|ir para)(?: as| a| o)? (?:configuracoes|configuracao|ajustes|ajuste)(?: (?:de|do|da|dos|das))?(?: (wi[ -]?fi|internet|bluetooth|bateria|som|sons|tela|brilho|localizacao|gps|aplicativos|apps|armazenamento|rede|dados moveis|notificacoes|acessibilidade|seguranca|teclado|data e hora|nfc))?(?: do (?:celular|aparelho|telefone))?$");
     static final Pattern MEDIA = Pattern.compile("^(?:(paus[ae]|pausar|pare|parar|para)(?: a| o) (?:musica|video|midia|podcast|faixa)|(pausa|pause)|(continu[ae]|continuar|retom[ae]|retomar|toc[ae]|tocar|solt[ae]|soltar)(?: a| o)? (?:musica|video|midia|podcast|faixa)"
         + "|((?:toc[ae]|tocar|toque|coloc[ae]|colocar|coloqu[ae]|poe|bot[ae]|botar|solt[ae]|soltar)(?: uma| um| alguma| algum| o| a)? (?:musica|musiquinha|som))|(?:proxima|pul[ae]|pular|avanc[ae]|avancar)(?: a| essa| esta)? (musica|faixa)(?: seguinte)?|(?:volt[ae]|voltar)(?: a| para a)? (musica|faixa) (?:anterior)|(musica anterior))$");
@@ -299,6 +304,15 @@ public final class DeviceCommands {
     public static Command share(String text) { return of(Kind.SHARE, "text", text); }
 
     /** A message ready to send in WhatsApp; the owner picks the conversation and sends. */
+    /** A WhatsApp conversation with one person; {@code text} null only opens it. */
+    public static Command conversation(String app, String name, String text) { return of(Kind.CHAT, "app", app, "name", name, "text", text); }
+    public static Command contact(String name, String text) {
+        Map<String, String> a = new LinkedHashMap<>();
+        a.put("action", "whatsapp"); a.put("name", name);
+        if (text != null) a.put("text", text);
+        return new Command(Kind.CONTACT, a, true);
+    }
+    public static Command reply(String key, String name, String app, String text) { return new Command(Kind.REPLY, of(Kind.REPLY, "key", key, "name", name, "app", app, "text", text).args, true); }
     public static Command chat(String name, String text) { return of(Kind.CHAT, "app", "whatsapp", "name", name, "text", text); }
 
     /** An address this app itself found, like the page of a headline. */
@@ -348,7 +362,7 @@ public final class DeviceCommands {
         }
         if (BRIGHTNESS.matcher(t).matches() && !t.equals("brilho")) return of(Kind.SETTINGS, "panel", "brilho", "level", level(t));
         if ((m = MEDIA_SEARCH.matcher(raw)).matches()) return media(m.group(3), m.group(2), m.group(1) != null);
-        if ((m = MEDIA_SEARCH2.matcher(raw)).matches())
+        if ((m = MEDIA_SEARCH2.matcher(raw)).matches() && !raw.matches(".* e (?:coloc|coloqu|poe|bot)[a-z]* (?:um |o )?(?:timer|temporizador|alarme|despertador|cronometro|volume|brilho|lembrete)\\b.*"))
             return m.group(1) != null ? media(m.group(1), m.group(2), false) : media(m.group(3), m.group(5), m.group(4) != null);
         String url = raw.replace(" ponto ", ".").replace(" barra ", "/");
         if ((m = SITE.matcher(url)).matches()) return of(Kind.SITE, "url", "https://" + m.group(1).replaceFirst("^https?://", ""));
@@ -384,7 +398,7 @@ public final class DeviceCommands {
             Command typed = PhoneWords.parse(original);
             return typed != null && typed.kind == c.kind ? typed : c;
         }
-        String key = c.kind == Kind.NAVIGATE ? "place" : c.kind == Kind.SHARE ? "text" : c.kind == Kind.MEDIA_SEARCH || c.kind == Kind.WEB_SEARCH || c.kind == Kind.SITE ? "query" : c.kind == Kind.VISION ? "question" : c.kind == Kind.CONTACT ? "text" : c.kind == Kind.HOME ? "name" : null;
+        String key = c.kind == Kind.NAVIGATE ? "place" : c.kind == Kind.SHARE ? "text" : c.kind == Kind.MEDIA_SEARCH || c.kind == Kind.WEB_SEARCH || c.kind == Kind.SITE ? "query" : c.kind == Kind.VISION ? "question" : c.kind == Kind.CONTACT || c.kind == Kind.SMS ? "text" : c.kind == Kind.HOME ? "name" : null;
         if (key == null || c.arg(key) == null && c.kind != Kind.CONTACT) return c;
         Command said = parse(original);   // before abbreviations were expanded: "tá" stays "tá" in a message
         boolean longer = c.kind == Kind.NAVIGATE && said != null && said.arg(key) != null && c.arg(key) != null && said.arg(key).startsWith(c.arg(key) + " ");   // the place was already cut at its clause
@@ -459,7 +473,8 @@ public final class DeviceCommands {
         if ((m = SMS.matcher(t)).matches()) {
             String number = m.group(1).replaceAll("[^0-9+]", "");
             if (number.replace("+", "").length() < 7 || number.length() > 16) return null;
-            return new Command(Kind.SMS, Collections.singletonMap("number", number), true);
+            Command sms = new Command(Kind.SMS, Collections.singletonMap("number", number), true);
+            return m.group(2) == null ? sms : sms.with("text", m.group(2).trim());
         }
         if ((m = EVENT.matcher(t)).matches()) {
             String kind = m.group(1), rest = m.group(2) == null ? "" : m.group(2).trim();
@@ -603,7 +618,7 @@ public final class DeviceCommands {
     private static final String HEARD_OPEN = "abr[aeiou]|abri[ouv]|abrir|abriiu|abrio|abra?em?|a bri|aria|abrimos|abre se";
     private static final Pattern MISHEARD_OPEN = Pattern.compile("^(.{0,24}?)\\b(?:" + HEARD_OPEN + ") (?:(?:ai|la|logo|(?:para|pra) mim|so) )?(?:(?:o|a|os|as|um|uma|no|na|u|ao) )?(?:(?:meu|minha) )?(?:(?:app|aplicativo) )?(?:d[oa] )?([a-z0-9][a-z0-9 .+&-]{0,40}?)(?: (?:ai|agora|logo|(?:para|pra) mim|por favor|por gentileza))*$");
     /** What may come before the order: a call, courtesy, or the assistant's name as the recognizer spells it. */
-    private static final Pattern CALLED = Pattern.compile("^(?:(?:ei|hey|oi|ai|ola|ok|entao|agora|por favor|it|i t|e t|et|e te|te|i te|aite|ite|[a-z]*(?:lon|lun|eun|eon|nex|nes|nec)[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|p?elo[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|elock|elooneste|euneste|eloneque|jarvis|javis)[ ,.]*)*$");
+    private static final Pattern CALLED = Pattern.compile("^(?:(?:ei|hey|oi|ai|ola|ok|entao|agora|por favor|it|i t|e t|et|e te|te|i te|aite|ite|[a-z]*(?:lon|lun|eun|eon|nex|nes|nec)[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|p?elo[a-z]*(?: (?:next|nest|neste|nesti|ste|este|te|que))*|elock|elooneste|euneste|eloneque|dante|jarvis|javis)[ ,.]*)*$");
     private static final Map<String, String> HEARD_VERB = new HashMap<>();
     static {
         for (String w : new String[] {"acendi", "acendeu", "acendia"}) HEARD_VERB.put(w, "acende");

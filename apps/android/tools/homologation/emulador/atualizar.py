@@ -132,11 +132,27 @@ def perdas(antes, depois):
 def sem_acento(t): return unicodedata.normalize("NFD", t).encode("ascii", "ignore").decode().lower()
 
 
+def copia_aberta(d):
+    """O banco cifrado não se lê aqui: o APK de homologação deixa uma cópia aberta na pasta dele."""
+    c = CASA + "/cache/copia-aberta.db"; adb("shell", "rm", "-f", c); adb("shell", f"am start -W -n {CODIGO}TestEntry --ez banco true 2>&1", certo=False)
+    for _ in range(40):
+        if "aberta" in adb("shell", f"ls {c} 2>/dev/null", certo=False): break
+        time.sleep(1)
+    else: print(adb("logcat", "-d", "-s", "ELX-BANCO:E", certo=False)[-2000:]); sys.exit("o aplicativo não deixou a cópia do banco cifrado")
+    adb("pull", c, d + "/elonext.db"); adb("shell", "rm", "-f", c)
+
+
+def cifrado(): return adb("shell", f"head -c 15 {CASA}/databases/elonext.db | od -An -c").split() != list("SQLite") + list("format") + ["3"]
+
+
 def fotografa():
     """Linhas por tabela, versão do esquema e os textos guardados. O aplicativo é parado antes, para o banco estar inteiro."""
     adb("shell", "am", "force-stop", P); time.sleep(2); d = tempfile.mkdtemp(); tudo = {}
     try:
+        fechado = cifrado()
+        if fechado: copia_aberta(d); adb("shell", "am", "force-stop", P); time.sleep(1)
         for n in adb("shell", f"ls {CASA}/databases").split():
+            if fechado and n.startswith("elonext.db"): continue
             if n.endswith(".db") or "-" in n: adb("pull", f"{CASA}/databases/{n}", d + "/" + n, certo=False)
         for n in sorted(os.listdir(d)):
             if not n.endswith(".db"): continue
@@ -195,6 +211,8 @@ def main():
     print("depois:", para, {k: len(v) for k, v in depois.items() if v and k != CONTEUDO})
     if pacote("firstInstallTime") != nasceu: erros.append("o Android tratou como instalação nova")
     if de == para: erros.append("a versão não mudou")
+    if not cifrado(): erros.append("o banco continua aberto")
+    if "elonext.db.aberto" in adb("shell", f"ls {CASA}/databases"): erros.append("o banco aberto ficou guardado depois da segunda abertura")
     for t in tinha:
         if t not in guardado(depois): erros.append("sumiu o que falava de " + t)
     print("guardado depois:", depois[CONTEUDO]); erros += perdas(antes[CONTEUDO], depois[CONTEUDO])

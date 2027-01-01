@@ -2,9 +2,9 @@ import { fold } from './text.ts';
 /** Conta escrita em números ou por extenso. Null quando não é uma conta completa. Sem eval. */
 export function calculate(text: string): number | null {
   if (text.length > 400) return null;   // antes das expressões: o custo delas cresce com o quadrado do texto
-  let s = ' ' + fold(text).replace(/\?/g, ' ') + ' ';
+  let s = ' ' + fold(text).replace(/[?\s]+/g, ' ') + ' ';
   s = s.replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').replace(/(\d),(\d)/g, '$1.$2')
-    .replace(/\b(?:quanto (?:e|da|sao|fica|vale)|calcul[ae]r?|qual (?:e )?o (?:resultado|valor) d[ea]|qual (?:e )?a|resultado de|how much is|what is)\b/g, ' ')
+    .replace(/\b(?:quanto (?:que )?(?:e|da|sao|fica|vale)|calcul[ae]r?|qual (?:e )?o (?:resultado|valor) d[ea]|qual (?:e )?a|resultado de|how much is|what is)\b/g, ' ')
     .replace(/(\d+(?:\.\d+)?)\s*(?:%|por cento)\s*de\b/g, '$1/100*').replace(/raiz quadrada de|raiz de/g, ' r ')
     .replace(/\bvezes\b|(?<=\d)\s*x\s*(?=\d)|×/g, '*').replace(/\bdividido por\b|\bsobre\b|÷/g, '/').replace(/\bmais\b/g, '+').replace(/\bmenos\b|−/g, '-').replace(/\belevado a\b|\*\*/g, '^')
     .replace(/\s+/g, ' ').trim();

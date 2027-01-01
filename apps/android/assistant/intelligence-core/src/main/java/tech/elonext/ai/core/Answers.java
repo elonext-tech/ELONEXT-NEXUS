@@ -131,7 +131,7 @@ public final class Answers {
     }
 
     private static final Pattern OWN_DOCUMENT = Pattern.compile(
-        "\\b(?:biblioteca|document[oa]s?|manual|manuais|arquivos?|contratos?|pdf|planilhas?|apostilas?|livros?|meus textos|capitulos?|paginas?|clausulas?)\\b");
+        "\\b(?:biblioteca|document[oa]s?|manual|manuais|arquivos?|contratos?|pdf|planilhas?|apostilas?|(?:meus?|nos?|dos?|neste|deste|nesse|desse) livros?(?= ?$)|meus? livros?|meus textos|capitulos?|paginas?|clausulas?)\\b");
 
     /** The question is about the owner's own documents, so nothing but them may answer it. */
     public static boolean aboutOwnDocuments(String norm) { return OWN_DOCUMENT.matcher(norm).find(); }

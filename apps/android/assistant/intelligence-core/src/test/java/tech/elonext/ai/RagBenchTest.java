@@ -18,6 +18,10 @@ class RagBenchTest {
         Bench.report("rag-lexical-expansion.txt", "RAG léxico + expansão por realimentação (PRF): " + x + " — " + ms[0] + " ms\n" + xlog);
         assertEquals(75, r.queries);
         assertEquals(20, r.negatives);
-        assertTrue(r.recall5() > 0.3, r.toString());
+        assertTrue(r.recall1() >= 0.68 && r.precision() >= 0.78, r.toString());
+        Bench.RagResult s = Bench.ragScore(Bench.ragRun(null, null, ms, false, true), Double.NEGATIVE_INFINITY, null);
+        Bench.report("rag-lexical-answer.txt", "RAG só léxico, só o que pode virar resposta: " + s + "\n");
+        assertTrue(s.recall1() >= 0.48 && s.precision() >= 0.95 && s.abstained >= 18, s.toString());
+        assertTrue(r.ndcg5() > 0.3 && r.recall1() <= r.ndcg5() && r.ndcg5() <= r.recall5(), r.toString());
     }
 }

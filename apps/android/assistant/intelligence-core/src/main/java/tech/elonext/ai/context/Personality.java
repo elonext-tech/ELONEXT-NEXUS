@@ -4,7 +4,8 @@ import java.util.*;
 
 /** Configurable, persistent persona (MASTER §27). Builds the system block; never claims consciousness or feelings. */
 public final class Personality {
-    public String assistantName = "ELONEXT";
+    public static final String DEFAULT_NAME = "Dante";
+    public String assistantName = DEFAULT_NAME;
     public String ownerTreatment = "";        // e.g. "Junho" or "senhor"; empty = neutral
     public int formality = 1;                  // 0 casual, 1 neutral, 2 formal
     public int humor = 1;                      // 0 none, 1 light, 2 playful
@@ -100,6 +101,7 @@ public final class Personality {
         Personality p = new Personality();
         if (m == null) return p;
         p.assistantName = clean(tech.elonext.ai.util.Json.str(m, "assistantName", p.assistantName), 32);
+        if (p.assistantName.isEmpty() || "ELONEXT".equals(p.assistantName)) p.assistantName = DEFAULT_NAME;   // "ELONEXT" was the name nobody had chosen, until 0.22
         p.ownerTreatment = clean(tech.elonext.ai.util.Json.str(m, "ownerTreatment", ""), 40);
         p.formality = bound(tech.elonext.ai.util.Json.num(m, "formality", 1));
         p.humor = bound(tech.elonext.ai.util.Json.num(m, "humor", 1));

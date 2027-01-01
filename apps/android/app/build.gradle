@@ -22,7 +22,8 @@ android {
     defaultConfig {
         applicationId = 'tech.elonext.ai'
         minSdk = libs.versions.minSdk.get().toInteger()
-        targetSdk = 35
+        // -PelonextAlvo=36 só para ensaiar a próxima exigência da Play; a entrega segue em 35 até passar no aparelho.
+        targetSdk = providers.gradleProperty('elonextAlvo').getOrElse('35').toInteger()
         // versionCode segue VERSION (maior*10000 + menor*100 + correção): sempre acima da 0.11.0 já publicada.
         def v = appVersion.tokenize('.-')
         versionCode = v[0].toInteger() * 10000 + v[1].toInteger() * 100 + v[2].toInteger()
@@ -106,6 +107,9 @@ dependencies {
     implementation libs.credentials
     implementation libs.credentials.play
     implementation libs.googleid
+    implementation libs.sqlcipher
+    implementation libs.integrity
+    implementation libs.sqlite
     testImplementation libs.junit
     testImplementation libs.robolectric
     testImplementation libs.androidx.test.ext

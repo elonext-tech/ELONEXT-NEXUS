@@ -40,6 +40,9 @@ final class DateMath {
         return out;
     }
 
+    private static final Pattern LEAP = Pattern.compile("(?:e )?quantos dias (?:tem|ha|existem|sao)?(?: em)? ?(?:o mes de )?(fevereiro)? ?(?:n?um |1 |de |do |no |o |em )*anos? bissextos?(?: tem)?");
+    private static final Pattern YEAR = Pattern.compile("(?:e )?quantos dias (?:tem|ha|existem em|ha em|tem em) (?:n?um |1 |o )?ano(?: normal| comum)?|(?:um |1 |o )?ano tem quantos dias");
+
     static String answer(String normalized, LocalDate today) {
         String t = Entities.digits(normalized).replaceAll("\\b(?:primeiro|1o) de\\b", "1 de").replaceAll("[?!,]", " ").replaceAll("\\s+", " ").trim();
         // "se hoje é 22/12/2026": the date said takes the place of the clock's.
@@ -50,6 +53,8 @@ final class DateMath {
             boolean leap = Year.isLeap(y);
             return (leap ? "Sim, " : "Não, ") + y + (leap ? " é" : " não é") + " bissexto: fevereiro " + (y < today.getYear() ? "teve " : "tem ") + (leap ? 29 : 28) + " dias.";
         }
+        if ((m = LEAP.matcher(t)).matches()) return m.group(1) != null ? "Fevereiro tem 29 dias no ano bissexto. Nos outros, 28." : "Um ano bissexto tem 366 dias: fevereiro fica com 29.";
+        if (YEAR.matcher(t).matches()) return "Um ano tem 365 dias. O bissexto tem 366.";
         List<Found> d = dates(t, today);
         if (d == null) return t.matches(".*\\b(?:dias?|semana|idade|anos)\\b.*") ? "Essa data não existe no calendário. Pode conferir o dia e o mês?" : null;
         boolean birth = t.matches(".*\\b(?:nasci|nasceu|nascido|nascida|nascimento|idade)\\b.*");

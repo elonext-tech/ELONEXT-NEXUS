@@ -62,7 +62,7 @@ final class AndroidProbes implements SelfDiagnosis.Probes {
         f.recognitionPaused = core.ai.guardian.health("asr") == Guardian.Health.DOWN;
         VoiceStack v = core.voice();
         f.serviceRunning = v.state() != BackgroundEngine.State.STOPPED;
-        f.lastEnd = lastEnd(c);
+        f.lastEnd = lastEnd(c); f.lastEndTimes = f.lastEnd == null ? 0 : times(c, f.lastEnd);
         f.serviceWanted = v.handsFree() || core.prefs.getBoolean(VoiceService.WANTED, false);
         for (BackgroundEngine.PauseReason r : core.background.pausedBy()) f.servicePausedBy = words(r);
     }
@@ -73,6 +73,13 @@ final class AndroidProbes implements SelfDiagnosis.Probes {
         for (android.app.ApplicationExitInfo e : c.getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(c.getPackageName(), 0, 8))
             if (c.getPackageName().equals(e.getProcessName())) return e.getReason();      // the main process: the engine ends by our own choice
         return null;
+    }
+
+    private static int times(Context c, int reason) {
+        if (Build.VERSION.SDK_INT < 30) return 0;
+        java.util.List<android.app.ApplicationExitInfo> all = new ArrayList<>(c.getSystemService(ActivityManager.class).getHistoricalProcessExitReasons(c.getPackageName(), 0, 0));
+        all.removeIf(e -> !c.getPackageName().equals(e.getProcessName()));
+        return tech.elonext.ai.diagnostics.ProcessEnd.times(all.stream().mapToInt(android.app.ApplicationExitInfo::getReason).toArray(), all.stream().mapToLong(android.app.ApplicationExitInfo::getTimestamp).toArray(), reason, System.currentTimeMillis());
     }
 
     private static String words(BackgroundEngine.PauseReason r) {

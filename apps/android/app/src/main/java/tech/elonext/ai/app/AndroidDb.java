@@ -5,7 +5,6 @@ import android.database.sqlite.SQLiteCursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteProgram;
 import android.database.sqlite.SQLiteStatement;
-import tech.elonext.ai.storage.Db;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +14,7 @@ import java.util.concurrent.Callable;
  * Db on Android's own SQLite (same SQL, FTS4 and migrations as the JVM tests). Arguments are bound with
  * their real types (long, double, text, blob) through SQLiteProgram, including in queries.
  */
-final class AndroidDb implements Db {
+final class AndroidDb implements LocalDb {
     private final SQLiteDatabase db;
 
     /** For files that can be built again (knowledge packs): on damage Android's default handler deletes the file. */
@@ -100,5 +99,5 @@ final class AndroidDb implements Db {
         }
     }
 
-    void close() { db.close(); }
+    @Override public void close() { db.close(); }
 }

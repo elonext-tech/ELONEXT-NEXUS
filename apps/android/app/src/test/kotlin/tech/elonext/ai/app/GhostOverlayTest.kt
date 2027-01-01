@@ -143,10 +143,11 @@ class GhostOverlayTest {
             assertTrue("$name: ${p.height / dp}", p.height / dp <= 851 * .2 + 1); assertTrue("$name: ${p.width / dp}", p.width / dp <= 393 * .94 + 1)
             assertEquals("$name escurece ou toma o resto da tela", 0, p.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND); assertTrue(p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL != 0)
             assertTrue("$name rouba o foco", p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
-            val buttons = all(card).filterIsInstance<Button>(); assertTrue(name, buttons.isNotEmpty())
-            for (b in buttons) {
-                val at = android.graphics.Rect(); assertTrue("$name ${b.text}", b.getGlobalVisibleRect(at) && at.height() / dp >= 47.5 && at.width() / dp >= 47.5)
-                assertTrue("$name ${b.text} cortado", b.layout.getEllipsisCount(0) == 0 && b.layout.getLineWidth(0) <= b.width - b.paddingLeft - b.paddingRight)
+            val touch = all(card).filter { it is Button || it is android.widget.ImageView && it.hasOnClickListeners() }; assertTrue(name, touch.isNotEmpty())
+            if (name == "clima" || name == "noticias") assertEquals("$name sem o X", 1, touch.count { it.contentDescription == "Fechar" })
+            for (b in touch) {
+                val at = android.graphics.Rect(); assertTrue("$name ${b.contentDescription}", b.getGlobalVisibleRect(at) && at.height() / dp >= 47.5 && at.width() / dp >= 47.5)
+                if (b is Button) assertTrue("$name ${b.text} cortado", b.layout.getEllipsisCount(0) == 0 && b.layout.getLineWidth(0) <= b.width - b.paddingLeft - b.paddingRight)
             }
         }
     }

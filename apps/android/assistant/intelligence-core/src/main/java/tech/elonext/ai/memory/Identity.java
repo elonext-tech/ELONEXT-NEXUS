@@ -16,7 +16,7 @@ public final class Identity {
     private Identity() {}
 
     public enum Target { USER, ASSISTANT }
-    public enum Aspect { NAME, WHO, ABOUT }
+    public enum Aspect { NAME, WHO, ABOUT, /** When and by whom it was made. */ MADE }
 
     public static final class Query {
         public final Target target; public final Aspect aspect;
@@ -83,9 +83,12 @@ public final class Identity {
     private static final Pattern USER_NAME = Pattern.compile(".*\\b(?:meu (?:primeiro |ultimo )?nome(?: completo)?|me cham(?:o|a|am|ar|ou)|eu cham(?:o|a)|como (?:eu )?sou chamad[oa]|nome do (?:usuario|dono|proprietario|seu dono)|como e que eu me chamo)\\b.*");
     private static final Pattern NAME_OF_OTHER = Pattern.compile(".*\\bnome d(?:o|a|os|as) (?:meu|minha|meus|minhas)\\b.*");
     private static final Pattern ASSISTANT_NAME = Pattern.compile(".*\\b(?:seu nome|nome seu|te cham(?:o|a|am|ar)|voce se chama|voce chama|se chama voce|como (?:e que )?(?:voce )?se chama|nome (?:da|do) (?:ia|assistente|elonext|robo))\\b.*");
-    private static final Pattern USER_WHO = Pattern.compile(".*\\b(?:quem (?:e que )?(?:eu )?sou(?: eu)?|quem eu sou|me conhece|me reconhece|sabe quem (?:e )?(?:eu )?sou|quem (?:e )?(?:o |a )?(?:seu |sua )?(?:dono|dona|usuario|usuaria|proprietario|proprietaria)(?! (?:d[aeo]s?|dess[ae]) (?!(?:celular|telefone|aparelho|elonext|voce|aplicativo|app)\\b))|quem (?:esta )?falando (?:com voce|contigo))\\b.*");
+    private static final Pattern USER_WHO = Pattern.compile(".*\\b(?:quem (?:e que )?(?:eu )?sou(?: eu)?|quem eu sou|me conhece|me reconhece|sabe quem (?:e )?(?:eu )?sou|(?:quem (?:e )?(?:o |a )?(?:seu |sua )?|que e (?:o |a )?(?:seu |sua ))(?:dono|dona|usuario|usuaria|proprietario|proprietaria)(?! (?:d[aeo]s?|dess[ae]) (?!(?:celular|telefone|aparelho|elonext|voce|aplicativo|app)\\b))|quem (?:esta )?falando (?:com voce|contigo))\\b.*");
     private static final Pattern USER_ABOUT = Pattern.compile(".*\\b(?:(?:sabe|lembra|guardou|conhece|tem|sabes|anotou)(?: de)? (?:algo |alguma coisa |tudo |o que )?(?:de|sobre|a respeito de|acerca de|da minha vida|a meu respeito) ?mim|sobre mim|a meu respeito|de mim voce|meu perfil|meus dados|minhas informacoes|me (?:descreva|descreve)|o que voce sabe de mim)\\b.*");
-    private static final Pattern ASSISTANT_WHO = Pattern.compile(".*\\b(?:quem (?:e|es) (?:voce)|quem e (?:o |a )?elonext|o que (?:e|es) voce|o que voce e|voce e (?:uma |um )?(?:ia|robo|pessoa|humano|humana|maquina|inteligencia artificial|assistente)|(?:fala|fale|conta|conte) (?:de|sobre|um pouco sobre) voce|se apresenta|se apresente|quem (?:te|lhe) (?:criou|fez|desenvolveu))\\b.*");
+    private static final Pattern ASSISTANT_MADE = Pattern.compile("^(?:e )?(?:(?:quando|em que (?:dia|ano|data)|que (?:dia|ano|data)|desde quando|onde) (?:e que )?(?:(?:voce|tu) (?:foi|foste) (?:criad[oa]|feit[oa]|lancad[oa]|desenvolvid[oa])|(?:voce|tu) nasceu|nasceu voce)"
+        + "|(?:qual (?:e )?(?:a )?)?(?:sua idade|(?:sua )?data (?:da sua criacao|de criacao sua))|quantos anos (?:voce|tu) tem"
+        + "|(?:quem|que) (?:e|foi) (?:o )?(?:seu|teu) (?:criador|desenvolvedor|inventor)|(?:quem|que) (?:foi que )?(?:te|lhe) (?:criou|fez|desenvolveu|inventou)|(?:quem|que) (?:criou|fez|desenvolveu|inventou) (?:voce|o elonext))$");
+    private static final Pattern ASSISTANT_WHO = Pattern.compile(".*\\b(?:quem (?:e|es) (?:voce)|quem e (?:o |a )?elonext|o que (?:e|es) voce|o que voce e|voce e (?:uma |um )?(?:ia|robo|pessoa|humano|humana|maquina|inteligencia artificial|assistente)|(?:fala|fale|conta|conte) (?:de|sobre|um pouco sobre) voce|se apresenta|se apresente)\\b.*");
 
     /** The identity question in this utterance, or null when it is not one (statements and other people's names included). */
     public static Query resolve(String normalized, boolean questionMark) {
@@ -98,6 +101,7 @@ public final class Identity {
         if (!other && !aboutYou && USER_NAME.matcher(t).matches()) return new Query(Target.USER, Aspect.NAME);
         if (ASSISTANT_NAME.matcher(t).matches() && !t.matches(".*\\bme cham.*")
                 && !t.matches(".*\\bse chama (?!voce\\b|como\\b)[a-z].*") && !t.matches(".*\\b(?:meu|minha|meus|minhas)\\b.*")) return new Query(Target.ASSISTANT, Aspect.NAME);
+        if (ASSISTANT_MADE.matcher(t).matches()) return new Query(Target.ASSISTANT, Aspect.MADE);
         if (USER_WHO.matcher(t).matches()) return new Query(Target.USER, Aspect.WHO);
         if (USER_ABOUT.matcher(t).matches()) return new Query(Target.USER, Aspect.ABOUT);
         if (ASSISTANT_WHO.matcher(t).matches()) return new Query(Target.ASSISTANT, Aspect.WHO);

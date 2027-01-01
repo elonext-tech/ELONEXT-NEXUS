@@ -91,7 +91,7 @@ public final class UnitConverter {
 
     private static final String AMOUNT = "(?:\\d+(?:\\.\\d+)?|meia|meio)";
     /** "5 km são quantos metros", "2 horas e 45 minutos dá quantos minutos", "212 fahrenheit é quanto em celsius". */
-    private static final Pattern SPOKEN = Pattern.compile("^(?:(?:me|diz|fala|sabe|dizer|se|entao|mano|jarvis|elonext|it|e) )*(" + AMOUNT + " ?[a-z].*?) (?:(?:e|eh|sao|da|dao|tem|vale|valem|faz|fazem|equivalem? a|correspondem? a|vira|viram|fica|ficam|seria|seriam) (?:igual a )?(?:a )?(?:quant[oa]s|quanto(?: (?:e|da|fica))? em)|(?:em|para) quant[oa]s) (.+)$");
+    private static final Pattern SPOKEN = Pattern.compile("^(?:(?:me|diz|fala|sabe|dizer|se|entao|mano|jarvis|elonext|dante|it|e) )*(" + AMOUNT + " ?[a-z].*?) (?:(?:e|eh|sao|da|dao|tem|vale|valem|faz|fazem|equivalem? a|correspondem? a|vira|viram|fica|ficam|seria|seriam) (?:igual a )?(?:a )?(?:quant[oa]s|quanto(?: (?:e|da|fica))? em)|(?:em|para) quant[oa]s) (.+)$");
     private static final Pattern ASKED = Pattern.compile("^quant[oa]s ([a-z/0-9 ]+?) (?:e|eh|sao|da|dao|tem|ha|cabem|vale|valem|equivalem a)(?: em)? (" + AMOUNT + " ?[a-z].*)$|^quanto (?:e|da|vale|sao|fica|ficam)(?: que e)? (" + AMOUNT + " ?[a-z].*?) (?:em|para) (.+)$");
 
     private static Result spoken(String t) {

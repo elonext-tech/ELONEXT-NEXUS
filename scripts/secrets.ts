@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 const FILES = /(?:^|\/)(?:keystore\.properties|\.dev\.vars|\.secrets\.json|service-?account[\w-]*\.json|google-services\.json|id_(?:rsa|ed25519))$|\.(?:jks|keystore|p12|pfx|key)$|(?:^|\/)\.env(?!\.example)[\w.]*$/i;
+// AWS: Yelp/detect-secrets (Apache-2.0); npm, Hugging Face e Stripe: gitleaks (MIT). Adaptados; ver THIRD_PARTY_NOTICES.md.
 const RULES: Array<[string, RegExp]> = [
   ['chave privada', /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/], ['Groq', /\bgsk_[A-Za-z0-9]{20,}/], ['GitHub', /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,})/], ['Google', /\bAIza[\w-]{33,}/], ['Supabase', /\bsb_secret_[\w-]{16,}/],
-  ['OpenAI, OpenRouter ou Anthropic', /\bsk-(?:proj-|or-v1-|ant-)?[A-Za-z0-9_-]{24,}/], ['AWS', /\bAKIA[A-Z0-9]{16}\b/], ['Slack', /\bxox[abprs]-[\w-]{10,}/], ['JWT', /\beyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{20,}/], ['credencial do NEXUS', /\bnx[dap]_[\w-]{40,}/],
+  ['OpenAI, OpenRouter ou Anthropic', /\bsk-(?:proj-|or-v1-|ant-)?[A-Za-z0-9_-]{24,}/], ['AWS', /\b(?:A3T[A-Z0-9]|ABIA|ACCA|AKIA|ASIA)[A-Z0-9]{16}\b/], ['Slack', /\bxox[abprs]-[\w-]{10,}/], ['JWT', /\beyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{20,}/], ['npm', /\bnpm_[A-Za-z0-9]{36}\b/], ['Hugging Face', /\bhf_[A-Za-z]{34}\b/], ['Stripe', /\b[sr]k_(?:test|live|prod)_[A-Za-z0-9]{10,99}\b/], ['credencial do NEXUS', /\bnx[dap]_[\w-]{40,}/],
   ['identidade pessoal', /\b(?:const\s+)?(?:OWNER|TESTER)\s*=\s*['"][a-f0-9]{64}['"]/i],
   ['valor de segredo do NEXUS', /\b(?:CLOUDFLARE_API_TOKEN|ADMIN_TOKEN|ADMIN_TOTP_SECRET|SUPABASE_SERVICE_KEY|TURSO_TOKEN)\s*=\s*["']?[A-Za-z0-9_-]{16,}/],
 ];

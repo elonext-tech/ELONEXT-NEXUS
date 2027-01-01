@@ -18,6 +18,7 @@ describe('gravações juntas', () => {
   });
   test('uma linha por conta guarda o minuto e o dia; o limite do minuto não deixa passar a mais, nem em paralelo', async () => {
     n = await Nexus.start(); const a = await n.device(), b = await n.device(); await flag('limits.ask_per_minute', '5');
+    const left = 60_000 - Date.now() % 60_000; if (left < 5_000) await new Promise((r) => setTimeout(r, left + 50));   // o minuto não pode virar no meio
     const all = await Promise.all(Array.from({ length: 12 }, () => n.ask(a.token, 'liga a lanterna'))); expect(all.filter((r) => r.status === 200)).toHaveLength(5); expect(all.filter((r) => r.json.code === 'rate_limited')).toHaveLength(7);
     expect(await n.sql(ASKS)).toEqual([{ account_id: a.account_id, minute_used: 5, day_used: 5 }]); expect((await n.sql("SELECT used FROM quota WHERE bucket='global'"))[0].used).toBe(5); expect((await n.ask(b.token, 'liga a lanterna')).status).toBe(200);
   });
@@ -52,7 +53,7 @@ describe('escolha do modelo', () => {
     n = await Nexus.start(); const slot = Math.floor(Date.now() % 86_400_000 / 1_800_000), m = (day: Record<string, number>) => signals({ DB: {} as any, FLAGS_TTL_MS: '0' } as any, ['a'], Object.entries(day).map(([name, value]) => ({ name, value })), slot).then((x) => x.get('a')!);
     expect(await m({ 'provider.a.ok': 100, 'provider.a.fail': 90, [`now.a.${slot - 3}.fail`]: 90 })).toMatchObject({ calls: 0, fail: 0 }); expect(await m({ [`now.a.${slot}.ok`]: 6, [`now.a.${slot - 1}.fail`]: 2, [`now.a.${slot}.bad`]: 3 })).toMatchObject({ calls: 8, fail: 5 });
   });
-  test('a forma do pedido diz a especialidade', () => { expect(skillOf('escreva uma função em python que ordena')).toBe('code'); expect(skillOf('compare gato e cachorro')).toBe('reason'); expect(skillOf('um poema', { creative: true })).toBe('write'); expect(skillOf('o que é isto', { image: true })).toBe('image'); expect(skillOf('oi')).toBeNull(); });
+  test('a forma do pedido diz a especialidade', () => { expect(skillOf('escreva uma função em python que ordena')).toBe('code'); expect(skillOf('compare gato e cachorro')).toBe('reason'); expect(skillOf('tenho 10 carros e vendi 3, quantos tenho?')).toBe('reason'); expect(skillOf('um poema', { creative: true })).toBe('write'); expect(skillOf('o que é isto', { image: true })).toBe('image'); expect(skillOf('oi')).toBeNull(); });
   test('a cota da Cloudflare é reconhecida', () => { expect(edgeError(new Error('4006: you have used up your daily free allocation of 10,000 neurons')).shared).toBe(true); expect(edgeError(new Error('timeout')).shared).toBe(false); });
   test('quem falhou descansa e o próximo responde; só um provedor é perguntado por vez', async () => {
     n = await Nexus.start({ AI: 'on', GROQ_API_KEY: 'a' }); const { token } = await n.device(); n.net = (u) => (u.hostname === 'api.groq.com' ? { status: 429, headers: { 'retry-after': '600' } } : u.hostname === 'ai.test' ? { json: { response: 'O mar canta baixo.' } } : empty);

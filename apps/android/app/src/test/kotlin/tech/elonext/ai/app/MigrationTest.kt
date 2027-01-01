@@ -114,7 +114,8 @@ class MigrationTest {
         a.show(tech.elonext.ai.design.Navigation.MODULES); repeat(6) { Thread.sleep(30); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
         val seen = texts(a.window.decorView)
         assertTrue("$seen", seen.none { it.contains("pacote", true) || it.contains("baix", true) })
-        for (n in tech.elonext.ai.voice.WakeWord.names(prefs.getString("voice_wake", null))) { assertTrue("$n precisaria de pacote", LightNames.isReady(now, n)); assertTrue(n, now.voice().howCalled(n).startsWith("Pronto")) }
+        for (n in tech.elonext.ai.voice.WakeWord.names(prefs.getString("voice_wake", null)) - "Dante") {   // Dante asks for the recording, in the app itself
+            assertTrue("$n precisaria de pacote", LightNames.isReady(now, n)); assertTrue(n, now.voice().howCalled(n).startsWith("Pronto")) }
         end(now)
     }
 

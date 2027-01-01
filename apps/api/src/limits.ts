@@ -31,6 +31,8 @@ export const DEFAULT_FLAGS: Record<string, string> = {
   // Medido em scripts/carga.ts: até 19 linhas gravadas no D1 por pergunta, e o plano gratuito dá 100 mil por dia.
   // Chamadas a modelos por conta: a cota gratuita é uma só, e sem este teto uma pessoa gastaria a de todas.
   'limits.models_per_account': '60',
+  // Só a conta proprietária, e só até HOMOLOGATION_ENDS. Nunca passa de 200; no painel, 60 ou menos desliga.
+  'limits.models_homologation': '200',
   'limits.accounts_per_day': '200', 'limits.global_per_day': '4500', 'limits.research_per_day': '3000', 'limits.neurons_per_day': '8000',
   // Voz: tetos próprios em neurônios (4 por comando de cinco segundos), dentro da mesma cota da conta.
   'voice.enabled': 'on', 'limits.voice_neurons_per_day': '2500', 'limits.voice_neurons_per_account': '240', 'limits.voice_per_minute': '10',
@@ -57,10 +59,12 @@ export async function setFlag(e: Env, key: string, value: string): Promise<void>
 export const limitOf = (f: Record<string, string>, key: string): number => Number(f['limits.' + key] ?? 0);
 
 /** Latência em faixas fixas: um contador por faixa basta para p50, p95 e p99 sem guardar cada pedido. */
-export const BUCKETS = [25, 50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000];
+export const BUCKETS = [25, 50, 100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 15000, 30000, 60_000, 120_000, 300_000];
 /** Meia hora do dia, para as medidas que só valem agora. */
 export const windowOf = (at = Date.now()): number => Math.floor(at % 86_400_000 / 1_800_000);
-export const latencyBucket = (ms: number): number => BUCKETS.find((b) => ms <= b) ?? 60_000;
+/** Acima da última faixa (o estouro do HdrHistogram): um teto que nenhum pedido alcança, para a demora nunca aparecer menor do que foi. */
+export const OVER = 3_600_000;
+export const latencyBucket = (ms: number): number => BUCKETS.find((b) => ms <= b) ?? OVER;
 export function percentile(counts: Array<{ le: number; n: number }>, p: number): number {
   const s = [...counts].sort((a, b) => a.le - b.le), total = s.reduce((a, x) => a + x.n, 0); let seen = 0;
   for (const x of s) if ((seen += x.n) >= total * p && total > 0) return x.le; return 0;

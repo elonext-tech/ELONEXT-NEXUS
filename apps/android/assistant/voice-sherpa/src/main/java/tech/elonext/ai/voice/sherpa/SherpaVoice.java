@@ -240,9 +240,13 @@ public final class SherpaVoice {
             @Override public float[] synthesize(String text, int speakerId, float speed) {
                 String say = tech.elonext.ai.voice.SpokenText.safe(text);
                 if (say.isEmpty()) return new float[0];
-                GenerationConfig g = new GenerationConfig();
-                g.setSid(speakerId); g.setSpeed(speed * 1.05f); g.setNumSteps(5); g.setExtra(java.util.Collections.singletonMap("lang", "pt"));
-                return t.generateWithConfigAndCallback(say, g, (java.util.function.Consumer<float[]>) x -> { }).getSamples();
+                return tech.elonext.ai.voice.VoiceTone.steady(draw -> {
+                    GenerationConfig g = new GenerationConfig();
+                    java.util.Map<String, String> more = new java.util.HashMap<>();
+                    more.put("lang", "pt"); more.put("seed", String.valueOf(draw));
+                    g.setSid(speakerId); g.setSpeed(speed * 1.05f); g.setNumSteps(5); g.setExtra(more);
+                    return t.generateWithConfigAndCallback(say, g, (java.util.function.Consumer<float[]>) x -> { }).getSamples();
+                }, t.getSampleRate());
             }
             @Override public void close() { t.release(); }
         });

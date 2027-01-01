@@ -1,18 +1,25 @@
 /** Os números do painel por janela de tempo, por provedor e por conta. Tudo vem do que a central já guarda; o que ela não mede volta nulo, nunca zero. */
 import { AGENTS } from './agents.ts';
+import { HOMOLOGATION_ENDS, modelCeiling, ownerUid } from './auth.ts';
 import { db, now, today, type Env, type Param } from './env.ts';
 import { ApiError } from './http.ts';
 import { limitOf, measured, percentile, used, windowOf } from './limits.ts';
 import { ownerPacks } from './packs.ts';
-import { modelOf } from './providers.ts';
-import { FREE_NEURONS, PROVIDERS, type Provider } from './registry.ts';
+import { modelOf, modelsOf, pauseKey, usable } from './providers.ts';
+import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
 import type { Hop } from './live.ts';
 
 // ---- estado de um provedor
 /** Ter chave não é estar funcionando: "available" só com chamada certa hoje. Sem nenhuma chamada, "unknown". */
 export type ProviderState = 'blocked' | 'no_credential' | 'disabled' | 'limit' | 'failed' | 'degraded' | 'unknown' | 'available';
 export interface Judged { state: ProviderState; detail: string | null; used: number | null; limit: number | null }
-interface Seen { /** Contadores de hoje. */ n(name: string): number; spent(bucket: string): number; breaker: { open_until: number; last_error: string } | undefined; /** Erro do último teste de hoje. */ check: string | null | undefined }
+interface Seen { /** Contadores de hoje. */ n(name: string): number; spent(bucket: string): number; breaker: { open_until: number; last_error: string } | undefined; /** Algum modelo dele está em pausa por cota. */ short?: boolean; /** Erro do último teste de hoje. */ check: string | null | undefined }
+/** A pausa do provedor ou, com todos os modelos dele em pausa, a que acaba primeiro. Um modelo só parado não para o provedor. */
+export function restOf<T extends { provider: string; open_until: number }>(f: Record<string, string>, p: Provider, all: T[]): T | undefined {
+  const own = all.find((b) => b.provider === p.id); if (own && own.open_until > now()) return own;
+  const each = modelsOf(f, p).map((m) => all.find((b) => b.provider === pauseKey(p, m) && b.open_until > now())); return each.length && each.every(Boolean) ? (each as T[]).sort((a, b) => a.open_until - b.open_until)[0] : own;
+}
+export const shortOf = (p: Provider, all: Array<{ provider: string; open_until: number; last_error: string }>): boolean => all.some((b) => b.provider.startsWith(p.id + '/') && b.open_until > now() && b.last_error.startsWith('HTTP 429'));
 const DEGRADED = 0.2, plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 export function judge(e: Env, f: Record<string, string>, p: Provider, s: Seen): Judged {
   if (p.billing === 'paid') return { state: 'blocked', detail: 'Bloqueado: pago', used: null, limit: null };
@@ -20,11 +27,11 @@ export function judge(e: Env, f: Record<string, string>, p: Provider, s: Seen): 
   if (!(p.edge ? e.AI : p.secret && e[p.secret])) return out('no_credential', 'Sem chave configurada');
   if (f['models.enabled'] === 'off') return out('disabled', 'Todos os modelos estão desligados'); if ((f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) !== 'on') return out('disabled', 'Desligado no painel');
   if (!modelOf(f, p)) return out('disabled', 'Modelo fora da lista');
-  if (s.breaker && s.breaker.open_until > now()) return out(s.breaker.last_error === 'HTTP 429' ? 'limit' : 'failed', `${s.breaker.last_error}. Nova tentativa em ${Math.max(1, Math.ceil((s.breaker.open_until - now()) / 60))} min`);
+  if (s.breaker && s.breaker.open_until > now()) return out(s.breaker.last_error.startsWith('HTTP 429') ? 'limit' : 'failed', `${s.breaker.last_error}. Nova tentativa em ${Math.max(1, Math.ceil((s.breaker.open_until - now()) / 60))} min`);
   if (spent >= limit) return out('limit', 'A cota do dia acabou'); if (p.edge && s.spent('neurons') >= Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day'))) return out('limit', 'A cota de IA do dia acabou');
   // A última hora diz mais do que o dia; sem chamada nela, vale o dia.
   const slot = windowOf(), near = (k: string): number => s.n(`now.${p.id}.${slot}.${k}`) + (slot ? s.n(`now.${p.id}.${slot - 1}.${k}`) : 0), hour = near('ok') + near('fail') > 0, ok = hour ? near('ok') : s.n(`provider.${p.id}.ok`), fail = hour ? near('fail') : s.n(`provider.${p.id}.fail`), when = hour ? 'na última hora' : 'hoje';
-  if (!ok && s.check) return out('failed', 'Último teste: ' + s.check); if (!ok && fail) return out('failed', `${plural(fail, 'chamada falhou', 'chamadas falharam')} ${when} e nenhuma deu certo`);
+  if (!ok && fail && s.short) return out('limit', 'A cota de um dos modelos acabou e os outros ainda não responderam'); if (!ok && s.check) return out('failed', 'Último teste: ' + s.check); if (!ok && fail) return out('failed', `${plural(fail, 'chamada falhou', 'chamadas falharam')} ${when} e nenhuma deu certo`);
   if (fail && fail / (ok + fail) >= DEGRADED) return out('degraded', `${fail} de ${ok + fail} chamadas falharam ${when}`);
   return ok ? out('available', null) : out('unknown', 'Nenhuma chamada hoje');
 }
@@ -34,16 +41,34 @@ interface CheckRow { service: string; at: number; simulated: number; connected: 
 /** Estado, último resultado e o que falta para cada provedor. Nada aqui diz o valor de um segredo: só se ele existe. */
 export async function providerStates(e: Env, f: Record<string, string>) {
   const d = today(), [metrics, quota, breakers, checks, traces, people] = await Promise.all([
-    measured(e, d), db.all<{ bucket: string; used: number }>(e, "SELECT bucket,used FROM quota WHERE (bucket='neurons' OR bucket>='provider:' AND bucket<'provider;') AND win=?", d), db.all<{ provider: string; open_until: number; last_error: string }>(e, 'SELECT provider,open_until,last_error FROM breakers'),
+    measured(e, d), db.all<{ bucket: string; used: number }>(e, "SELECT bucket,used FROM quota WHERE (bucket='neurons' OR bucket>='provider:' AND bucket<'provider;' OR bucket>='model:' AND bucket<'model;') AND win=?", d), db.all<{ provider: string; open_until: number; last_error: string }>(e, 'SELECT provider,open_until,last_error FROM breakers'),
     db.all<CheckRow>(e, 'SELECT service,at,simulated,connected,tested,error,answer FROM checks'), db.all<{ at: number; hops: string }>(e, "SELECT at,hops FROM (SELECT at,hops FROM traces ORDER BY seq DESC LIMIT 500) WHERE hops LIKE '%\"p-%'"),
     db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM accounts WHERE json_extract(settings,'$.allow_training_providers')=1"),
   ]);
   const m = new Map(metrics.map((x) => [x.name, x.value])), spent = new Map(quota.map((x) => [x.bucket, x.used])), last = new Map<string, { at: number; ok: boolean; ms: number | null }>();
   for (const t of traces) for (const h of JSON.parse(t.hops) as Hop[]) { const at = t.at + h.at, was = last.get(h.node); if (h.node.startsWith('p-') && h.state !== 'running' && (!was || at > was.at)) last.set(h.node, { at, ok: h.state === 'done', ms: h.ms }); }
   return new Map(PROVIDERS.map((p) => {
-    const c = checks.find((x) => x.service === serviceOf(p.id)), j = judge(e, f, p, { n: (k) => m.get(k) ?? 0, spent: (k) => spent.get(k) ?? 0, breaker: breakers.find((x) => x.provider === p.id), check: c && c.at >= d * 86_400 ? c.error : null }), answer = c?.answer ? JSON.parse(c.answer) as { right: boolean } : null;
-    return [p.id, { ...j, enabled: p.billing === 'free' && (f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) === 'on', last_call: last.get('p-' + p.id) ?? null, last_check: c ? { at: c.at * 1000, simulated: !!c.simulated, connected: !!c.connected, tested: !!c.tested, right: answer ? answer.right : null, error: c.error } : null, consents: p.trains ? people?.n ?? 0 : null }];
+    const c = checks.find((x) => x.service === serviceOf(p.id)), j = judge(e, f, p, { n: (k) => m.get(k) ?? 0, spent: (k) => spent.get(k) ?? 0, breaker: restOf(f, p, breakers), short: shortOf(p, breakers), check: c && c.at >= d * 86_400 ? c.error : null }), answer = c?.answer ? JSON.parse(c.answer) as { right: boolean } : null;
+    const own = modelsOf(f, p), models = own.length < 2 ? [] : own.map((x) => { const key = pauseKey(p, x), r = breakers.find((b) => b.provider === key && b.open_until > now()), u = spent.get('model:' + key) ?? null; return { id: x.id, calls: m.get('model.' + x.id) ?? 0, used: x.daily ? u ?? 0 : null, limit: x.daily ?? null, left: x.daily ? Math.max(0, x.daily - (u ?? 0)) : null, paused_until: r ? r.open_until * 1000 : null, why: r?.last_error ?? null }; });
+    return [p.id, { ...j, models, enabled: p.billing === 'free' && (f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) === 'on', last_call: last.get('p-' + p.id) ?? null, last_check: c ? { at: c.at * 1000, simulated: !!c.simulated, connected: !!c.connected, tested: !!c.tested, right: answer ? answer.right : null, error: c.error } : null, consents: p.trains ? people?.n ?? 0 : null }];
   }));
+}
+
+// ---- limites e últimas respostas
+/** Folga por chamada da borda ao contar o que ainda cabe: perto da maior reserva de uma resposta comum. */
+const EDGE_CALL = 25;
+/** O teto da conta proprietária, o de todos e o que a cota gratuita ainda comporta. Nunca diz o e-mail nem o UID. */
+export async function limitsView(e: Env, f: Record<string, string>) {
+  const all = limitOf(f, 'models_per_account'), uid = await ownerUid(e, f), [who, spent] = await Promise.all([uid ? db.one<{ id: string; trains: number | null }>(e, "SELECT id,json_extract(settings,'$.allow_training_providers') trains FROM accounts WHERE firebase_uid=?", uid) : null, db.all<{ bucket: string; used: number }>(e, 'SELECT bucket,used FROM quota WHERE win=?', today())]);
+  const n = new Map(spent.map((x) => [x.bucket, x.used])), took = (k: string): number => n.get(k) ?? 0, each = (p: Provider, m: Model): number => m.daily ? Math.max(0, m.daily - took('model:' + pauseKey(p, m))) : Infinity, room = (p: Provider): number => Math.max(0, Math.min(Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests)) - took('provider:' + p.id), modelsOf(f, p).reduce((a, m) => a + each(p, m), 0))), on = PROVIDERS.filter((p) => !p.trial && usable(e, f, p) && modelOf(f, p));   // a reserva de teste não conta como cota
+  const neurons = Math.max(0, Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')) - took('neurons')), left = on.filter((p) => !p.edge && (!p.trains || who?.trains)).reduce((a, p) => a + room(p), 0) + Math.min(on.filter((p) => p.edge).reduce((a, p) => a + room(p), 0), Math.floor(neurons / EDGE_CALL));
+  const set = await modelCeiling(e, f, uid || null), used_ = who ? took('models:' + who.id) : 0;
+  return { everyone: all, free_calls_left: left, neurons_left: neurons, owner: { recognised: !!uid, has_account: !!who, homologation: set > all, ends_at: HOMOLOGATION_ENDS, set, /** O menor entre o teto e o que a cota gratuita ainda comporta. */ effective: Math.min(set, used_ + left), used: used_ } };
+}
+/** Quem respondeu às últimas perguntas, em quanto tempo, e por que outro ficou de fora. Sem conta, sem pergunta e sem resposta. */
+export async function lastModels(e: Env) {
+  const rows = await db.all<{ at: number; platform: string; hops: string }>(e, "SELECT at,platform,hops FROM (SELECT seq,at,platform,hops FROM traces ORDER BY seq DESC LIMIT 200) WHERE hops LIKE '%\"p-%' ORDER BY seq DESC LIMIT 20");
+  return rows.map((r) => ({ at: r.at, platform: r.platform, calls: (JSON.parse(r.hops) as Hop[]).filter((h) => h.node.startsWith('p-')).map((h) => ({ provider: h.node.slice(2), model: h.model ?? null, ms: h.ms, ok: h.state === 'done', why: h.why ?? null })) }));
 }
 
 // ---- janelas de tempo

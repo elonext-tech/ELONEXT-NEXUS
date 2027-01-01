@@ -45,6 +45,7 @@ export function singular(w: string): string {
   if (w === 'leis' || w === 'reis') return w.slice(0, -1);
   if (/[aeo]is$/.test(w)) return w.length > 4 ? w.slice(0, -2) + 'l' : w;
   if (w.endsWith('ns')) return w.slice(0, -2) + 'm';
+  if (/(?:os|[^a]is|[^g]as)es$/.test(w)) return w.slice(0, -1);   // doses, crises e bases, mas países, gases e meses
   if (/(?:r|z|s)es$/.test(w)) return w.slice(0, -2);
   return w.slice(0, -1);
 }

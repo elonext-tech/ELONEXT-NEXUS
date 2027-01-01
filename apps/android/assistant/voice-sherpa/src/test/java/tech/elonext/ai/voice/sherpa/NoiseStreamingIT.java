@@ -209,6 +209,7 @@ class NoiseStreamingIT {
                     clock[0] = (i + k) * 1000L / SR;     // audio time at the end of this frame
                     callStart[0] = System.nanoTime();
                     l.feed(frame, 0, k);
+                    if (l.mode() == Listener.Mode.WAKE) l.startSession();     // each turn ends the conversation
                 }
                 float[] tail = new float[2 * SR];
                 Random q = new Random(1);

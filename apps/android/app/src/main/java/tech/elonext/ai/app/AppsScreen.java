@@ -62,6 +62,7 @@ final class AppsScreen {
             shown.clear();
             String target = role == null || AppRoles.BANK.equals(role) ? null : AndroidDevice.packageFor(a, role);
             for (String[] s : all) if (term.isEmpty() || Text.fold(s[0]).contains(term) || s[1].equals(target) || role != null && role.equals(AppRoles.of(s[0]))) shown.add(s);
+            count.setAllCaps(!shown.isEmpty());
             count.setText(shown.isEmpty() ? "Nenhum aplicativo com esse nome. Confira se ele está instalado." : term.isEmpty() ? "Instalados · " + shown.size() : "Encontrados · " + shown.size());
             ad.notifyDataSetChanged();
         };

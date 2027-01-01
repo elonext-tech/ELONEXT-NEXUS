@@ -1,51 +1,37 @@
-<p align="center">
-  <img src="apps/web/public/icon-192.png"
-       alt="ELONEXT NEXUS"
-       width="88">
-</p>
+[![ELONEXT](apps/web/public/compartilhar.png)](https://elonext-nexus.pages.dev/)
 
-# ELONEXT NEXUS
+# ELONEXT
 
-![ELONEXT](https://img.shields.io/badge/ELONEXT-TECH-111827?style=for-the-badge)
+Assistente pessoal em português para Android e Windows, por voz ou por texto.
 
-![Language](https://img.shields.io/github/languages/top/elonext-tech/ELONEXT-NEXUS?style=for-the-badge&color=2563EB)
+[Baixar](https://elonext-nexus.pages.dev/baixar) · [Testar no navegador](https://elonext-nexus.pages.dev/) · [Novidades](https://elonext-nexus.pages.dev/novidades) · [Suporte](https://elonext-nexus.pages.dev/suporte)
 
-![Commit](https://img.shields.io/github/last-commit/elonext-tech/ELONEXT-NEXUS/main?style=for-the-badge&color=EA580C)
+## No celular
 
-[Site](https://elonext-nexus.pages.dev/) ·
-[Downloads](https://elonext-nexus.pages.dev/baixar) ·
-[Suporte](https://elonext-nexus.pages.dev/suporte)
+- Abre os aplicativos instalados.
+- Toca música no Spotify e no YouTube.
+- Prepara mensagens e ligações. Quem envia ou liga é você.
+- Cria alarmes, timers, lembretes e compromissos na agenda.
+- Controla volume e lanterna, e abre os ajustes de Wi-Fi e Bluetooth.
+- Guarda notas, tarefas e o que você pedir para lembrar.
+- Lê PDF, documentos, imagens e vídeos, e responde sobre eles.
+- Transcreve áudio e traduz textos.
+- Executa rotinas por horário, bateria, carregador ou fone.
+- Faz contas, conversões e previsão do tempo.
 
-<p align="center">
-  <img src="apps/web/public/robo.webp"
-       alt="Robô original ELONEXT"
-       width="280">
-</p>
+## No computador
 
-Site oficial do ELONEXT, assistente em português para Android e Windows, e o serviço que liga os aparelhos de uma mesma conta.
+- Abre programas, pastas e sites.
+- Procura arquivos nas pastas que você escolher.
+- Organiza as janelas e divide a tela.
+- Controla mídia e volume.
+- Mostra as notas, tarefas e lembretes sincronizados do celular.
 
-## O que faz
+## Requisitos
 
-- Site com demonstração, downloads, novidades, suporte e privacidade.
-- Sincroniza notas, tarefas e lembretes entre aparelhos da mesma conta.
-- Pesquisa na internet com fontes, quando a pessoa autoriza.
-- Entrega as versões oficiais ao celular e ao computador.
+Android 8.1 ou mais novo, 64 bits. Windows 10 ou 11.
+A conta é opcional e serve para sincronizar os aparelhos.
 
-## Plataformas
+---
 
-Navegador atual, Android 8.1 ou mais novo e Windows 10 ou 11.
-
-## Links oficiais
-
-- [Site](https://elonext-nexus.pages.dev/)
-- [Downloads](https://elonext-nexus.pages.dev/baixar)
-- [Novidades](https://elonext-nexus.pages.dev/novidades)
-- [Privacidade](https://elonext-nexus.pages.dev/privacidade)
-
-## Licença
-
-© ELONEXT. Todos os direitos reservados. O uso do código depende de autorização. Componentes de terceiros mantêm as próprias licenças, listadas em [licencas.txt](https://elonext-nexus.pages.dev/licencas.txt).
-
-## Suporte
-
-[Página de suporte](https://elonext-nexus.pages.dev/suporte).
+© ELONEXT. Todos os direitos reservados. [Privacidade](https://elonext-nexus.pages.dev/privacidade) · [Licenças de terceiros](https://elonext-nexus.pages.dev/licencas.txt)

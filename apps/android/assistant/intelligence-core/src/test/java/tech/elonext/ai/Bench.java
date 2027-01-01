@@ -111,21 +111,26 @@ final class Bench {
     }
 
     static final class RagResult {
-        int queries, top1, top5, negatives, abstained, answered, correct; double mrr; long ms;
+        int queries, top1, top5, negatives, abstained, answered, correct; double mrr, dcg; long ms;
+        /** nDCG@5 with one right passage for each question, so the ideal is 1: the formula of ranx (MIT), adapted from Python. See THIRD_PARTY_NOTICES.md. */
+        double ndcg5() { return dcg / queries; }
         double recall1() { return top1 / (double) queries; }
         double recall5() { return top5 / (double) queries; }
         /** Of everything answered (top-1 returned for any question, unanswerable ones included), the share that was right. */
         double precision() { return answered == 0 ? 0 : correct / (double) answered; }
         @Override public String toString() {
-            return String.format(Locale.ROOT, "Recall@1 %.3f (%d/%d) · Recall@5 %.3f (%d/%d) · MRR %.3f · precisão %.3f (%d/%d) · abstenção correta %d/%d",
-                recall1(), top1, queries, recall5(), top5, queries, mrr / queries, precision(), correct, answered, abstained, negatives);
+            return String.format(Locale.ROOT, "Recall@1 %.3f (%d/%d) · Recall@5 %.3f (%d/%d) · MRR %.3f · nDCG@5 %.3f · precisão %.3f (%d/%d) · abstenção correta %d/%d",
+                recall1(), top1, queries, recall5(), top5, queries, mrr / queries, ndcg5(), precision(), correct, answered, abstained, negatives);
         }
     }
 
     /** Builds the rag-bench library (one document per passage) and runs every question through KnowledgeBase.search. */
     static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut) throws Exception { return ragRun(embedder, reranker, msOut, false); }
 
-    static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut, boolean expansion) throws Exception {
+    static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut, boolean expansion) throws Exception { return ragRun(embedder, reranker, msOut, expansion, false); }
+
+    /** @param sure what the library is allowed to answer with, instead of what it shows as evidence */
+    static List<RagCase> ragRun(Embedder embedder, Reranker reranker, long[] msOut, boolean expansion, boolean sure) throws Exception {
         JdbcDb db = JdbcDb.memory();
         Schema.migrate(db);
         KnowledgeBase kb = new KnowledgeBase(db, System::currentTimeMillis);
@@ -144,7 +149,7 @@ final class Bench {
         kb.setQueryExpansion(expansion);
         long t0 = System.nanoTime();
         for (RagCase c : cases)
-            for (KnowledgeBase.Evidence ev : kb.search(c.question, 5)) {
+            for (KnowledgeBase.Evidence ev : sure ? kb.sure(c.question, 5) : kb.search(c.question, 5)) {
                 Db.Row r = db.first("SELECT document FROM document_chunks WHERE id = ?", ev.chunk);
                 c.got.add(passageOf.get(r.num("document")));
                 c.scores.add(ev.score);
@@ -168,7 +173,7 @@ final class Bench {
             r.queries++;
             int rank = got.indexOf(c.want);
             if (rank == 0) r.top1++;
-            if (rank >= 0) { r.top5++; r.mrr += 1.0 / (rank + 1); }
+            if (rank >= 0) { r.top5++; r.mrr += 1.0 / (rank + 1); r.dcg += Math.log(2) / Math.log(rank + 2); }
             if (!got.isEmpty()) { r.answered++; if (rank == 0) r.correct++; }
             if (rank != 0 && log != null) log.append("  falha: \"").append(c.question).append("\" (").append(c.want).append(") → ").append(got.isEmpty() ? "nada" : got.toString()).append('\n');
         }
@@ -193,7 +198,7 @@ final class Bench {
         double ta = ragThreshold(a, minPrecision), tb = ragThreshold(b, minPrecision);
         RagResult ra = ragScore(b, ta, null), rb = ragScore(a, tb, null), sum = new RagResult();
         for (RagResult r : Arrays.asList(ra, rb)) {
-            sum.queries += r.queries; sum.top1 += r.top1; sum.top5 += r.top5; sum.mrr += r.mrr;
+            sum.queries += r.queries; sum.top1 += r.top1; sum.top5 += r.top5; sum.mrr += r.mrr; sum.dcg += r.dcg;
             sum.negatives += r.negatives; sum.abstained += r.abstained; sum.answered += r.answered; sum.correct += r.correct;
         }
         return String.format(Locale.ROOT, "validação cruzada 2 dobras (limiares %+.2f / %+.2f escolhidos na outra metade): %s", ta, tb, sum);

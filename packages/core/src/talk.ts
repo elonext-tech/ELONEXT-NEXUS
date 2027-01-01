@@ -24,6 +24,7 @@ export function leansOnTalk(text: string): boolean { const f = fold(text); if (/
  */
 export function inTalk(text: string, talking: boolean): Intent | null {
   const f = fold(text).replace(/[!.…]+\s*$/, '').trim(), open = OPENING.exec(f)?.[0] ?? '', rest = f.slice(open.length).trim(), plain = rest.replace(/[?!.,;]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\p{Extended_Pictographic}/u.test(text) && !/[\p{L}\p{N}]/u.test(text)) return { type: 'creative' };   // só um emoji não é pergunta
   if (talking && RESTYLE.test(plain)) return { type: 'creative' };
   if (open && rest) { const said = detectIntent(text.slice(open.length).trim(), talking); if (['creative', 'translate', 'code'].includes(said.type)) return said; }
   if (HEALTH.test(f)) return null;

@@ -41,6 +41,20 @@ export async function principal(e: Env, r: Request): Promise<Principal> {
   return { accountId: d.account_id, deviceId: d.id, platform: d.platform, settings: JSON.parse(d.settings), google: !!d.uid, uid: d.uid };
 }
 
+/** Fim do teto de homologação da conta proprietária: depois desta data ela volta ao limite de todos, sem ninguém precisar lembrar. */
+export const HOMOLOGATION_ENDS = Date.UTC(2027, 1, 1), HOMOLOGATION_MAX = 200;
+const ownerKey = async (e: Env): Promise<string> => { const email = typeof e.ADMIN_EMAIL === 'string' ? e.ADMIN_EMAIL.trim().toLowerCase() : ''; return email ? 'admin.uid.' + (await sha256(email)).slice(0, 16) : ''; };
+/** O UID da conta que abre o painel, já fixado por um login Google verificado. Vazio enquanto ela não entrou. */
+export const ownerUid = async (e: Env, f: Record<string, string>): Promise<string> => f[await ownerKey(e)] ?? '';
+/** A conta proprietária, enquanto durar a homologação. */
+export const homologating = async (e: Env, f: Record<string, string>, uid: string | null | undefined): Promise<boolean> => !!uid && Date.now() < HOMOLOGATION_ENDS && uid === await ownerUid(e, f);
+/** Chamadas a modelos por dia desta conta. O que sobra em cada provedor e nos neurônios é conferido na mesma reserva, então vale sempre o menor. */
+export async function modelCeiling(e: Env, f: Record<string, string>, uid: string | null | undefined): Promise<number> {
+  const all = limitOf(f, 'models_per_account'); return await homologating(e, f, uid) ? Math.max(all, Math.min(HOMOLOGATION_MAX, limitOf(f, 'models_homologation'))) : all;
+}
+/** De quem é a chamada a um modelo, quantas ela pode e se alcança a reserva que é só de teste. */
+export const spender = async (e: Env, f: Record<string, string>, who: { accountId: string; uid?: string | null }): Promise<{ id: string; limit: number; trial: boolean }> => ({ id: who.accountId, limit: await modelCeiling(e, f, who.uid), trial: await homologating(e, f, who.uid) });
+
 export interface Register { platform: string; app_version?: string; name?: string; invite?: string; link_code?: string; id_token?: string; cookie?: boolean }
 export async function register(e: Env, r: Request, b: Register): Promise<{ device_id: string; account_id: string; token: string }> {
   if (!(await take(e, 'register:' + await address(r), 10, 1, 3600))) throw new ApiError('rate_limited', '', 3600);

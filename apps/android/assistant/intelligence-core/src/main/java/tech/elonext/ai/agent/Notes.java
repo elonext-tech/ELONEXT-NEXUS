@@ -13,6 +13,9 @@ public final class Notes {
     private static final Pattern ADD = Pattern.compile("^(?:adicion[ae]|coloc[ae]|coloqu[ae]|bot[ae]|poe|inclui|inclua|acrescent[ae]|anot[ae]) (.{1,200}) (?:na|a|em)(?: minha)? lista(?: d[eao])? ?(.{0,30})$");
     private static final Pattern DROP = Pattern.compile("^(?:tir[ae]|remov[ae]|risc[ae]|apag[ae]|marc[ae] como comprado|ja comprei)(?: o| a)? (.{1,200}?)(?: d[ae](?: minha)? lista(?: d[eao])? ?(.{0,30}))$");
     private static final Pattern SHOW = Pattern.compile("^(?:(?:o )?que (?:tem|falta|ha)|(?:le|leia|mostra|mostre|ver|abre|qual e|como (?:ta|esta)))(?: na| a)?(?: minha)? lista(?: d[eao])? ?(.{0,30})$");
+    /** Only lists a person keeps: "cria uma lista de nomes para gato" asks for ideas, and the central writes them. */
+    private static final Pattern NEW_LIST = Pattern.compile("^(?:cri[ae]|criar|faz|faca|fazer|mont[ae]|comec[ae])(?: uma| a| minha)?(?: nova)? lista(?: d[eao] (compras|mercado|supermercado|feira|farmacia|presentes|viagem|convidados|afazeres|material escolar)(?: com|:) ?(.{1,200})|: ?(.{1,200}))$");
+    private static final Pattern ALL_LISTS = Pattern.compile("^(?:(?:quais|que)(?: sao)?(?: as)?|le|leia|mostra|mostre|ver|abre)?(?: ?as)?(?: ?minhas)? ?listas(?: (?:eu )?(?:tenho|fiz|criei))?$");
     private static final Pattern CLEAR = Pattern.compile("^(?:limp[ae]|esvazi[ae]|apag[ae]|zer[ae])(?: a)?(?: minha)? lista(?: d[eao])? ?(.{0,30})$");
     private static final Pattern MINE = Pattern.compile("^(?:(?:quais|que)(?: sao)?(?: as)?|le|leia|mostra|mostre|ver|lista|liste)(?: as)?(?: minhas)? (?:anotacoes|notas)(?: (?:eu )?(?:tenho|fiz))?$|^(?:minhas|as minhas) (?:anotacoes|notas)$|^o que (?:eu )?anotei$");
     private static final Pattern FORGET = Pattern.compile("^(?:apag[ae]|remov[ae]|exclu[ai])(?: a)? (?:anotacao|nota)(?: (?:sobre|de|do|da))? (.{2,80})$");
@@ -68,6 +71,13 @@ public final class Notes {
         String raw = said.trim().replaceAll("[?!.]+$", "").trim(), t = Text.foldSameLength(raw);
         Matcher m;
         if (MINE.matcher(t).matches()) return show(NOTES, "Você ainda não tem anotações. Diga \"anota aí\" e o que quer guardar.", "Suas anotações");
+        if (ALL_LISTS.matcher(t).matches()) return lists();
+        if ((m = NEW_LIST.matcher(t)).matches() && !t.substring(m.start(2) < 0 ? m.start(3) : m.start(2)).matches("\\d+ .*")) {
+            String l = m.group(1) == null ? "geral" : m.group(1); int g = m.group(2) == null ? 3 : 2;
+            List<String> items = new ArrayList<>();
+            for (String i : raw.substring(m.start(g), m.end(g)).split("\\s*,\\s*|\\s+e\\s+")) if (!i.trim().isEmpty()) { items.add(i.trim()); add(l, i.trim()); }
+            return items.isEmpty() ? null : "Lista de " + l + " criada com " + join(items) + ".";
+        }
         if ((m = SHOW.matcher(t)).matches() && mine(m.group(1))) { String l = list(m.group(1)); return show(l, "A lista de " + l + " está vazia.", "Lista de " + l); }
         if ((m = CLEAR.matcher(t)).matches() && mine(m.group(1))) {
             String l = list(m.group(1));
@@ -115,6 +125,15 @@ public final class Notes {
     private String show(String list, String none, String title) {
         List<String> l = of(list);
         return l.isEmpty() ? none : title + ":\n• " + String.join("\n• ", l.subList(Math.max(0, l.size() - 30), l.size()));
+    }
+
+    private String lists() {
+        StringBuilder b = new StringBuilder();
+        for (Db.Row r : db.query("SELECT DISTINCT list FROM notes WHERE list <> ? ORDER BY list", NOTES)) {
+            List<String> l = of(r.str("list"));
+            b.append("\n• ").append(r.str("list")).append(": ").append(String.join(", ", l.subList(0, Math.min(5, l.size())))).append(l.size() > 5 ? " e mais " + (l.size() - 5) : "");
+        }
+        return b.length() == 0 ? "Você ainda não tem listas. Diga \"coloca arroz na lista de compras\" que eu começo uma." : "Suas listas:" + b;
     }
 
     private static String join(List<String> l) { return l.size() == 1 ? l.get(0) : String.join(", ", l.subList(0, l.size() - 1)) + " e " + l.get(l.size() - 1); }

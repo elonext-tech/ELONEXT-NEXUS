@@ -12,7 +12,7 @@ Todos os números vêm de um host x86-64 ou do qemu-aarch64. Ainda não foram me
 
 ## 3. Inteligência e avaliação
 - **Conjuntos cegos de terceiros ausentes:** memória, raciocínio, chamadas de ferramentas, RAG e aprendizado. O limiar de memória (0,50) foi escolhido no conjunto atual.
-- **RAG:** a meta de precisão ≥ 95 % não foi atingida (0,935 na validação cruzada, com BGE-m3). A conferência da resposta contra a evidência está pendente.
+- **RAG:** a meta de precisão ≥ 95 % não foi atingida (0,935 na validação cruzada, com BGE-m3). Sem modelo de busca, que é como o aplicativo vem: os trechos mostrados ao modelo acertam 0,788, com 52 de 75 perguntas (antes, 0,730, com 46), e os que viram resposta direta 0,951, com 39 de 75 perguntas respondidas. Os limites foram escolhidos no mesmo conjunto, que não é cego.
 - **Aprendizado:** `feedback_positive` acertou 0 de 2 no cego, e o canário recusa por engano frases de uma palavra ("salve"). O LLM **não** é treinado; o que muda são a memória, os exemplos e o classificador incremental.
 - **Speculative decoding:** está desligado por padrão. Houve regressão em conversa (cerca de 4 %) e em reescrita (11 a 18 %) no host (ADR-032).
 
@@ -20,7 +20,7 @@ Todos os números vêm de um host x86-64 ou do qemu-aarch64. Ainda não foram me
 - O ASR é por turno, sem streaming de verdade em pt-BR (ADR-029).
 - A supressão de ruído e o cancelamento de eco vêm da plataforma e não foram medidos.
 - O full-duplex é parcial.
-- A verificação de locutor tem FRR medido, mas não FAR, e nunca é autenticação.
+- A verificação de locutor nunca é autenticação. Medida com 10 pessoas do Multilingual LibriSpeech em português, limiar 0,50: nenhuma outra voz aceita em 1.701 tentativas; o dono recusado em 7,9 % das falas de 1,5 s e em nenhuma de 3 s. São leituras gravadas, sem barulho, e não o microfone do celular.
 
 ## 5. Visão e documentos
 - Não há medição com fotos reais rotuladas.
@@ -64,7 +64,10 @@ Todos os números vêm de um host x86-64 ou do qemu-aarch64. Ainda não foram me
 - O impacto no Free Fire não foi medido.
 
 ## 7. Segurança
-- O banco SQLite não é cifrado pelo app: depende da criptografia do Android (FBE). Adotar o SQLCipher depende de decisão do proprietário (ADR-035).
+- O banco é cifrado pelo app com o SQLCipher (AES-256), por autorização do proprietário, além da criptografia do Android. A chave é aleatória e fica selada pelo Android Keystore: se o aparelho perder essa chave, o banco não abre mais, nem as cópias locais; só a cópia exportada com frase volta.
+- Se o Keystore ou a biblioteca não funcionarem, ou faltar espaço, o banco continua como estava, protegido só pelo Android. O diagnóstico diz qual dos dois vale.
+- O banco aberto antigo é apagado depois que o cifrado abre pela segunda vez. Blocos antigos podem restar na memória flash, fora do alcance de um aplicativo.
+- Os pacotes de conhecimento, que são públicos, não são cifrados. Uma versão anterior à 0.23.3 não abre o banco cifrado.
 - O KDF da exportação é o PBKDF2 (600 mil iterações), porque Argon2id exigiria uma biblioteca nova.
 - O teste de penetração da ponte no aparelho está pendente.
 

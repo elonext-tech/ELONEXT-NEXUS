@@ -77,7 +77,7 @@ describe('App Check', () => {
     expect((await ask(token)).status).toBe(200); expect((await ask(token, jwt(good))).status).toBe(200); expect((await ask(token, jwt({ ...good, aud: ['projects/9'] }))).status).toBe(200);
     const seen = async (k: string) => (await n.sql('SELECT value FROM metric_days WHERE name=?', 'appcheck.android.' + k))[0]?.value; expect([await seen('missing'), await seen('ok'), await seen('invalid')]).toEqual([2, 1, 1]);   // o cadastro também conta
     await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.android','on')");
-    for (const bad of [undefined, jwt({ ...good, iss: 'https://firebaseappcheck.googleapis.com/9' }), jwt({ ...good, exp: now - 1 }), jwt(good, 'k1', generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)]) expect((await ask(token, bad)).status).toBe(403);
+    for (const bad of [undefined, jwt({ ...good, iss: 'https://firebaseappcheck.googleapis.com/9' }), jwt({ ...good, exp: now - 1 }), jwt({ ...good, aud: ['projects/9'] }), jwt({ ...good, sub: '1:123:android:outro' }), jwt(good, 'k1', generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)]) expect((await ask(token, bad)).status).toBe(403);
     expect((await ask(token, jwt(good))).status).toBe(200);
   });
 });
@@ -144,6 +144,7 @@ describe('repositório', () => {
   test('o detector acha credenciais e ignora exemplos', () => {
     const j = (...x: string[]) => x.join('');   // montadas aos pedaços para este arquivo não ser o achado
     for (const s of [j('gsk', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7'), j('ghp', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7xY9zA1bC3dE5'), j('AI', 'za', 'SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q'), j('sb_', 'secret_', 'aB3dE5gH7jK9mN1pQ3sT5v'), j('-----BEGIN ', 'PRIVATE KEY-----')]) expect(findSecrets('x.ts', s), s.slice(0, 6)).toHaveLength(1);
+    for (const s of [j('AS', 'IA', 'ABCDEFGHIJKLMNOP'), j('npm', '_', 'aB3dE5gH7jK9mN1pQ3sT5vW7xY9zA1bC3dE5'), j('hf', '_', 'aBcdEfghIjklmNopqRstuVwxyzAbCdEfGh'), j('sk', '_live_', 'aB3dE5gH7jK9mN1p')]) expect(findSecrets('x.ts', s), s.slice(0, 6)).toHaveLength(1);
     expect(findSecrets('x.ts', "GROQ_API_KEY: 'a', token: process.env.TOKEN")).toEqual([]); expect(findSecrets('app/keystore.properties', '')).toHaveLength(1); expect(findSecrets('x.jks', '')).toHaveLength(1); expect(findSecrets('.env.example', 'A=')).toEqual([]);
   });
   test('bloqueia hash de identidade e e-mail pessoal fora de fixtures', () => {

@@ -22,7 +22,7 @@ public final class DbRescue {
         /** Where the damaged file went, or null when the database was fine. */
         public final File kept;
         public final String why;
-        Opened(D db, File kept, String why) { this.db = db; this.kept = kept; this.why = why; }
+        public Opened(D db, File kept, String why) { this.db = db; this.kept = kept; this.why = why; }
         public boolean rescued() { return kept != null; }
     }
 
@@ -33,13 +33,18 @@ public final class DbRescue {
      * @param close releases a database that opened but cannot be used
      */
     public static <D extends Db> Opened<D> open(File file, Function<File, D> open, java.util.function.Consumer<D> close, LongSupplier clock) throws IOException {
+        return open(file, open, close, clock, false);
+    }
+
+    /** @param sealed the file is encrypted ({@link DbSeal}): its first bytes say nothing, only opening it does */
+    public static <D extends Db> Opened<D> open(File file, Function<File, D> open, java.util.function.Consumer<D> close, LongSupplier clock, boolean sealed) throws IOException {
         File ask = asked(file);
         if (ask.isFile()) {
             File kept = setAside(file, clock.getAsLong());
             Files.deleteIfExists(ask.toPath());   // the request, not the data
             if (kept != null) return new Opened<>(open.apply(file), kept, "pedido do dono");
         }
-        String why = header(file);
+        String why = sealed ? null : header(file);
         if (why == null) {
             D db = null;
             try {

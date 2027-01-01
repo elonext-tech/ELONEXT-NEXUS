@@ -6,15 +6,13 @@ import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.Switch;
 import android.widget.TextView;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import tech.elonext.ai.agent.Proactive;
 import tech.elonext.ai.design.Navigation;
 
 /**
- * Capacidades, Ajustes and the hubs below them. The rows come from {@link Navigation#SECTIONS}; the switches read and write
+ * Ajustes and the hubs below it. The rows come from {@link Navigation#SECTIONS}; the switches read and write
  * the same settings as the detailed screens, and say what is missing instead of pretending to be on.
  */
 final class HubScreen {
@@ -25,23 +23,22 @@ final class HubScreen {
             case Navigation.AGENDA: return R.drawable.ic_calendar;
             case Navigation.TASKS: case "Biblioteca": case "Execuções": return R.drawable.ic_note;
             case Navigation.MEMORY: return R.drawable.ic_memory;
-            case Navigation.APPS: case "Ferramentas": return R.drawable.ic_modules;
+            case Navigation.APPS: case Navigation.MODULES: case "Ferramentas": return R.drawable.ic_modules;
             case Navigation.GHOST: return R.drawable.robot_line;
             case Navigation.MUSIC: return R.drawable.ic_music;
             case Navigation.STORAGE: return R.drawable.ic_model;
             case Navigation.NEXUS: return R.drawable.ic_wifi;
             case "Cópias": return R.drawable.ic_download;
             case "Permissões": return R.drawable.ic_shield;
-            case Navigation.ASSISTANT: return R.drawable.robot_line;
             case "Personalidade": case Navigation.HELP: return R.drawable.ic_chat;
-            case Navigation.MIND: return R.drawable.ic_memory;
+            case Navigation.MIND: return R.drawable.ic_note;
             case "Pesquisa online": return R.drawable.ic_search;
             case "Imagens": return R.drawable.ic_camera;
             case "Rotinas": return R.drawable.ic_repeat;
-            case Navigation.COMMANDS: return R.drawable.ic_modules;
+            case Navigation.COMMANDS: return R.drawable.ic_repeat;
             case "Casa inteligente": return R.drawable.ic_home;
             case "Meu rosto": case "Agentes": return R.drawable.ic_person;
-            case Navigation.SPEECH: case "Voz": case "Minha voz": case "Assistente do Android": return R.drawable.ic_mic;
+            case Navigation.SPEECH: case WakeNamesScreen.SCREEN: case "Voz": case "Minha voz": case "Assistente do Android": return R.drawable.ic_mic;
             case Navigation.PRIVACY: case "Privacidade": case "Proteção": return R.drawable.ic_lock;
             case "Desempenho": return R.drawable.ic_gauge;
             case Navigation.DEVICE: case Updates.SCREEN: return R.drawable.ic_download;
@@ -56,11 +53,67 @@ final class HubScreen {
     static View build(MainActivity a, Core core, String hub) {
         View[] root = new View[1];
         LinearLayout col = a.page(root);
-        if (Navigation.MODULES.equals(hub)) { capabilities(a, core, col); return root[0]; }
-        if (Navigation.HELP.equals(hub)) help(a, Ui.group(col, "Dúvidas comuns"));
-        for (Navigation.Section s : Navigation.of(hub)) rows(a, core, Ui.group(col, Navigation.HELP.equals(hub) ? "Mais ajuda" : s.name.isEmpty() ? null : s.name), s.items);
-        if (Navigation.ASSISTANT.equals(hub)) preferences(a, core, col);
+        String intro = intro(hub, core.assistantName());
+        if (Navigation.SETTINGS.equals(hub)) presence(a, core, col); else if (!intro.isEmpty()) Ui.intro(col, null, intro);
+        if (Navigation.MODULES.equals(hub)) ready(a, core, col);
+        if (Navigation.HELP.equals(hub)) {
+            LinearLayout say = Ui.group(col, "Peça assim");
+            String[][] ways = {{"acorda", "Apareço e começo a ouvir"}, {"manda uma mensagem", "Confirmo com você antes de enviar"}, {"como está o clima?", "Mostro a previsão no painel"},
+                {"pode descansar", "Saio da tela e sigo esperando o nome"}, {"desliga o microfone", "Paro de ouvir"}};
+            for (String[] w : ways) say.addView(Ui.listRow(a, R.drawable.ic_mic, core.assistantName() + ", " + w[0], w[1], (View) null, null));
+            help(a, Ui.group(col, "Dúvidas comuns"));
+        }
+        for (Navigation.Section s : Navigation.of(hub)) {
+            LinearLayout list = Ui.group(col, Navigation.HELP.equals(hub) ? "Mais ajuda" : s.name);
+            rows(a, core, list, s.items);
+            if (Navigation.SPEECH.equals(hub)) { if (s.name.isEmpty()) speech(a, core, list, col); else more(a, core, list); }
+        }
         return root[0];
+    }
+
+    private static String intro(String hub, String name) {
+        switch (hub) {
+            case Navigation.SPEECH: return "Controle quando " + name + " ouve, fala e aparece.";
+            case Navigation.MODULES: return "Peça por voz, escreva ou abra por aqui.";
+            case Navigation.COMMANDS: return "O que já sei fazer e o que você me ensina.";
+            case Navigation.MIND: return "De onde tiro respostas além do que já sei.";
+            case Navigation.PRIVACY: return "Você controla seus acessos e informações.";
+            case Navigation.DEVICE: return "Este aparelho, as versões e as suas cópias.";
+            default: return "";
+        }
+    }
+
+    /** Who the assistant is and whether it is listening now, on top of Ajustes. */
+    private static void presence(MainActivity a, Core core, LinearLayout col) {
+        LinearLayout top = Ui.row(a), words = Ui.stack(a);
+        top.setPadding(0, Ui.dp(a, 18), 0, 0);
+        android.widget.ImageView face = new android.widget.ImageView(a);
+        face.setImageBitmap(RobotView.avatar(a));
+        face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(Ui.dp(a, 52), Ui.dp(a, 52));
+        fp.setMarginEnd(Ui.dp(a, 14));
+        top.addView(face, fp);
+        words.addView(Ui.label(a, core.assistantName()));
+        words.addView(Ui.muted(a, listening(a)));
+        top.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        top.addView(toggle(a, "Segundo plano", listens(a), on -> listen(a, on)));
+        col.addView(top);
+    }
+
+    /** What "Voz e segundo plano" turns on and off without opening another screen. */
+    private static void speech(MainActivity a, Core core, LinearLayout list, LinearLayout col) {
+        switchable(a, list, R.drawable.ic_bell, "Segundo plano", listening(a), listens(a), on -> listen(a, on), "Voz");
+        list.addView(Ui.switchRow(a, R.drawable.ic_sound_off, "Modo silencioso", on -> on ? "Respondo só em texto" : "Falo quando você usa a voz", !core.voice().spokenAnswers(), on -> a.sound(!on)));
+        calm(a, core, list);
+        Ui.add(col, test(a, "Testar “" + core.assistantName() + "”", v -> a.show(PhoneTest.SCREEN)));
+    }
+
+    /** Wide as the main action of a screen, without its weight. */
+    static android.widget.Button test(MainActivity a, String words, View.OnClickListener l) {
+        android.widget.Button b = Ui.wide(a, R.drawable.ic_mic, words, l);
+        b.setBackground(Ui.pressable(a, Ui.SOFT, Ui.SOFT_LINE)); b.setTextColor(Ui.TEXT);
+        b.getCompoundDrawablesRelative()[0].setTint(Ui.TEXT);
+        return b;
     }
 
     private static void rows(MainActivity a, Core core, LinearLayout to, List<Navigation.Item> items) {
@@ -71,39 +124,12 @@ final class HubScreen {
                 String t = core.prefs.getString("theme", "escuro");
                 detail = "claro".equals(t) ? "Tema claro" : "auto".equals(t) ? "Tema automático" : "Tema escuro";
             }
-            if (Navigation.NEXUS.equals(i.screen)) detail = core.nexus.link().text;
+            if (Navigation.NEXUS.equals(i.screen)) detail = nexus(a);
+            if (WakeNamesScreen.SCREEN.equals(i.screen)) detail = WakeNamesScreen.summary(core.voice());
+            if ("Voz".equals(i.screen)) detail = !core.voice().canHear() && !core.voice().phoneCanHelp() ? "Falta liberar quem me ajuda a ouvir" : !a.hasMic() ? "Falta permitir o microfone" : i.detail;
+            if (Navigation.GHOST.equals(i.screen)) { ghost(a, to); continue; }
             to.addView(Ui.listRow(a, icon(i.screen), i.title, detail, v -> a.show(i.screen)));
         }
-    }
-
-    // ------------------------------------------------------------------ Capacidades
-
-    private static void capabilities(MainActivity a, Core core, LinearLayout col) {
-        Ui.intro(col, null, "Ative só o que você quer usar.");
-        ready(a, core, col);
-        LinearLayout list = Ui.group(col, null);
-        voice(a, list);
-        background(a, list);
-        ghost(a, list);
-        switchable(a, list, R.drawable.ic_memory, "Memória", core.ai.learning.paused() ? "Aprendizado em pausa" : "Aprendo só o que você ensina", !core.ai.learning.paused(),
-            on -> { core.ai.learning.setPaused(!on); core.prefs.edit().putBoolean("learning_paused", !on).apply(); a.refresh(); }, Navigation.MEMORY);
-        int able = 0;
-        for (tech.elonext.ai.agent.DeviceTools.Entry e : core.ai.commandList()) if (e.available() && AppEdition.lists(e.id)) able++;
-        list.addView(Ui.listRow(a, R.drawable.ic_modules, "Comandos", able + " prontos para usar agora", v -> a.show("Ferramentas")));
-        list.addView(Ui.listRow(a, R.drawable.ic_calendar, "Agenda", PhoneRead.calendar(a) ? "Lê os compromissos do celular" : "Lembretes prontos; falta permitir a agenda", v -> a.show(Navigation.AGENDA)));
-        list.addView(Ui.listRow(a, R.drawable.ic_music, "Música", "Controla o tocador do celular", v -> a.show(Navigation.MUSIC)));
-        list.addView(Ui.listRow(a, R.drawable.ic_repeat, "NEXUS", core.nexus.link().text, v -> a.show(Navigation.NEXUS)));
-        switchable(a, list, R.drawable.ic_search, "Pesquisa online", core.ai.onlineSearch() ? "Se a NEXUS não souber, pergunto antes de pesquisar" : "Desligada", core.ai.onlineSearch(),
-            on -> core.ioThread.execute(() -> { core.ai.setOnlineSearch(on); a.refresh(); }), "Pesquisa online");
-
-        col.addView(Ui.section(a, "Suas ferramentas"));
-        List<String> above = Arrays.asList(Navigation.MEMORY, Navigation.AGENDA, Navigation.MUSIC);
-        List<View> cells = new ArrayList<>();
-        cells.add(Ui.quick(a, icon("Rotinas"), "Rotinas", "Sequências que você ensinou", v -> a.show("Rotinas")));
-        cells.add(Ui.quick(a, icon(SkillsScreen.SCREEN), "Comandos ensinados", "Testar, mudar e levar", v -> a.show(SkillsScreen.SCREEN)));
-        for (Navigation.Section s : Navigation.of(Navigation.MODULES)) for (Navigation.Item i : s.items)
-            if (!above.contains(i.screen)) cells.add(Ui.quick(a, icon(i.screen), i.title, i.detail, v -> a.show(i.screen)));
-        Ui.grid(col, cells.toArray(new View[0]));
     }
 
     /** What came with the app is being put in place, once, without internet; after that there is nothing to say here. */
@@ -123,46 +149,44 @@ final class HubScreen {
         Ui.add(col, box);
     }
 
-    static void voice(MainActivity a, LinearLayout to) {
-        VoiceStack v = Core.get(a).voice();
-        boolean on = v.spokenAnswers();
-        String how = !v.canHear() && !v.phoneCanHelp() ? "Falta liberar quem me ajuda a ouvir" : !a.hasMic() ? "Falta permitir o microfone" : on ? "Ouço e respondo falando" : "Ouço e respondo em texto";
-        switchable(a, to, R.drawable.ic_mic, "Respostas por voz", how, on, yes -> { a.sound(yes); a.refresh(); }, "Voz");
+    static boolean listens(MainActivity a) { VoiceStack v = Core.get(a).voice(); return v.handsFree() && !v.pausedByOwner(); }
+
+    private static String listening(MainActivity a) { return listens(a) ? "Disponível em segundo plano" : Core.get(a).voice().pausedByOwner() ? "Segundo plano pausado" : "Só ouço quando você toca"; }
+
+    static void listen(MainActivity a, boolean on) {
+        if (on) a.activate(); else a.startService(new Intent(a, VoiceService.class).setAction(VoiceService.STOP));
+        a.later(a::refresh, 700);   // what the service really did, not what was asked
     }
 
-    static void background(MainActivity a, LinearLayout to) {
-        VoiceStack v = Core.get(a).voice();
-        boolean on = v.handsFree() && !v.pausedByOwner();
-        switchable(a, to, R.drawable.ic_bell, "Segundo plano", on ? "Esperando você chamar" : v.pausedByOwner() ? "Em pausa" : "Só ouço quando você toca", on, yes -> {
-            if (yes) a.activate();
-            else a.startService(new Intent(a, VoiceService.class).setAction(VoiceService.STOP));
-            a.later(a::refresh, 700);   // what the service really did, not what was asked
-        }, "Voz");
+    static String nexus(MainActivity a) {
+        tech.elonext.ai.nexus.NexusLink now = Core.get(a).nexus.link();
+        return now == tech.elonext.ai.nexus.NexusLink.ACTIVE ? "NEXUS conectada" : now == tech.elonext.ai.nexus.NexusLink.OFF ? "NEXUS desconectada" : "NEXUS: " + now.text.toLowerCase(Ui.PT);
     }
 
     static void ghost(MainActivity a, LinearLayout to) {
         Core core = Core.get(a);
         boolean on = core.prefs.getBoolean(GhostScreen.PREF, true);
-        switchable(a, to, R.drawable.robot_line, "GHOST ONE", on ? "Cápsula com o que estou fazendo" : "Cápsula escondida", on,
+        switchable(a, to, R.drawable.robot_line, "GHOST ONE", on ? "Aparece quando você chama" : "Cápsula escondida", on,
             yes -> { core.prefs.edit().putBoolean(GhostScreen.PREF, yes).apply(); a.refresh(); }, Navigation.GHOST);
     }
 
     /** The row opens the detailed screen; the switch at its end is a target of its own. */
     private static void switchable(MainActivity a, LinearLayout to, int icon, String title, String detail, boolean on, Consumer<Boolean> change, String opens) {
+        to.addView(Ui.listRow(a, icon, title, detail, toggle(a, title, on, change), v -> a.show(opens)));
+    }
+
+    private static Switch toggle(MainActivity a, String title, boolean on, Consumer<Boolean> change) {
         Switch sw = Ui.target(new Switch(a));
         sw.setChecked(on);
         sw.setContentDescription(title);
         sw.setOnCheckedChangeListener((b, yes) -> change.accept(yes));
-        to.addView(Ui.listRow(a, icon, title, detail, sw, v -> a.show(opens)));
+        return sw;
     }
 
     // ------------------------------------------------------------------ Ajustes
 
-    private static void preferences(MainActivity a, Core core, LinearLayout col) {
-        LinearLayout box = Ui.group(col, "Preferências");
-        box.addView(Ui.switchRow(a, R.drawable.ic_sound_off, "Modo silencioso", on -> on ? "Respondo só em texto" : "Falo quando você usa a voz", !core.voice().spokenAnswers(), on -> a.sound(!on)));
+    private static void more(MainActivity a, Core core, LinearLayout box) {
         game(a, core, box);
-        calm(a, core, box);
         core.ioThread.execute(() -> {   // the rules live in the database
             Proactive.Rules r = core.ai.proactive.rules();
             a.runOnUiThread(() -> { if (!a.isDestroyed()) box.addView(Ui.switchRow(a, R.drawable.ic_bell, "Avisos por minha conta",

@@ -20,6 +20,8 @@ describe('jeito de falar', () => {
     n = await Nexus.start({ GROQ_API_KEY: 'a' }); const { token } = await n.device(); expect((await n.ask(token, 'bom dia')).json.text).toMatch(/^Bom dia!/); expect((await n.ask(token, 'tudo bem?')).json.text).toMatch(/E (?:com )?você\?$/);
     n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Claro! Porque ele quer comida. Fonte: https://gatos.exemplo/x') : empty); const a = (await n.ask(token, 'por que o gato mia?')).json; expect(a.text).not.toMatch(/Claro|https/); expect(a.notice).toBe('unsourced');
     const system = n.bodies.find((b) => b?.messages).messages[0].content as string; expect(system.length).toBeLessThan(900); expect(system).toMatch(/português do Brasil/); expect(system).toMatch(/Nunca invente/);
+    n.bodies.length = 0; n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Não fecha: com 1 carro não dá para vender 3.') : empty); await n.ask(token, 'Se eu tenho um carro e vendo 3 e ganhei 5 quantos carros tenho');
+    expect(n.bodies.find((b) => b?.messages).messages[0].content).toMatch(/confira cada conta/);
     n.net = (u) => (u.hostname === 'api.groq.com' ? { status: 429 } : empty); expect((await n.ask(token, 'escreve um poema sobre o mar')).json).toMatchObject({ notice: 'provider_failed', text: expect.stringContaining('Tente de novo') });
   });
 });

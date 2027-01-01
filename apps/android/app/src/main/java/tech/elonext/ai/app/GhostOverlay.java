@@ -194,7 +194,7 @@ final class GhostOverlay {
         asked = text;
         if (text == null) return;
         String[] draft = q == null ? null : q.draft;
-        GhostGlass card = new GhostGlass(this, c, draft == null ? "Confirmar" : "Enviar para " + (draft[0].isEmpty() ? "esta conversa" : draft[0]), draft == null ? null : (draft[1].isEmpty() ? "" : draft[1] + " · ") + "Posso enviar?", GhostState.CONFIRM);
+        GhostGlass card = new GhostGlass(this, c, draft == null ? "Confirmar" : draft.length > 3 ? "Mensagem para " + draft[0] : "Enviar para " + (draft[0].isEmpty() ? "esta conversa" : draft[0]), draft == null ? null : (draft[1].isEmpty() ? "" : draft[1] + " · ") + "Posso enviar?", GhostState.CONFIRM);
         card.words(draft == null ? text : draft[2]);     // the whole text of a message, never a part of it
         Button yes = card.main(yesLabel, v -> touch.answer(yesWord)), no = card.dark(noLabel, v -> touch.answer(noWord));
         card.buttons(yes, draft == null ? null : card.dark("Editar", v -> edit(q)), no);

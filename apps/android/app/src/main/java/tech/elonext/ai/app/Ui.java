@@ -34,14 +34,15 @@ import tech.elonext.ai.design.Palette;
  * components, and they read only the semantic roles of {@link Palette.Theme}; the light theme changes roles, nothing else.
  * <p>Type: Manrope for titles, Inter for the interface, IBM Plex Mono only for technical data; sp, so it follows the
  * owner's font size: display 32/36, title 22/28, row 16, body 15/22, caption 12/16. Subjects
- * are filled panels, radius 22, and the rows inside them are parted by a 1 dp rule. Touch targets 48 dp, buttons 13.</p>
+ * are plain lists: a loose icon, words and a 1 dp rule between rows, with no panel around. Panels, radius 14, are for
+ * notices and forms. Touch targets 48 dp, buttons 13.</p>
  */
 final class Ui {
     /** Dates read in Portuguese whatever the language of the phone. */
     static final java.util.Locale PT = new java.util.Locale("pt", "BR");
     // Semantic roles of the current theme (set by apply()); the names predate the redesign and every screen uses them.
     static int BG, SURFACE, SURFACE_2, LINE, TEXT, MUTED, ACCENT, ACCENT_ACTIVE, ON_ACCENT, DANGER, WARN, SCRIM,
-        SOFT, SOFT_LINE, TILE, FIELD, FIELD_LINE;   // secondary buttons, icon tiles and fields
+        SOFT, SOFT_LINE, FIELD, FIELD_LINE;   // secondary buttons and fields
     static Palette.Theme theme;
     static { apply(Palette.DARK); }
 
@@ -69,7 +70,7 @@ final class Ui {
         theme = t;
         BG = t.bg; SURFACE = t.surface; SURFACE_2 = t.surfaceRaised; LINE = t.line; TEXT = t.text; MUTED = t.textMuted;
         ACCENT = t.accent; ACCENT_ACTIVE = t.accentActive; ON_ACCENT = t.onAccent; DANGER = t.danger; WARN = t.warn; SCRIM = t.scrim;
-        SOFT = t.dark ? 0xFF222D27 : t.surface; SOFT_LINE = t.dark ? 0xFF445149 : t.line; TILE = t.dark ? 0xFF24312A : t.surfaceRaised;
+        SOFT = t.dark ? 0xFF222D27 : t.surface; SOFT_LINE = t.dark ? 0xFF445149 : t.line;
         FIELD = t.dark ? 0xFF1D2721 : t.surface; FIELD_LINE = t.dark ? 0xFF3B4B42 : t.line;
     }
 
@@ -109,9 +110,9 @@ final class Ui {
 
     // ------------------------------------------------------------------ tabs
 
-    private static final int[] OFF = {R.drawable.ic_home, R.drawable.ic_chat, R.drawable.ic_modules, R.drawable.ic_settings},
-        ON = {R.drawable.ic_home_on, R.drawable.ic_chat_on, R.drawable.ic_modules_on, R.drawable.ic_settings_on},
-        ON_LIGHT = {R.drawable.ic_home_on_light, R.drawable.ic_chat_on_light, R.drawable.ic_modules_on_light, R.drawable.ic_settings_on_light};
+    private static final int[] OFF = {R.drawable.ic_home, R.drawable.ic_chat, R.drawable.ic_settings},
+        ON = {R.drawable.ic_home_on, R.drawable.ic_chat_on, R.drawable.ic_settings_on},
+        ON_LIGHT = {R.drawable.ic_home_on_light, R.drawable.ic_chat_on_light, R.drawable.ic_settings_on_light};
 
     static LinearLayout tabBar(MainActivity a) {
         LinearLayout bar = row(a), all = column(a);
@@ -128,7 +129,7 @@ final class Ui {
             TextView l = text(a, name, 12, MUTED, false);
             l.setSingleLine(true); l.setGravity(Gravity.CENTER); l.setPadding(dp(a, 2), dp(a, 4), dp(a, 2), 0);
             t.addView(l, full());
-            fitWords(l, interBold, String.join(" ", tech.elonext.ai.design.Navigation.TABS));   // all four in the same size
+            fitWords(l, interBold, String.join(" ", tech.elonext.ai.design.Navigation.TABS));   // all in the same size
             t.setBackground(new RippleDrawable(ColorStateList.valueOf(Palette.alpha(ACCENT, 0x30)), null, round(a, 0xFFFFFFFF, 16, 0)));
             t.setOnClickListener(v -> a.show(name));
             bar.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -190,7 +191,7 @@ final class Ui {
     static TextView title(Context c, CharSequence s) { TextView t = brand(text(c, s, 22, TEXT, true), 22, 28); t.setPadding(0, dp(c, 16), 0, dp(c, 8)); heading(t); return t; }
     static TextView label(Context c, CharSequence s) { TextView t = brand(text(c, s, 16, TEXT, true), 16, 22); t.setPadding(0, dp(c, 4), 0, dp(c, 4)); return t; }
     /** Name of a group of rows. */
-    static TextView section(Context c, CharSequence s) { TextView t = brand(text(c, s, 18, TEXT, true), 18, 24); t.setPadding(0, dp(c, 22), 0, dp(c, 10)); heading(t); return t; }
+    static TextView section(Context c, CharSequence s) { TextView t = text(c, s, 12, MUTED, true); t.setAllCaps(true); t.setLetterSpacing(.08f); t.setPadding(0, dp(c, 26), 0, dp(c, 6)); heading(t); return t; }
     /** Opening of a screen: one short sentence and what the screen is for. */
     static void intro(LinearLayout col, String title, String detail) {
         Context c = col.getContext();
@@ -302,8 +303,7 @@ final class Ui {
     static LinearLayout fold(Context c, String title, java.util.function.Consumer<LinearLayout> fill) { return fold(c, 0, title, null, fill); }
 
     static LinearLayout fold(Context c, int icon, String title, String detail, java.util.function.Consumer<LinearLayout> fill) {
-        LinearLayout box = new Card(c), head = row(c), body = column(c);
-        box.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        LinearLayout box = new Flat(c), head = row(c), body = column(c);
         head.setMinimumHeight(dp(c, 56)); body.setPadding(0, 0, 0, dp(c, 16));
         ImageView arrow = new ImageView(c);
         arrow.setImageResource(R.drawable.ic_chevron); arrow.setImageTintList(ColorStateList.valueOf(MUTED));
@@ -361,13 +361,10 @@ final class Ui {
                 if (v.getVisibility() == GONE) continue;
                 boolean run = v instanceof Flat && before instanceof Flat;
                 if (before instanceof Flat) ((Flat) before).last(!run);
-                if (v instanceof Flat) ((Flat) v).first(!run);
                 if (before != null && !run && (block(v) || block(before))) {
                     LayoutParams lp = (LayoutParams) v.getLayoutParams(), up = (LayoutParams) before.getLayoutParams();
                     int has = up.bottomMargin + lp.topMargin + (framed(before) ? 0 : before.getPaddingBottom()) + (framed(v) ? 0 : v.getPaddingTop())
                         + (v instanceof Flow.Row ? dp(getContext(), 8) : 0);
-                    if (before instanceof Flat && !(before.getParent() instanceof Card)) has -= before.getPaddingBottom();
-                    if (v instanceof Flat && !(v.getParent() instanceof Card)) has -= v.getPaddingTop();
                     if (has < want) lp.topMargin += want - has;
                 }
                 before = v;
@@ -419,51 +416,28 @@ final class Ui {
         return false;
     }
 
-    /** A row parted from the next one by a 1 dp rule. Rows that are not in a panel draw their own, all of them together. */
+    /** A row parted from the next one by a 1 dp rule. */
     static final class Flat extends LinearLayout {
-        private static final android.graphics.Paint INK = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private boolean first = true, last = true, alone, padded;
+        private static final android.graphics.Paint INK = new android.graphics.Paint();
+        private boolean last = true;
 
         Flat(Context c) { super(c); setOrientation(VERTICAL); }
-        void first(boolean on) { if (on != first) { first = on; invalidate(); } }
         void last(boolean on) { if (on != last) { last = on; invalidate(); } }
-
-        @Override protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            alone = !inCard(this);
-            setWillNotDraw(!alone);
-            if (alone && !padded) { padded = true; int p = dp(getContext(), 16); setPadding(getPaddingLeft() + p, getPaddingTop(), getPaddingRight() + p, getPaddingBottom()); }
-        }
-
-        @Override public void draw(android.graphics.Canvas c) {
-            if (alone) {
-                float line = Math.max(1, dp(getContext(), 1)), half = line / 2, r = dp(getContext(), 22), w = getWidth(), h = getHeight();
-                c.save();
-                c.clipRect(0, 0, w, h);
-                for (int i = 0; i < 2; i++) {
-                    INK.setStyle(i == 0 ? android.graphics.Paint.Style.FILL : android.graphics.Paint.Style.STROKE);
-                    INK.setStrokeWidth(line); INK.setColor(i == 0 ? SURFACE : LINE);
-                    c.drawRoundRect(half, first ? half : -2 * r, w - half, last ? h - half : h + 2 * r, r, r, INK);
-                }
-                c.restore();
-            }
-            super.draw(c);
-        }
 
         @Override protected void dispatchDraw(android.graphics.Canvas c) {
             super.dispatchDraw(c);
             if (last) return;
-            INK.setStyle(android.graphics.Paint.Style.FILL); INK.setColor(LINE);
-            c.drawRect(alone ? getPaddingLeft() : 0, getHeight() - Math.max(1, dp(getContext(), 1)), getWidth() - (alone ? getPaddingRight() : 0), getHeight(), INK);
+            INK.setColor(LINE);
+            c.drawRect(0, getHeight() - Math.max(1, dp(getContext(), 1)), getWidth(), getHeight(), INK);
         }
     }
 
     /** A filled panel; inside another one it takes the raised tone, so the two do not melt together. */
     static final class Card extends Column {
-        Card(Context c) { super(c); setBackground(round(c, SURFACE, 22, LINE)); }
+        Card(Context c) { super(c); setBackground(round(c, SURFACE, 14, LINE)); }
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            if (inCard(this)) setBackground(round(getContext(), SURFACE_2, 16, LINE));
+            if (inCard(this)) setBackground(round(getContext(), SURFACE_2, 12, LINE));
         }
     }
 
@@ -492,12 +466,19 @@ final class Ui {
         return l;
     }
 
-    /** A named group of rows in one panel, added to the page. */
+    /** One subject of a list: words and what to do about them, parted from the next by the rule. */
+    static LinearLayout entry(Context c, View... children) {
+        LinearLayout l = new Flat(c);
+        l.setPadding(0, dp(c, 13), 0, dp(c, 14));
+        for (View v : children) l.addView(v);
+        return l;
+    }
+
+    /** A named group of rows, added to the page. */
     static LinearLayout group(LinearLayout page, String name) {
         Context c = page.getContext();
         if (name != null && !name.isEmpty()) page.addView(section(c, name));
-        LinearLayout l = new Card(c);
-        l.setPadding(dp(c, 16), dp(c, 4), dp(c, 16), dp(c, 4));
+        LinearLayout l = column(c);
         LinearLayout.LayoutParams lp = full();
         lp.bottomMargin = dp(c, 4);
         page.addView(l, lp);
@@ -510,32 +491,13 @@ final class Ui {
         v.animate().alpha(1f).translationY(0).setDuration(ms).setInterpolator(ease()).start();
     }
 
-    /** The icon of a row in its own little tile. */
+    /** The icon of a row, loose. */
     static View tile(Context c, int icon) {
         ImageView i = glyph(c, icon, theme.infoText);
-        i.setBackground(round(c, TILE, 13, 0));
-        i.setPadding(dp(c, 10), dp(c, 10), dp(c, 10), dp(c, 10));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 42), dp(c, 42));
-        lp.setMarginEnd(dp(c, 13));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 24), dp(c, 24));
+        lp.setMarginEnd(dp(c, 16));
         i.setLayoutParams(lp);
         return i;
-    }
-
-    /** A place in the grid of a screen: icon, name and one line. */
-    static LinearLayout quick(Context c, int icon, String name, String detail, View.OnClickListener l) {
-        LinearLayout t = column(c);
-        t.setMinimumHeight(dp(c, 100));
-        t.setPadding(dp(c, 14), dp(c, 14), dp(c, 14), dp(c, 14));
-        t.setBackground(new RippleDrawable(ColorStateList.valueOf(Palette.alpha(TEXT, 0x22)), round(c, SURFACE, 17, LINE), null));
-        t.addView(glyph(c, icon, ACCENT), new LinearLayout.LayoutParams(dp(c, 24), dp(c, 24)));
-        TextView n = brand(text(c, name, 15, TEXT, true), 15, 20);
-        n.setPadding(0, dp(c, 10), 0, dp(c, 2));
-        t.addView(n);
-        t.addView(text(c, detail, 12, MUTED, false));
-        t.setContentDescription(name + ". " + detail);
-        t.setStateListAnimator(press(t));
-        t.setOnClickListener(l);
-        return t;
     }
 
     /** One measured value and what it is. */
@@ -568,7 +530,7 @@ final class Ui {
     /** Filled panel: confirmations and what must stand out of the page. */
     static LinearLayout panel(Context c, View... children) {
         LinearLayout l = column(c);
-        l.setBackground(round(c, SURFACE, 22, LINE));
+        l.setBackground(round(c, SURFACE, 14, LINE));
         l.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
         for (View v : children) if (v != null) l.addView(v);
         return l;

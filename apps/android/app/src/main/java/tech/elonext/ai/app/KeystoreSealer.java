@@ -17,16 +17,20 @@ import java.util.Arrays;
  * Used for the local recovery copies of the memories, which only need to open on this device.
  */
 final class KeystoreSealer implements Snapshots.Sealer {
-    private static final String ALIAS = "elonext-local-copies";
     private static final int IV = 12;
+    private final String alias;
 
-    private static synchronized SecretKey key() throws Exception {
+    KeystoreSealer() { this("elonext-local-copies"); }
+    KeystoreSealer(String alias) { this.alias = alias; }
+
+    private synchronized SecretKey key(boolean create) throws Exception {
         KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
         ks.load(null);
-        KeyStore.Entry e = ks.getEntry(ALIAS, null);
+        KeyStore.Entry e = ks.getEntry(alias, null);
         if (e instanceof KeyStore.SecretKeyEntry) return ((KeyStore.SecretKeyEntry) e).getSecretKey();
+        if (!create) throw new java.security.UnrecoverableKeyException("sem chave");   // another one would not open it, and would take the place of the right one
         KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        g.init(new KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+        g.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
@@ -36,7 +40,7 @@ final class KeystoreSealer implements Snapshots.Sealer {
 
     @Override public byte[] seal(byte[] plain) throws Exception {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.ENCRYPT_MODE, key());
+        c.init(Cipher.ENCRYPT_MODE, key(true));
         byte[] iv = c.getIV(), body = c.doFinal(plain);
         if (iv.length != IV) throw new IllegalStateException("IV inesperado");
         byte[] out = Arrays.copyOf(iv, IV + body.length);
@@ -47,7 +51,7 @@ final class KeystoreSealer implements Snapshots.Sealer {
     @Override public byte[] open(byte[] sealed) throws Exception {
         if (sealed.length < IV + 16) throw new IllegalArgumentException("cópia truncada");
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, sealed, 0, IV));
+        c.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, sealed, 0, IV));
         return c.doFinal(sealed, IV, sealed.length - IV);
     }
 }

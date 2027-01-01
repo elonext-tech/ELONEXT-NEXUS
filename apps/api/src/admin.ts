@@ -5,8 +5,8 @@ import { db, now, today, type Env, type Param } from './env.ts';
 import { ApiError } from './http.ts';
 import { invalidate, type Item } from './knowledge.ts';
 import { audit, limitOf, measured, percentile, used } from './limits.ts';
-import { providerStates } from './panel.ts';
-import { modelOf, usable } from './providers.ts';
+import { lastModels, limitsView, providerStates, restOf } from './panel.ts';
+import { modelOf, modelsOf, usable } from './providers.ts';
 import { PROVIDERS } from './registry.ts';
 import { CONNECTORS } from './sources.ts';
 
@@ -14,7 +14,7 @@ export const providersView = (e: Env, f: Record<string, string>) => PROVIDERS.ma
 /** Capability Agent: o que existe e está ligado agora, sem prometer o que falta. */
 export const capabilities = (e: Env, f: Record<string, string>) => ({
   contract: '1.0.0', agents: AGENTS.map(({ n, id, status, note }) => ({ n, id, status, ...(note ? { note } : {}) })), sources: CONNECTORS,
-  features: { transcribe: !!e.AI && f['voice.enabled'] === 'on', packs: !!e.HOT, ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && modelOf(f, p)?.caps.includes('image')), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
+  features: { transcribe: !!e.AI && f['voice.enabled'] === 'on', packs: !!e.HOT, ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => !p.trial && usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && !p.trial && modelsOf(f, p).some((m) => m.caps.includes('image'))), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
   platforms: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('feature.')).map(([k, v]) => [k.slice(8), v])), limits: { ask_per_minute: limitOf(f, 'ask_per_minute'), ask_per_day: limitOf(f, 'ask_per_day') },
 });
 export async function knowledgeStatus(e: Env) {
@@ -45,16 +45,20 @@ export async function overview(e: Env, f: Record<string, string>) {
   const m = Object.fromEntries(metrics.map((x) => [x.name, x.value])), route = (r: string) => m['route.' + r] ?? 0, lat = metrics.filter((x) => x.name.startsWith('ms.')).map((x) => ({ le: Number(x.name.slice(3)), n: x.value }));
   const all = ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'].reduce((a, r) => a + route(r), 0), quotas = [['perguntas (todas as contas)', 'global', limitOf(f, 'global_per_day')], ['pesquisas externas', 'research', limitOf(f, 'research_per_day')], ['neurônios Workers AI', 'neurons', limitOf(f, 'neurons_per_day')], ['gravações no KV', 'kv', 800]] as const;
   const sums = Object.fromEntries((await db.all<{ name: string; value: number }>(e, "SELECT name,SUM(value) value FROM metric_days WHERE name LIKE 'provider.%' OR name LIKE 'route.%' GROUP BY name")).map((x) => [x.name, x.value]));
+  // O que as respostas prontas pouparam, pelo que a primeira de cada uma gastou. Sem identidade: a central só sabe se é a mesma conta ou outra.
+  const gained = async (since: number) => { const x = Object.fromEntries((await db.all<{ name: string; value: number }>(e, "SELECT name,SUM(value) value FROM metric_days WHERE day>=? AND (name LIKE 'reuse.%' OR name LIKE 'saved.%') GROUP BY name", since)).map((r) => [r.name, r.value])), n = (k: string): number => x[k] ?? 0;
+    return { others: n('reuse.others'), own: n('reuse.own'), unknown: n('reuse.unknown'), base: n('reuse.base'), models: n('saved.model'), tokens: n('saved.tokens'), research: n('saved.research'), embeds: n('saved.embed'), neurons: n('saved.neurons') }; };
   const votes = (await db.one<{ good: number; bad: number; unhelpful: number }>(e, "SELECT COALESCE(SUM(verdict='good'),0) good,COALESCE(SUM(verdict NOT IN ('good','unhelpful')),0) bad,COALESCE(SUM(verdict='unhelpful'),0) unhelpful FROM feedback"))!;
   const total = (id: string) => { const t = (k: string) => sums[`provider.${id}.${k}`] ?? 0; return { ok: t('ok'), fail: t('fail'), metered: t('metered'), tokens_in: t('tokens_in'), tokens_out: t('tokens_out'), tokens_undivided: t('tokens_undivided'), verified: t('answer.verified'), unsourced: t('answer.unsourced'), free: t('answer.free'), rejected: t('answer.rejected'), declined: t('answer.declined') }; };
+  const named = (head: string): Array<{ what: string; n: number }> => metrics.filter((x) => x.name.startsWith(head)).map((x) => ({ what: x.name.slice(head.length), n: x.value })).sort((a, b) => b.n - a.n);
   const states = await providerStates(e, f), tokensToday = metrics.filter((x) => /^provider\.\w+\.tokens_/.test(x.name)).reduce((a, x) => a + x.value, 0);
   return {
     tests: await tests(e), accounts: (await db.one<{ n: number }>(e, 'SELECT COUNT(*) n FROM accounts'))!.n, asks_total: Object.entries(sums).filter(([k]) => k.startsWith('route.')).reduce((a, [, v]) => a + v, 0), knowledge, sources, active_devices: devices.reduce((a, x) => a + x.active, 0), devices, asks_today: all, reuse_rate: all ? (route('cache') + route('semantic_cache') + route('knowledge')) / all : 0, external_rate: all ? (route('research') + route('model')) / all : 0,
     latency: { p50: percentile(lat, 0.5), p95: percentile(lat, 0.95), p99: percentile(lat, 0.99), samples: lat.reduce((a, x) => a + x.n, 0) }, history, errors,
     quality: { verified: m['answer.verified'] ?? 0, unsourced: m['answer.unsourced'] ?? 0, good: votes.good, bad: votes.bad, unhelpful: votes.unhelpful, reviews_open: (await db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM reviews WHERE status='open'"))!.n }, tokens_today: (m.tokens ?? 0) + tokensToday,
     quotas: await Promise.all(quotas.map(async ([label, b, limit]) => ({ label, used: await used(e, b), limit }))),
-    providers: await Promise.all(providersView(e, f).map(async (p) => ({ ...p, ...states.get(p.id)!, samples: metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).reduce((a, x) => a + x.value, 0), total: total(p.id), used: await used(e, 'provider:' + p.id), ok: m[`provider.${p.id}.ok`] ?? 0, fail: m[`provider.${p.id}.fail`] ?? 0, p95_ms: percentile(metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).map((x) => ({ le: Number(x.name.split('.').at(-1)), n: x.value })), 0.95), breaker: breakers.find((b) => b.provider === p.id && b.open_until > now()) ?? null }))),
-    models: metrics.filter((x) => x.name.startsWith('model.')).map((x) => ({ model: x.name.slice(6), calls: x.value })), agents: AGENTS, top_questions: top, incidents, backups, flags: f,
+    providers: await Promise.all(providersView(e, f).map(async (p) => ({ ...p, ...states.get(p.id)!, samples: metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).reduce((a, x) => a + x.value, 0), total: total(p.id), errors_today: named(`provider.${p.id}.error.`), skipped_today: named(`provider.${p.id}.skip.`), cancelled_today: m[`provider.${p.id}.cancelled`] ?? 0, tokens_today: (m[`provider.${p.id}.tokens_in`] ?? 0) + (m[`provider.${p.id}.tokens_out`] ?? 0) + (m[`provider.${p.id}.tokens_undivided`] ?? 0), used: await used(e, 'provider:' + p.id), ok: m[`provider.${p.id}.ok`] ?? 0, fail: m[`provider.${p.id}.fail`] ?? 0, p95_ms: percentile(metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).map((x) => ({ le: Number(x.name.split('.').at(-1)), n: x.value })), 0.95), breaker: ((b) => (b && b.open_until > now() ? b : null))(restOf(f, PROVIDERS.find((x) => x.id === p.id)!, breakers as Array<{ provider: string; open_until: number }>)) }))),
+    reuse: { today: await gained(d), days30: await gained(d - 29) }, limits: await limitsView(e, f), last_models: await lastModels(e), models: metrics.filter((x) => x.name.startsWith('model.')).map((x) => ({ model: x.name.slice(6), calls: x.value })), agents: AGENTS, top_questions: top, incidents, backups, flags: f,
   };
 }
 export async function listKnowledge(e: Env, q: URLSearchParams) {

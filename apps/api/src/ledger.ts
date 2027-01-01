@@ -45,24 +45,27 @@ export async function settle(e: Env, who: Owner, required: Statement[] = []): Pr
 
 // ---- medidas: depois da resposta, em grupo
 type Finished = Record<string, string | number | null>;
-interface Pending { sums: Map<string, number>; traces: Finished[]; /** Desde quando alguém está gravando. */ busy: number }
+interface Pending { /** Reservado e não gasto, a devolver à cota do dia em que foi reservado. */ back: Map<string, number>; sums: Map<string, number>; traces: Finished[]; /** Desde quando alguém está gravando. */ busy: number }
 const waiting = new WeakMap<Env['DB'], Pending>();
-const of = (e: Env): Pending => { let p = waiting.get(e.DB); if (!p) waiting.set(e.DB, p = { sums: new Map(), traces: [], busy: 0 }); return p; };
+const of = (e: Env): Pending => { let p = waiting.get(e.DB); if (!p) waiting.set(e.DB, p = { back: new Map(), sums: new Map(), traces: [], busy: 0 }); return p; };
 /** Anota sem ir ao banco. {@code flush} leva. */
 export function note(e: Env, names: string[], sums: Record<string, number> = {}): void { const m = of(e).sums; for (const [k, n] of [...names.map((x) => [x, 1] as const), ...Object.entries(sums)]) if (n > 0) m.set(k, (m.get(k) ?? 0) + n); }
+/** Devolve à cota o que foi reservado e comprovadamente não gasto, na mesma gravação das medidas. */
+export const refund = (e: Env, win: number, list: Array<[bucket: string, amount: number]>): void => { const m = of(e).back; for (const [b, n] of list) if (n >= 1) m.set(`${win}|${b}`, (m.get(`${win}|${b}`) ?? 0) + Math.floor(n)); };
 export const trail = (e: Env, t: Finished): void => { of(e).traces.push(t); };
 /** Um grava por vez nesta instância. Quem termina enquanto isso deixa o seu na lista, e o mesmo laço leva: cem pedidos juntos somam poucas idas. */
 export async function flush(e: Env): Promise<void> {
   const p = of(e), start = Date.now(); if (p.busy > start - 10_000) return;   // parado há mais tempo: o pedido que gravava foi encerrado, e este assume
   try {
-    while ((p.sums.size || p.traces.length) && Date.now() < start + 20_000) {
-      p.busy = Date.now(); const { sums, traces } = p; p.sums = new Map(); p.traces = []; const totals = sumInto(e, sums);
+    while ((p.sums.size || p.traces.length || p.back.size) && Date.now() < start + 20_000) {
+      p.busy = Date.now(); const { sums, traces, back } = p; p.sums = new Map(); p.traces = []; p.back = new Map(); const totals = sumInto(e, sums);
       try {
         await e.DB.batch([
           ...(totals ? [totals] : []),
+          ...[...back].map(([k, n]) => db.st(e, 'UPDATE quota SET used=max(0,used-?) WHERE win=? AND bucket=?', n, Number(k.slice(0, k.indexOf('|'))), k.slice(k.indexOf('|') + 1))),
           ...(traces.length ? [db.st(e, `INSERT INTO traces(seq,${FIELDS.join(',')}) SELECT (SELECT COALESCE(MAX(seq),0) FROM traces)+key+1,${FIELDS.map((k) => `json_extract(value,'$.${k}')`).join(',')} FROM json_each(?)`, JSON.stringify(traces))] : []),
         ]);
-      } catch { note(e, [], Object.fromEntries(sums)); break; }   // os totais ficam para a próxima; o trajeto se perde, como antes
+      } catch { note(e, [], Object.fromEntries(sums)); for (const [k, n] of back) p.back.set(k, (p.back.get(k) ?? 0) + n); break; }   // os totais ficam para a próxima; o trajeto se perde, como antes
     }
   } finally { p.busy = 0; }
 }

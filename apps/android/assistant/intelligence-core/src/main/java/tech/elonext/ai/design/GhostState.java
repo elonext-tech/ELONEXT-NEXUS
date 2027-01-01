@@ -5,7 +5,7 @@ package tech.elonext.ai.design;
  * the game detector, the network); there is none for show and none with a number that nobody measured.
  */
 public enum GhostState {
-    IDLE("IT", "Disponível"), LISTENING("Ouvindo…", "Microfone aberto, captando agora"), THINKING("Pensando…", "Entendendo o pedido"),
+    IDLE("Disponível", "Pronto para quando você chamar"), LISTENING("Ouvindo…", "Microfone aberto, captando agora"), THINKING("Pensando…", "Entendendo o pedido"),
     EXECUTING("Executando…", "Ação em andamento"), RESPONDING("Respondendo…", "Apresentando a resposta"),
     CONFIRM("Confirmar", "Nada é feito antes do seu sim"), DONE("Concluído", "A ação foi confirmada"),
     ERROR("Tente novamente", "Não foi possível concluir"), OFFLINE("Sem conexão", "O que funciona no aparelho continua"),

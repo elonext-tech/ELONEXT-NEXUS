@@ -95,7 +95,7 @@ public final class MainActivity extends Activity {
     private FrameLayout asking;
     private tech.elonext.ai.core.Asked pending;
     private boolean gaming, online = true;
-    /** Ajustes › Assistente › Movimento reduzido: the app's own switch, besides the one of Android. */
+    /** Ajustes › Voz e segundo plano › Movimento reduzido: the app's own switch, besides the one of Android. */
     static final String CALM = "reduce_motion";
     /** The one character of the app: it moves between the home and the voice screen, never two at once. */
     RobotView robot;
@@ -229,7 +229,7 @@ public final class MainActivity extends Activity {
         VoiceService.back(this);     // the listening the owner had left on, if Android ended it meanwhile
         // T64: the core asks for location only when the owner saves a place or creates a place routine; the dialog needs this screen.
         PlaceWatcher.asker = () -> runOnUiThread(this::askLocation);
-        if (java.util.Arrays.asList("Assistente do Android", PermissionCenter.SCREEN, Navigation.AGENDA, Navigation.TASKS, Navigation.MUSIC).contains(current)) refresh();
+        if (java.util.Arrays.asList("Integrações", "Assistente do Android", PermissionCenter.SCREEN, Navigation.AGENDA, Navigation.TASKS, Navigation.MUSIC, Navigation.SETUP).contains(current)) refresh();
         motionChanged();   // the power saver or the animation scale may have changed meanwhile
         face();
         if (pending == null && !busy) reopen(core.ai.asked());
@@ -360,7 +360,7 @@ public final class MainActivity extends Activity {
         // A locked screen does not stay readable in the list of recent apps.
         getWindow().setFlags(item != null && item.sensitive && OwnerLock.on(core.prefs) ? WindowManager.LayoutParams.FLAG_SECURE : 0, WindowManager.LayoutParams.FLAG_SECURE);
         back.setVisibility(Navigation.TABS.contains(screen) || Navigation.SETUP.equals(screen) && trail.isEmpty() ? View.GONE : View.VISIBLE);
-        heading.setText(atHome ? "" : Navigation.CHAT.equals(screen) ? "Conversa com " + core.assistantName() : item == null || Navigation.SETUP.equals(screen) && !core.prefs.getBoolean("setup_done", false) ? screen : item.title);
+        heading.setText(atHome ? "" : item == null || Navigation.SETUP.equals(screen) && !core.prefs.getBoolean("setup_done", false) ? screen : item.title);
         heading.setContentDescription(atHome ? "ELONEXT" : null);
         heading.setCompoundDrawablesRelativeWithIntrinsicBounds(!atHome ? 0 : Ui.theme.dark ? R.drawable.wordmark : R.drawable.wordmark_light, 0, 0, 0);
         headerEnd.removeAllViews();
@@ -394,7 +394,7 @@ public final class MainActivity extends Activity {
 
     private boolean keyboard;
 
-    /** Four tabs, out of the way while writing and during the first setup. */
+    /** Three tabs, out of the way while writing and during the first setup. */
     private void showTabs() {
         tabs.setVisibility(keyboard || Navigation.SETUP.equals(current) ? View.GONE : View.VISIBLE);
         String from = trail.peekLast();
@@ -473,6 +473,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() { goBack(); }
 
+    void type(EditText field) {
+        field.requestFocus();
+        ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(field, 0);
+    }
+
     private void hideKeyboard() {
         View f = getCurrentFocus();
         android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -488,9 +493,12 @@ public final class MainActivity extends Activity {
 
     private View home() {
         if (home == null) home = new HomeScreen(this);
-        home.mount(robot, core.ai.personality().ownerTreatment);
+        home.mount(robot);
         return home.view;
     }
+
+    /** The one character, on the screen that is asking for it. */
+    void robotIn(FrameLayout stage, int side) { Ui.place(robot, stage, new FrameLayout.LayoutParams(side, side, Gravity.CENTER)); }
 
     private View voiceMode() {
         if (voiceMode == null) voiceMode = new VoiceScreen(this);
@@ -526,7 +534,7 @@ public final class MainActivity extends Activity {
         if (!Navigation.HOME.equals(current) || home == null) return;
         if (s == tech.elonext.ai.design.RobotState.ERROR) { home.status(s, problem == null ? s.detail : problem); return; }
         if (s != tech.elonext.ai.design.RobotState.IDLE && s != tech.elonext.ai.design.RobotState.SILENT) { home.status(s, s.oneShot() ? s.detail : st.text); return; }
-        String lead = st == tech.elonext.ai.design.AssistantState.AGUARDANDO ? called() : st == tech.elonext.ai.design.AssistantState.PAUSADO ? "Escuta em pausa" : "";
+        String lead = st == tech.elonext.ai.design.AssistantState.AGUARDANDO ? called() : st == tech.elonext.ai.design.AssistantState.PAUSADO ? "Segundo plano pausado" : "Segundo plano desligado";
         if (home.idle()) home.status(s, join(lead, muted ? "som desligado" : ""));
         core.ioThread.execute(() -> {   // measured off the main thread
             String m = tech.elonext.ai.design.AssistantState.mode(core.ai.budget().effective, core.ai.onlineSearch() && core.online());
@@ -534,13 +542,15 @@ public final class MainActivity extends Activity {
         });
     }
 
-    /** Waiting for the name is only "ready" when that name can really be heard. */
-    private String called() { String n = core.assistantName(); return core.voice().howCalled(n).isEmpty() ? "Ainda não ouço \"" + n + "\". Grave em Voz e fala" : "Pronto. É só chamar"; }
+    /** The other names wake it meanwhile; the one on the screen is only promised when it can really be heard. */
+    private String called() { String n = core.assistantName(); return core.voice().howCalled(n).isEmpty() ? "Disponível em segundo plano. Falta gravar “" + n + "”" : "Disponível em segundo plano"; }
 
     /** The capsule says the same fact in two words. The network and the game are read off the main thread, and only at rest. */
     private void capsule(tech.elonext.ai.design.RobotState s, boolean muted) {
         capsule.setVisibility(core.prefs.getBoolean(GhostScreen.PREF, true) && !Navigation.VOICE.equals(current) && !Navigation.SETUP.equals(current) ? View.VISIBLE : View.GONE);
-        capsule.show(tech.elonext.ai.design.GhostState.of(s, muted, gaming, online), director.serial(), !Navigation.HOME.equals(current));
+        tech.elonext.ai.design.GhostState says = tech.elonext.ai.design.GhostState.of(s, muted, gaming, online);
+        if (Navigation.HOME.equals(current) && !says.open()) capsule.setVisibility(View.GONE);   // the character is already there, whole
+        capsule.show(says, director.serial(), !Navigation.HOME.equals(current));
         if (s != tech.elonext.ai.design.RobotState.IDLE && s != tech.elonext.ai.design.RobotState.SILENT) return;
         core.ioThread.execute(() -> {
             boolean play = core.ai.budget().effective == ResourceGovernor.Profile.GAMER, net = core.online();
@@ -852,7 +862,7 @@ public final class MainActivity extends Activity {
         col.addView(chatScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         chatStage = Ui.muted(this, "");
         chatStage.setTextColor(Ui.theme.infoText);
-        chatStage.setPadding(Ui.margin(this) + Ui.dp(this, 48), 0, Ui.margin(this), Ui.dp(this, 8));
+        chatStage.setPadding(Ui.margin(this) + Ui.dp(this, 42), 0, Ui.margin(this), Ui.dp(this, 8));
         chatStage.setVisibility(View.GONE);   // only while something is happening
         chatStage.addTextChangedListener(after(() -> chatStage.setVisibility(chatStage.length() == 0 ? View.GONE : View.VISIBLE)));
         col.addView(chatStage);
@@ -1069,7 +1079,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    /** The owner's words in a filled bubble on the right; the answer open on the page, beside the still character. */
+    /** The owner's words in a filled bubble on the right; the answer straight on the page, beside the still character. */
     private TextView bubble(boolean user, String text, TextView[] metaOut) {
         TextView t = Ui.body(this, text);
         t.setTextIsSelectable(false);
@@ -1081,22 +1091,19 @@ public final class MainActivity extends Activity {
             LinearLayout wrap = Ui.stack(this);
             wrap.setGravity(Gravity.END);
             t.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
-            t.setBackground(speech(true));
+            t.setBackground(speech());
             t.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.76));
             wrap.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             chatList.addView(wrap, lp);
         } else {
-            LinearLayout line = Ui.row(this), say = Ui.stack(this), who = Ui.row(this);
-            say.setBackground(speech(false));
-            say.setPadding(Ui.dp(this, 16), Ui.dp(this, 11), Ui.dp(this, 16), Ui.dp(this, metaOut == null ? 14 : 4));
+            LinearLayout line = Ui.row(this), say = Ui.stack(this);
+            line.setGravity(Gravity.TOP);
             ImageView face = new ImageView(this);
             face.setImageBitmap(RobotView.avatar(this));
-            face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20));
-            fp.setMarginEnd(Ui.dp(this, 7));
-            who.addView(face, fp);
-            who.addView(Ui.text(this, core.assistantName(), 12.5f, Ui.theme.infoText, true));
-            say.addView(who);
+            face.setContentDescription(core.assistantName());
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+            fp.setMarginEnd(Ui.dp(this, 12));
+            line.addView(face, fp);
             t.setPadding(0, Ui.dp(this, 5), 0, 0);
             say.addView(t);
             if (metaOut != null) {
@@ -1113,7 +1120,7 @@ public final class MainActivity extends Activity {
                 say.addView(tools);
                 toolbars.put(t, tools);
             }
-            t.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.74));
+            t.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.76));
             line.addView(say);
             chatList.addView(line, lp);
         }
@@ -1122,12 +1129,11 @@ public final class MainActivity extends Activity {
         return t;
     }
 
-    /** A bubble with the corner of who speaks tucked in. */
-    private android.graphics.drawable.GradientDrawable speech(boolean owner) {
-        boolean dark = Ui.theme.dark;
-        android.graphics.drawable.GradientDrawable g = Ui.round(this, owner ? dark ? 0xFF324139 : Ui.SURFACE_2 : dark ? 0xFF1A221F : Ui.SURFACE, 18, owner ? 0 : dark ? 0xFF2D3931 : Ui.LINE);
-        float r = Ui.dp(this, 18), s = Ui.dp(this, 5);
-        g.setCornerRadii(new float[] {r, r, r, r, owner ? s : r, owner ? s : r, owner ? r : s, owner ? r : s});
+    /** The owner's bubble, with the corner of who speaks tucked in. */
+    private android.graphics.drawable.GradientDrawable speech() {
+        android.graphics.drawable.GradientDrawable g = Ui.round(this, Ui.theme.dark ? 0xFF1C2722 : Ui.SURFACE_2, 14, Ui.LINE);
+        float r = Ui.dp(this, 14), s = Ui.dp(this, 5);
+        g.setCornerRadii(new float[] {r, r, r, r, s, s, r, r});
         return g;
     }
 
@@ -1341,7 +1347,7 @@ public final class MainActivity extends Activity {
     }
 
     private static final String PHONE_ASK = "Usar o reconhecimento do celular?", PHONE_TERMS = "O reconhecimento deste celular pode enviar o som do que você fala pela internet ao fabricante ou ao Google. "
-        + "Vale quando você toca para falar aqui, na bolha ou no atalho, e enquanto a conversa estiver aberta. O som do ambiente antes do toque não vai.\n\nDá para desligar em Ajustes › Voz e personalidade.";
+        + "Vale quando você toca para falar aqui, na bolha ou no atalho, e enquanto a conversa estiver aberta. O som do ambiente antes do toque não vai.\n\nDá para desligar em Ajustes › Voz e segundo plano.";
 
     /** Nobody can hear yet: what the owner can allow or install, one question at a time, or the reason and writing. */
     private void needEars() {
@@ -2492,6 +2498,7 @@ public final class MainActivity extends Activity {
             card.addView(Ui.actions(this, b.toArray(new View[0])));
             Ui.add(col, card);
         }
+        WhatsApp.section(this, col, this::refresh);
         // Plugins (§16): declarative manifests only; nothing in a plugin is executable code.
         col.addView(Ui.section(this, "Extensões"));
         col.addView(Ui.body(this, "Frases novas para o que o ELONEXT já sabe fazer."));
@@ -2672,7 +2679,7 @@ public final class MainActivity extends Activity {
         b.append("Memórias ").append(core.ai.memory.size()).append(" · documentos ").append(core.ai.knowledge.count())
             .append(" · lembretes pendentes ").append(core.ai.reminders.pending().size()).append('\n');
         File dbf = getDatabasePath("elonext.db");
-        b.append("Banco: ").append(Ui.size(dbf.length())).append(" · modelos: ").append(Ui.size(dirSize(new File(getFilesDir(), "models")))).append('\n');
+        b.append("Banco: ").append(Ui.size(dbf.length())).append(core.databaseSealed ? ", cifrado pelo aplicativo" : ", protegido só pela criptografia do Android").append(" · modelos: ").append(Ui.size(dirSize(new File(getFilesDir(), "models")))).append('\n');
         tech.elonext.ai.governor.DeviceSnapshot snap = core.device.snapshot();
         tech.elonext.ai.governor.ModelRouting.Pick route = core.ai.lastRouting;
         if (route != null) b.append("Último modelo escolhido: ").append(route.model.id).append(" · pedido ").append(route.demand).append(" · ").append(route.reason).append('\n');
@@ -2950,7 +2957,7 @@ public final class MainActivity extends Activity {
         col.addView(Ui.muted(this, "Humor")); Ui.add(col, hum);
         Ui.add(col, Ui.actions(this, Ui.button(this, "Salvar personalidade", true, v -> {
             Personality n = Personality.fromMap(p.toMap());
-            n.assistantName = name.getText().toString().trim().isEmpty() ? "ELONEXT" : tech.elonext.ai.util.Text.clip(name.getText().toString().trim(), 40);
+            n.assistantName = name.getText().toString().trim().isEmpty() ? Personality.DEFAULT_NAME : tech.elonext.ai.util.Text.clip(name.getText().toString().trim(), 40);
             n.ownerTreatment = tech.elonext.ai.util.Text.clip(treat.getText().toString().trim(), 40);
             n.treatments = Personality.list(ways.getText().toString(), 8, 40);
             n.wakeReplies = Personality.phrases(called.getText().toString());
@@ -2987,6 +2994,14 @@ public final class MainActivity extends Activity {
         web.setOnCheckedChangeListener((b, on) -> core.ioThread.execute(() -> core.ai.setOnlineSearch(on)));
         Ui.add(col, Ui.card(this, web, Ui.muted(this, "Pergunto antes de cada pesquisa e mostro as palavras que vão sair do celular. Memórias, documentos e conversas não saem. A resposta diz a fonte e a data, e o trecho fica guardado para depois.")));
 
+        Switch day = Ui.target(new Switch(this));
+        day.setText("Clima e notícias no \"Bom dia\""); day.setTextColor(Ui.TEXT);
+        day.setChecked(core.ai.day.online());
+        day.setOnCheckedChangeListener((b, on) -> core.ioThread.execute(() -> core.ai.day.setOnline(on)));
+        EditText city = Ui.input(this, "Sua cidade (opcional)", false);
+        city.setText(core.ai.day.city());
+        Ui.add(col, Ui.card(this, day, Ui.muted(this, "Vêm da internet: Agência Brasil, ONU News e MET Norway. Só a posição aproximada da cidade sai do celular."), city,
+            Ui.actions(this, Ui.button(this, "Salvar cidade", false, v -> { String c = Text.clip(city.getText().toString().trim(), 40); hideKeyboard(); core.ioThread.execute(() -> { core.ai.day.setCity(c); toast("Cidade salva."); }); }))));
         col.addView(Ui.listRow(this, R.drawable.ic_wifi, "NEXUS", core.nexus.link().text, v -> show(Navigation.NEXUS)));
         Ui.add(col, new ComputerCentral(this, core).card());
         return root[0];
@@ -3012,13 +3027,14 @@ public final class MainActivity extends Activity {
 
         Ui.add(col, Ui.danger(this, "Apagar todos os meus dados", v -> guarded("Apagar todos os seus dados", () -> Ui.confirm(this, "Apagar todos os meus dados",
             "Apaga conversas, memórias e o histórico delas, documentos da biblioteca, aprendizados, lembretes, os cadastros da sua voz e do seu rosto e as cópias guardadas aqui. "
-                + "Ficam os recursos instalados, os aplicativos conectados, os ajustes e o registro do que foi feito, com este apagamento. Arquivos que você exportou continuam onde estão" + (core.nexus.client.registered() ? ", e a sua conta na central se apaga em Ajustes › Sincronização NEXUS" : "") + ". Não dá para desfazer.",
+                + "Ficam os recursos instalados, os aplicativos conectados, os ajustes e o registro do que foi feito, com este apagamento. Arquivos que você exportou continuam onde estão" + (core.nexus.client.registered() ? ", e a sua conta na central se apaga em Ajustes › Conta e NEXUS" : "") + ". Não dá para desfazer.",
             "Apagar tudo", () -> core.aiThread.execute(() -> {
                 int n = core.ai.eraseAllPersonalData("dono");
                 PlaceWatcher.sync(this, core);   // T64: no place routine left, the location updates stop
                 core.voice().clearSpeaker();
                 core.voice().forgetTurns();
                 new OwnerFaceStore(this).erase();
+                tech.elonext.ai.storage.DbSeal.forgetPlain(getDatabasePath("elonext.db"));
                 int copies = 0;
                 for (File f : core.snapshots.list()) if (f.delete()) copies++;
                 final int removed = n, gone = copies;
@@ -3100,7 +3116,7 @@ public final class MainActivity extends Activity {
             attachFromChat = false;
             boolean account = core.nexus.connected();
             Ui.confirm(this, account ? "O envio de imagens está desligado" : "Descrever imagens depende da NEXUS",
-                (account ? "Ligue \"Enviar imagens quando eu pedir\" em Ajustes › Sincronização NEXUS." : "Conecte à NEXUS para o ELONEXT descrever imagens.") + " Nada saiu do celular. Ler o texto da imagem continua funcionando aqui.",
+                (account ? "Ligue \"Enviar imagens quando eu pedir\" em Ajustes › Conta e NEXUS." : "Conecte à NEXUS para o ELONEXT descrever imagens.") + " Nada saiu do celular. Ler o texto da imagem continua funcionando aqui.",
                 account ? "Abrir NEXUS" : "Conectar à NEXUS", () -> open(tech.elonext.ai.design.Navigation.NEXUS, false));
             return;
         }

@@ -23,6 +23,7 @@ public final class MathEngine {
         // "por cento" first: Entities.digits would read "cento" as 100.
         String t = " " + Entities.digits(normalized.replaceAll("\\bpor ?cento\\b", "%")) + " ";
         t = Entities.plainNumbers(t.replaceAll("(\\d+) virgula (\\d+)", "$1,$2"));   // "1.500,75" → 1500.75
+        t = t.replaceAll("^ (?:me )?(?:faz|faca|fazer|resolve|resolva) (?:(?:a|essa|esta|uma) )?conta(?: (?:de|ai))?[: ]+", " ").replaceAll("(?: (?:ai|por favor|por gentileza|para mim|agora|mano|valeu))+ $", " ");
         t = t.replaceAll(" uma? (?=(?:mais|menos|vezes|dividido|divido|sobre) )", " 1 ").replaceAll("(?<= (?:mais|menos|vezes|por)) uma? (?=$|mais|menos|vezes|dividido)", " 1 ");
         t = t.replaceAll("^ (?:(?:me|diz|diga|fala|sabe|dizer|voce|pode|quero|saber|por favor|qual|e|o|a) )+(?=(?:quanto|raiz|dobro|triplo|metade|quadrado|cubo|fatorial|resultado) )", " ")
             .replaceAll(" (?:da|e|fica|sao) quanto(?: (?:para mim|por favor))? $", " ").replaceAll(" (?:para mim|por favor) $", " ");

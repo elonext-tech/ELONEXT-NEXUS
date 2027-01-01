@@ -20,7 +20,7 @@ final class CommandsView {
         col.addView(Ui.section(a, title));
         for (DeviceTools.Entry e : core.ai.commandList()) {
             if (e.id.startsWith("device.") != device || !AppEdition.lists(e.id)) continue;
-            LinearLayout card = Ui.card(a, Ui.text(a, e.name, 15.5f, Ui.TEXT, true));
+            LinearLayout card = Ui.entry(a, Ui.text(a, e.name, 15.5f, Ui.TEXT, true));
             if (!e.name.equals(e.description)) card.addView(Ui.text(a, e.description, 14, Ui.TEXT, false));
             if (!e.example.isEmpty()) card.addView(Ui.muted(a, "Diga: \"" + e.example + "\""));
             card.addView(Ui.muted(a, Character.toUpperCase(e.riskLabel().charAt(0)) + e.riskLabel().substring(1) + (e.permission.isEmpty() ? "" : " · " + e.permission)));

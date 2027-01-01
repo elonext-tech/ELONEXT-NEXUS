@@ -60,7 +60,11 @@ class VoiceOutcomeAppTest {
     private val sink get() = field("sink").get(voice) as Listener.Sink
     private fun sounds(phone: Boolean, on: Boolean) = VoiceStack::class.java.getDeclaredMethod("sounds", Boolean::class.java, Boolean::class.java).apply { isAccessible = true }.invoke(voice, phone, on)
     private fun turn() = VoiceDiagnostics.Turn()
-    private fun open(state: State) { core.background.to(State.STARTING, ""); assertTrue(core.background.to(state, "")) }
+    private fun open(state: State) {
+        // A service that ended turns the voice off on another thread: that comes first, or it lands between these two states.
+        java.util.concurrent.CountDownLatch(1).let { voice.control { it.countDown() }; assertTrue("o desligamento anterior não terminou", it.await(5, java.util.concurrent.TimeUnit.SECONDS)) }
+        core.background.to(State.STARTING, ""); assertTrue(core.background.to(state, ""))
+    }
 
     /** A real listener with a detector and a recognizer of the test. */
     private fun ears(heard: () -> String): Listener {
@@ -222,16 +226,35 @@ class VoiceOutcomeAppTest {
         s.onDestroy()
     }
 
-    @Test fun `mandado sair, some mesmo durante a despedida e volta quando chamado`() {
+    @Test fun `mandado sair, some na hora e nada o traz de volta ate ser chamado`() {
         ShadowSettings.setCanDrawOverlays(true)
-        core.prefs.edit().putBoolean("voice_speak", false).commit()
+        core.prefs.edit().putBoolean("voice_speak", false).putBoolean(GhostOverlay.RESTING, true).commit()
         val s = service(); val see = VoiceService::class.java.getDeclaredField("view").apply { isAccessible = true }.get(s) as VoiceStack.View
         open(State.THINKING); see.onState("pensando"); until("a cápsula não apareceu") { windows().isNotEmpty() }
-        open(State.IDLE); see.onLeave(); settle(); main.idleFor(Duration.ofSeconds(1))
-        assertEquals("ficou na tela", 0, windows().size)
-        open(State.SPEAKING); see.onState("respondendo"); settle(); assertEquals("a despedida trouxe o robô de volta", 0, windows().size)
-        open(State.THINKING); see.onState("pensando"); until("não voltou ao ser chamado") { windows().isNotEmpty() }
+        open(State.IDLE); see.onLeave(); settle(); assertEquals("ficou na tela", 0, windows().size)
+        val late = Response("x", Response.Route.RULE, "resposta atrasada", "x", 1.0, null, null, null, null, 0, null)
+        for ((what, event) in mapOf<String, () -> Unit>("escuta" to { open(State.LISTENING); see.onState("ouvindo") }, "pensando" to { open(State.THINKING); see.onState("pensando") }, "fala" to { open(State.SPEAKING); see.onState("falando") },
+            "resposta atrasada" to { see.onAnswer(late); see.onUnheard(late) }, "problema" to { see.onError("Sem internet.") },
+            "lembrete" to { core.ai.events.publish(tech.elonext.ai.core.EventBus.REMINDER_DUE, "teste") }, "sincronização" to { core.ai.events.publish(Nexus.SYNCED, "teste", "received", "3") })) {
+            event(); settle(); main.idleFor(Duration.ofSeconds(1)); assertEquals("$what trouxe o robô de volta", 0, windows().size)
+        }
+        see.onSummoned(); open(State.THINKING); see.onState("pensando"); until("não voltou ao ser chamado") { windows().isNotEmpty() }
         s.onDestroy()
+    }
+
+    @Test fun `mandado sair, nao responde nada e larga a pergunta`() {
+        asked(); log.clear(); var left = 0
+        val v = object : VoiceStack.View { override fun onLeave() { left++ } }
+        voice.addView(v); sink.onTurn("desaparece", turn()); until("não saiu") { left == 1 }; settle(); voice.removeView(v)
+        assertTrue("$log", log.isEmpty()); assertNull(core.ai.asked())
+    }
+
+    @Test fun `o sim curto vale quando responde a voz ja conferida`() {
+        asked(); set("sure", true); set("following", true); log.clear()
+        sink.onTurn("sim", turn())
+        until("o sim curto pediu toque: $log") { log.contains("resposta") }
+        assertNull(core.ai.asked()); assertTrue("$log", log.none { it.contains("toque em") })
+        set("sure", false)
     }
 
     @Test fun `sem a capsula, o problema vai para a notificacao`() {

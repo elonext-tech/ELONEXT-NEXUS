@@ -2,9 +2,10 @@ import { afterEach, describe, expect, test } from 'vitest';
 import worker from '../src/worker.ts';
 import { sha256 } from '../src/crypto.ts';
 import type { Env } from '../src/env.ts';
-import { admit } from '../src/ledger.ts';
+import { admit, flush } from '../src/ledger.ts';
 import { edgeError, generate, type Job } from '../src/providers.ts';
 import { DEFAULT_FLAGS } from '../src/limits.ts';
+import { ALLOWED_MODELS } from '../src/registry.ts';
 import { Nexus, chat, empty, wiki } from './harness.ts';
 import { lab, type Lab } from './sqlite.ts';
 let n: Nexus | undefined; afterEach(async () => { await n?.stop(); n = undefined; });
@@ -53,14 +54,23 @@ describe('limites e repetição na mesma transação', () => {
 
 const job = (o: Partial<Job> = {}): Job => ({ messages: [{ role: 'user', content: 'oi' }], maxTokens: 100, needs: 'text', privateData: false, allowTraining: false, hard: true, ...o }), poem = 'escreve um poema sobre o mar';
 describe('IAs gratuitas', () => {
-  test('provedor recusando com 429: de dez ao mesmo tempo, no máximo dois o chamam, e todos são atendidos', async () => {
+  test('provedor recusando com 429: de dez ao mesmo tempo, no máximo dois chamam cada modelo dele, e todos são atendidos', async () => {
     n = await Nexus.start({ GROQ_API_KEY: 'a', OPENROUTER_API_KEY: 'b' }); const people = await Promise.all([...Array(10)].map(() => n!.device())); for (const p of people) await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token: p.token });
     n.calls = []; n.net = (u) => (u.hostname === 'api.groq.com' ? { status: 429, headers: { 'retry-after': '60' }, delay: 120 } : u.hostname === 'openrouter.ai' ? chat('Ondas.') : empty); const r = await Promise.all(people.map((p, i) => n!.ask(p.token, `${poem} ${i}`)));
-    expect(r.map((x) => x.json.text)).toEqual(Array(10).fill('Ondas.')); expect(n.calls.filter((c) => c === 'api.groq.com').length).toBeLessThanOrEqual(2);
+    expect(r.map((x) => x.json.text)).toEqual(Array(10).fill('Ondas.')); for (const m of ALLOWED_MODELS.groq!) expect(n.bodies.filter((b) => b?.model === m).length).toBeLessThanOrEqual(2);
   });
   test('Retry-After com fração não derruba a resposta', async () => { n = await Nexus.start({ GROQ_API_KEY: 'a' }); const { token } = await n.device(); n.net = () => ({ status: 429, headers: { 'retry-after': '7.66' } }); expect((await n.ask(token, poem)).json).toMatchObject({ kind: 'unavailable', notice: 'provider_failed' }); expect((await n.sql('SELECT open_until-unixepoch() s FROM breakers'))[0].s).toBeGreaterThan(5); });
   test('sem prazo informado, a pausa cresce a cada recusa', async () => {
     const { db, e } = lab({ GROQ_API_KEY: 'a' }), waits: number[] = []; await online(() => ({ status: 429 }), async () => { for (let i = 0; i < 4; i++) { await generate(e, DEFAULT_FLAGS, job()); waits.push(Math.round((db.rows('SELECT open_until-unixepoch() s FROM breakers')[0].s) / 10) * 10); db.rows('UPDATE breakers SET open_until=0'); } }); expect(waits).toEqual([60, 240, 960, 3600]);
+  });
+  test('cancelado antes de sair devolve a reserva inteira; cancelado depois de sair conta', async () => {
+    const { db, e } = lab({ GROQ_API_KEY: 'a', AI: { run: async () => ({ response: 'Mar.' }) } }), mine = { id: 'ac_1', limit: 60 }, left = () => db.rows('SELECT bucket,used FROM quota WHERE used>0 ORDER BY bucket'); const before = AbortSignal.abort(new Error('saiu'));
+    await expect(generate(e, DEFAULT_FLAGS, { ...job(), account: mine, signal: before })).rejects.toThrow('saiu'); await flush(e); expect(left()).toEqual([]);
+    const stop = new AbortController(); await online(() => { stop.abort(new Error('saiu')); return { status: 200 }; }, async () => { await generate(e, { ...DEFAULT_FLAGS, 'provider.gemma.enabled': 'off', 'provider.mistral.enabled': 'off', 'provider.cloudflare.enabled': 'off', 'provider.qwen.enabled': 'off' }, { ...job(), account: mine, signal: stop.signal }).catch(() => {}); }); await flush(e); expect(left()).toEqual([{ bucket: 'model:groq/openai/gpt-oss-120b', used: 1 }, { bucket: 'models:ac_1', used: 1 }, { bucket: 'provider:groq', used: 1 }]);
+  });
+  test('provedor que informa custo é desligado na hora e não recebe mais nada', async () => {
+    const { db, e } = lab({ GROQ_API_KEY: 'a' }); let calls = 0; const paid = { json: { choices: [{ message: { content: 'Mar.' } }], usage: { cost: 0.01, prompt_tokens: 5, completion_tokens: 5 } } };
+    await online(() => { calls++; return paid; }, async () => { await generate(e, DEFAULT_FLAGS, job()); const f = { ...DEFAULT_FLAGS, ...Object.fromEntries(db.rows('SELECT key,value FROM flags').map((x: any) => [x.key, x.value])) }; expect(f['provider.groq.enabled']).toBe('off'); expect(await generate(e, f, job())).toBe('no_provider'); }); expect(calls).toBe(1); expect(db.rows("SELECT kind FROM incidents")).toEqual([{ kind: 'custo' }]);
   });
   test('texto grande demais para um modelo não o desliga para todo mundo', async () => {
     const { db, e } = lab({ GROQ_API_KEY: 'a', AI: { run: async () => ({ response: 'Resumo.' }) } }); await online(() => ({ status: 413 }), async () => { for (let i = 0; i < 4; i++) expect(await generate(e, DEFAULT_FLAGS, job())).toMatchObject({ provider: 'gemma' }); }); expect(db.rows('SELECT * FROM breakers')).toEqual([]);

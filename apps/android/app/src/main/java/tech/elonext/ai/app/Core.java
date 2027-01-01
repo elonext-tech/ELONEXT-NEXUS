@@ -29,7 +29,9 @@ final class Core {
     private static Core instance;
 
     final Context context;
-    final AndroidDb db;
+    final LocalDb db;
+    /** The file is encrypted by the app itself, besides what Android does. */
+    final boolean databaseSealed;
     final Intelligence ai;
     /** What this edition uses on the phone, and everything the project knows (the Lite app leaves the heavy part out). */
     final List<ModelSpec> catalog, fullCatalog;
@@ -93,10 +95,10 @@ final class Core {
         prefs.edit().putString("voice_wake", String.join(", ", names)).apply();
     }
 
-    /** How the screens call the assistant: the name the owner gave, or the short name it comes with. */
+    /** How the screens call the assistant: the name the owner gave, or the one it comes with. */
     String assistantName() {
         String name = ai.personality().assistantName;
-        return name == null || name.trim().isEmpty() || "ELONEXT".equals(name) ? "IT" : name;
+        return name == null || name.trim().isEmpty() ? tech.elonext.ai.context.Personality.DEFAULT_NAME : name;
     }
 
     private Core(Context c) {
@@ -105,10 +107,12 @@ final class Core {
         crashes = ElxApp.crashLoop(c);
         safeMode = crashes.safeMode();
         File dbFile = c.getDatabasePath("elonext.db");
-        tech.elonext.ai.storage.DbRescue.Opened<AndroidDb> opened;
-        try { opened = tech.elonext.ai.storage.DbRescue.open(dbFile, AndroidDb::keeping, AndroidDb::close, System::currentTimeMillis); }
+        tech.elonext.ai.storage.DbRescue.Opened<LocalDb> opened;
+        boolean[] sealed = {false};
+        try { opened = CipherDb.open(c, dbFile, sealed); }
         catch (IOException e) { throw new IllegalStateException("banco de dados: " + e.getMessage(), e); }
         db = opened.db;
+        databaseSealed = sealed[0];
         databaseRecovered = opened.rescued();
         ai = new Intelligence(db, System::currentTimeMillis, ZoneId::systemDefault);
         ai.plugins.setAppVersion(BuildConfig.VERSION_NAME);

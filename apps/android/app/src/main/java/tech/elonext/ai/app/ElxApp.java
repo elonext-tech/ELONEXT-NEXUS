@@ -56,7 +56,7 @@ public final class ElxApp extends Application {
             c.ioThread.execute(() -> {
                 VoiceStack v = c.voice();
                 long hidden = h == 0 ? -1 : android.os.SystemClock.elapsedRealtime() - h;
-                if (v.handsFree()) { v.gameInFront(c.device.games.gameInForeground()); if (MemoryPlan.restRecognizer(hidden, v.quietMs(), mi.lowMemory)) v.lighten(); }
+                if (v.handsFree()) { v.gameInFront(c.device.games.gameInForeground()); if (MemoryPlan.restRecognizer(v.quietMs(), mi.lowMemory)) v.lighten(); if (v.restVoice(mi.lowMemory)) c.ai.events.publish(tech.elonext.ai.core.EventBus.MEMORY_PRESSURE, "app", "level", -1, "freed", "tts"); }
                 free(c, MemoryPlan.onIdle(hidden, v.idleMs(), v.inUse(), mi.lowMemory), -1);
             });
             check.removeCallbacks(this);

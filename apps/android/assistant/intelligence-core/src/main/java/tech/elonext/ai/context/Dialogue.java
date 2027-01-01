@@ -167,7 +167,8 @@ public final class Dialogue {
 
         // 4b. "isso" standing for the previous exact result ("quanto é isso mais 5").
         if (kind == Kind.PLAIN && live && frame.result != null) {
-            String withResult = replaceResultReference(text, frame.result.replace('.', ','));
+            String done = frame.result.replace('.', ','), verb = operation(Text.fold(text));
+            String withResult = verb != null ? "quanto é " + done + " " + verb : replaceResultReference(text, done);
             if (withResult != null) {
                 notes.add("isso = " + frame.result.replace('.', ','));
                 text = withResult;
@@ -387,6 +388,17 @@ public final class Dialogue {
         return out.append(text.substring(last)).toString();
     }
 
+    /** "multiplica esse resultado por 3", "soma 5 a isso", "divide por 2": the order said as the operation it is, or null. */
+    private static final Pattern VERB_FIRST = Pattern.compile("^(?:agora )?(multiplica|multiplique|multiplicar|divide|divida|dividir)(?: (?:isso|o resultado|esse resultado|esse valor|o valor|ele))? por (\\d[\\d.,]*|[a-z]+)$");
+    private static final Pattern VERB_LAST = Pattern.compile("^(?:agora )?(soma|some|somar|adiciona|adicione|tira|tire|subtrai|subtraia|diminui|diminua)(?: mais)? (\\d[\\d.,]*|[a-z]+) (?:a|ao|de|do|com|nesse|desse|no|nisso|disso)(?: ?(?:isso|resultado|esse resultado|esse valor))?$");
+    static String operation(String fold) {
+        String t = fold.replaceAll("[ ?!.]+$", "").trim();
+        Matcher m = VERB_FIRST.matcher(t);
+        if (m.matches()) return (m.group(1).startsWith("mult") ? "vezes " : "dividido por ") + m.group(2);
+        m = VERB_LAST.matcher(t);
+        return m.matches() && (t.matches(".*\\b(?:isso|nisso|disso|resultado|valor)$")) ? (m.group(1).matches("som.*|adici.*") ? "mais " : "menos ") + m.group(2) : null;
+    }
+
     /** The previous request with the fragment put in the slot it fits, or null when it fits none. */
     static String substitute(ContextEngine.Frame frame, String fragment) {
         String base = frame.understood;
@@ -395,6 +407,7 @@ public final class Dialogue {
         // a. Continuing a calculation: "e vezes 3?", "e o dobro?", "quanto é isso mais 5".
         if (frame.result != null) {
             String result = frame.result.replace('.', ',');
+            String verb = operation(f); if (verb != null) f = verb;
             if (OPERATION.matcher(f).matches()) return "quanto é " + result + " " + f;
             Matcher share = SHARE.matcher(f);
             if (share.matches()) return "quanto é " + (share.group(1).equals("metade") ? "a metade" : "o " + share.group(1)) + " de " + result;

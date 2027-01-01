@@ -340,7 +340,7 @@ public final class Intelligence implements AutoCloseable {
         Personality before = personality;
         Personality next = StyleFeedback.apply(before, c);
         if (next == null)
-            return reply(req, t0, Response.Route.RULE, "Já estou usando " + StyleFeedback.describe(before, c.dimension) + ". Dá para ajustar também em Capacidades › Assistente › Personalidade.", "style", 1, null, null);
+            return reply(req, t0, Response.Route.RULE, "Já estou usando " + StyleFeedback.describe(before, c.dimension) + ". Dá para ajustar também em Ajustes › Voz e segundo plano › Personalidade.", "style", 1, null, null);
         String what = StyleFeedback.describe(next, c.dimension);
         synchronized (this) {
             List<Map<String, Object>> steps = styleLog();
@@ -351,7 +351,7 @@ public final class Intelligence implements AutoCloseable {
             setPersonality(next);
         }
         audit.record("personality", req.client, "estilo ajustado pela conversa: " + what);
-        return reply(req, t0, Response.Route.RULE, "Combinado: daqui para frente, " + what + ". Para voltar, diga \"volte ao estilo anterior\" ou mude em Capacidades › Assistente › Personalidade.", "style", 1, null, null);
+        return reply(req, t0, Response.Route.RULE, "Combinado: daqui para frente, " + what + ". Para voltar, diga \"volte ao estilo anterior\" ou mude em Ajustes › Voz e segundo plano › Personalidade.", "style", 1, null, null);
     }
 
     public void cancel() {
@@ -490,6 +490,11 @@ public final class Intelligence implements AutoCloseable {
             if (turn.messages != null && (!req.owner() || !turn.messages.fresh(clock.getAsLong()))) turn.messages = null;
             if (sink != null) turn.sink = sink;
             List<Asked> before = req.owner() ? questions(req.client, "") : Collections.<Asked>emptyList();
+            Asked waits = req.owner() ? asked() : null;
+            if (waits != null) {     // the yes and the no said aloud are the two buttons
+                String named = withoutName(names, req.text.trim()), pressed = waits.button(named == null ? req.text : named);
+                if (pressed != null) req = req.saying(pressed);
+            }
             Response r;
             boolean outer = unchecked;
             unchecked = outer || req.unchecked;
@@ -528,6 +533,35 @@ public final class Intelligence implements AutoCloseable {
     /** The question that waits now, or null: nothing asked, already answered, or its time is over. */
     public Asked asked() { List<Asked> l = asked; for (int i = l.size() - 1; i >= 0; i--) if (left(l.get(i)) > 0) return l.get(i); return null; }
 
+    /** The last answer ended in a question to the owner: the next words, without the name, may be the reply. */
+    public boolean expects() { return askedBack || asked() != null || chat.open(); }
+
+    private static final Pattern ANSWERS = Pattern.compile("^(?:sim|nao|isso|esse|essa|exato|claro|certo|ok|ta|aham|confirm[aeo]|confirmado|pode|manda|mande|envia|envie|liga|ligue|faz|faca|pula|apaga|apague|cancela|cancelar|deixa|esquece|para|nada|negativo|positivo|quero)\\b.*");
+    /**
+     * Whether what was heard replies to the question that waits. A yes or no question takes only that, a correction of its
+     * text or the order to leave; anything else said in the room meanwhile is not for the assistant.
+     */
+    public boolean answers(String heard) {
+        String t = Text.fold(heard).replaceAll("[^a-z0-9 ]+", " ").replaceAll("\\s+", " ").trim();
+        int words = t.split(" ").length;
+        tech.elonext.ai.voice.Presence about = tech.elonext.ai.voice.Presence.of(heard, names);
+        if (about != null && about != tech.elonext.ai.voice.Presence.COME || chat.takes(heard)) return true;
+        Asked q = asked();
+        if (q == null) return askedBack && !chat.asks() && words <= 12;
+        if (q.button(heard) != null) return true;
+        return ANSWERS.matcher(t).matches() && words <= 3 || q.draft != null && tech.elonext.ai.agent.MessageOrders.edited(heard) != null;
+    }
+
+    /** The owner sent the assistant away: nothing it had asked waits any more. */
+    public void dropQuestions() {
+        asked = Collections.emptyList(); askedBack = false;
+        synchronized (lock) {
+            asked = Collections.emptyList(); askedBack = false; pendingHeard = null;
+            dropPending(Request.spoken("").client);
+            chat.drop(); owner.drop(); owner.runner.drop();
+        }
+    }
+
     /** How long, in milliseconds, the answer to this question still counts. */
     public long left(Asked q) { return q == null || kept(asked, q.held) == null ? 0 : Math.max(0, q.until - clock.getAsLong()); }
 
@@ -555,7 +589,23 @@ public final class Intelligence implements AutoCloseable {
         return old;
     }
 
-    private static String[] draft(DeviceCommands.Command c) { return c.kind != DeviceCommands.Kind.REPLY ? null : new String[] {c.arg("name") == null ? "" : c.arg("name"), c.arg("app") == null ? "" : c.arg("app"), c.arg("text")}; }
+    private static String[] draft(DeviceCommands.Command c) {
+        if (c.kind != DeviceCommands.Kind.REPLY && c.kind != DeviceCommands.Kind.CHAT) return null;
+        String name = c.arg("name") == null ? "" : c.arg("name"), app = c.arg("app") == null ? "" : c.arg("app");
+        return c.kind == DeviceCommands.Kind.REPLY ? new String[] {name, app, c.arg("text")} : new String[] {name, app, c.arg("text"), ""};
+    }
+
+    final ChatFlow chat = new ChatFlow(this);
+    DeviceCommands.Executor executor() { return deviceExec; }
+    void privately() { turn.privateMessage = true; }
+    /** The command that waits for the owner's yes, or null. */
+    DeviceCommands.Command waitingCommand() { Object[] p = pendingDevice.get("app"); return p == null || clock.getAsLong() > (Long) p[1] ? null : (DeviceCommands.Command) p[0]; }
+    void dropCommand() { pendingDevice.remove("app"); }
+    Response confirmLater(Request req, long t0, DeviceCommands.Command c, String question) {
+        turn.privateMessage = true;
+        pendingDevice.put(req.client, new Object[] {c, clock.getAsLong() + MESSAGE_YES_MS});
+        return reply(req, t0, Response.Route.CLARIFY, question, Intents.DEVICE, 1, null, null);
+    }
 
     /** The request being handled, or the one that led to it, came from a voice nobody checked. */
     private boolean unchecked;
@@ -623,7 +673,7 @@ public final class Intelligence implements AutoCloseable {
     /** "Você quis dizer …?": {what was heard, the order, expiry}. */
     private Object[] pendingHeard;
     /** The last answer was a question back: whatever comes next may answer it, so it is not doubted. */
-    private boolean askedBack;
+    private volatile boolean askedBack;
     /** The last sentence not understood and when: said again right after in a way that is, it is how this voice sounds. */
     private String missed; private long missedAt;
     /** When a sentence in another language was doubted: insisting means it was really said in that language. */
@@ -802,7 +852,9 @@ public final class Intelligence implements AutoCloseable {
         // IA PRO 0.8.0: "IT, abre o zap" typed or heard with the name: the name calls the assistant, it is not part of the request.
         String called = withoutName(names, original);
         if (called != null) original = called;
+        if (req.owner()) original = tech.elonext.ai.language.Reread.of(original, this::sure);
         Response again = redraft(req, t0, original);
+        if (again == null && req.owner()) again = chat.handle(req, t0, original);
         if (again != null) return again;
         if (req.owner()) {
             Response doubt = heardWrong(req, t0, original);
@@ -811,7 +863,16 @@ public final class Intelligence implements AutoCloseable {
         }
         if (req.owner()) {
             original = tech.elonext.ai.language.Casual.core(original);
+            Response given = given(req, sink, t0, original);
+            if (given != null) return given;
+            String order = tech.elonext.ai.language.PlainOrder.of(original);
+            if (order != null) original = order;
             if (!tech.elonext.ai.language.SaidOrders.skips(original) || openTasks.unfinished().isEmpty()) original = tech.elonext.ai.language.SaidOrders.canonical(original);
+        }
+        if (req.owner()) {
+            Response more = aside(req, t0, original);
+            if (more != null) return more;
+            if (MORE.matcher(Text.fold(original).replaceAll("[^a-z0-9 ]", "").trim()).matches()) original = "fala mais sobre isso";     // never a "cancela"
         }
         OutputForm form = OutputForm.of(original);
         if (form != null && form.kind == OutputForm.Kind.WORDS) {   // only a fact of ours is shortened; the model gets the whole request
@@ -865,7 +926,8 @@ public final class Intelligence implements AutoCloseable {
             if (near != null) return near;
         }
         if (req.owner() && deviceExec != null) {   // IA PRO: the camera, the screen and free-text phone actions, before the text is split or completed
-            Response dr = directDevice(req, t0, original);
+            Response dr = chat.whole(req, t0, original);
+            if (dr == null) dr = directDevice(req, t0, original);
             if (dr != null) return dr;
         }
         Object[] send = req.owner() ? pendingSend : null;
@@ -1129,7 +1191,8 @@ public final class Intelligence implements AutoCloseable {
 
         // 5. Device actions are delegated (ELONEXT has no Android control; an authorized client executes and reports back).
         // "o modo avião desliga o quê" asks what a topic answers; it is not an order.
-        if (Intents.DEVICE.equals(intent) && pred.confidence >= 0.45 && pred.margin >= 0.1 && !HOW_TO.matcher(norm).matches() && !(ASKS_INSIDE.matcher(norm).matches() && settledByTopic(req, norm)) && (req.owner() || req.can(Request.DEVICE))) {
+        boolean chatting = canTalk(req) && TOLD.matcher(norm).matches();     // "eu adoro aumentar o volume", "já liguei a lanterna": talk about the phone is conversation
+        if (Intents.DEVICE.equals(intent) && !chatting && pred.confidence >= 0.45 && pred.margin >= 0.1 && !HOW_TO.matcher(norm).matches() && !(ASKS_INSIDE.matcher(norm).matches() && settledByTopic(req, norm)) && (req.owner() || req.can(Request.DEVICE))) {
             DeviceCommands.Command heard = dx != null && req.owner() ? DeviceCommands.misheardOpen(original) : null;
             if (heard != null) return runDevice(req, t0, dx, heard);
             Map<String, Object> action = new LinkedHashMap<>();
@@ -1225,7 +1288,7 @@ public final class Intelligence implements AutoCloseable {
         }
         // 6c. Optional online lookup (etapa 53): owner only, turned on by the owner, only the question's content words.
         // T29: even with the switch on, every lookup is asked first, showing the only words that would leave the phone.
-        if (evidence.isEmpty() && asks && req.owner() && onlineAllowed && online != null) {
+        if (evidence.isEmpty() && asks && !handed(original, norm) && !WRITE.matcher(norm).matches() && req.owner() && onlineAllowed && online != null) {   // an encyclopedia neither translates nor writes
             if (onlineGrantOnce) { onlineGrantOnce = false; evidence = searchOnline(norm, sink); }
             else {
                 List<String> words = tech.elonext.ai.knowledge.AcquiredKnowledge.searchWords(Redactor.redact(norm));
@@ -1264,9 +1327,12 @@ public final class Intelligence implements AutoCloseable {
 
     /** Another question was answered or asked: an older confirmation does not stay behind it. */
     private void dropPending(String client, Response r) {
+        dropPending(client);
+        if (r.route != Response.Route.CLARIFY) contextFor(Request.text("")).setPending(null);
+    }
+    private void dropPending(String client) {
         pendingDevice.remove(client); pendingForget.remove(client); pendingAsk.remove(client); pendingOnline = null; pendingSend = null; pendingGoal.remove(client);
         synchronized (pendingPlan) { pendingPlan.remove(client); }
-        if (r.route != Response.Route.CLARIFY) contextFor(Request.text("")).setPending(null);
     }
 
     /** Some question of the core still waits for this client's answer. */
@@ -1412,8 +1478,60 @@ public final class Intelligence implements AutoCloseable {
             Collections.singletonList("device:home"), null, null, clock.getAsLong() - t0, r.detail);
     }
 
+    /** Courtesy, reminders and memory, in the forms their own rules read further on. */
+    private static final Pattern PLAIN_ACT = Pattern.compile("(?:muito )?obrigad[oa]|valeu|bom dia|boa tarde|boa noite|tudo bem|tchau|ate (?:mais|logo|amanha)|(?:me lembra|lembra que|esquece (?:minha|meu|que)|anota) \\S.*|quais (?:sao )?(?:os )?meus lembretes");
+
+    /** An alarm already set belongs to the clock of the phone: Android gives no way to take it out from here, and saying "cancelado" would make someone trust it. */
+    private static final Pattern ALARM_OFF = Pattern.compile("(?:cancela|cancelar|cancele|desmarca|desmarcar|tira|tirar|remove|remover|exclui|excluir|apaga|apagar) (?:o |os |meu |meus |esse |todos os )?(?:alarmes?|despertador|timer|temporizador)(?: (?:de|das|da|do) [a-z0-9 :]{1,24})?");
+
+    /** How exactly this text is known, without doing anything: 2 by one of the rules, 1 as an app to open whose name may be wrong, 0 when it would be a guess. */
+    private int sure(String said) {
+        String norm = normalizer.normalize(normalizer.expandKeepingCase(tech.elonext.ai.language.Casual.core(said)));
+        DeviceCommands.Command c = DeviceCommands.parse(norm);
+        if (c != null && c.kind != DeviceCommands.Kind.OPEN_APP) return 2;
+        if (tech.elonext.ai.language.SaidOrders.forms().containsKey(tech.elonext.ai.language.SaidOrders.key(said))) return 2;
+        if (c != null) return AppRoles.of(c.arg("app")) == null ? 1 : 2;
+        if (Identity.resolve(norm, said.trim().endsWith("?")) != null || DateReasoner.exact(norm, ZonedDateTime.ofInstant(Instant.ofEpochMilli(clock.getAsLong()), zone.get())) != null || FactTables.answer(norm) != null) return 2;
+        return MathSolver.solve(norm) != null || SpeechActs.direct(said) != null || PLAIN_ACT.matcher(norm.replaceAll("[ ?!.]+$", "")).matches() || ALARM_OFF.matcher(norm.replaceAll("[ ?!.]+$", "")).matches()
+            || MathEngine.toExpression(normalizer.normalize(MathSolver.readable(said))) != null ? 2 : 0;
+    }
+
+    /** "mais", "menos ainda": about the volume or the brightness that has just changed. */
+    private static final Pattern MORE = Pattern.compile("^(?:e |ainda |um pouco |so )*(mais|menos)(?: (?:ainda|um pouco|um pouquinho|mais|menos|alto|baixo))*$");
+    private static final long LEVEL_MS = 60_000L;
+    private volatile Object[] level;     // the command and until when
+
+    /** What is neither a question nor an order by itself: more of the last level, a lone emoji, when and by whom this assistant was made. */
+    private Response aside(Request req, long t0, String original) {
+        Object[] l = level;
+        Matcher m = MORE.matcher(Text.fold(original).replaceAll("[^a-z0-9 ]", "").trim());
+        if (m.matches() && l != null && deviceExec != null && clock.getAsLong() <= (Long) l[1]) {
+            DeviceCommands.Command c = (DeviceCommands.Command) l[0];
+            return runDevice(req, t0, deviceExec, m.group(1).equals("mais") ? c : c.with(c.kind == DeviceCommands.Kind.VOLUME ? "direction" : "level", "down"));
+        }
+        if (original.codePoints().noneMatch(Character::isLetterOrDigit) && original.codePoints().anyMatch(c -> Character.getType(c) == Character.OTHER_SYMBOL)) {
+            boolean sad = original.codePoints().anyMatch(c -> c >= 0x1F612 && c <= 0x1F616 || c >= 0x1F61E && c <= 0x1F62D || c == 0x1F494 || c == 0x1F641 || c == 0x1F97A || c == 0x2639);
+            return reply(req, t0, Response.Route.RULE, sad ? "Poxa. Quer me contar o que houve?" : "Tô por aqui. É só pedir.", Intents.CHAT, 1, null, null);
+        }
+        if (ALARM_OFF.matcher(normalizer.normalize(original).replaceAll("[ ?!.]+$", "")).matches() && deviceExec != null) {
+            boolean open = runDevice(req, t0, deviceExec, DeviceCommands.openApp("alarme")).route == Response.Route.TOOL;
+            return reply(req, t0, Response.Route.RULE, open ? "Abri o Relógio: o Android só deixa apagar alarme e timer por lá. Ainda não foi cancelado." : "Não consigo apagar alarme por aqui. Abra o Relógio do celular e desligue por lá: ele continua marcado.", Intents.DEVICE, 1, null, null);
+        }
+        String[] fact = hereFacts.tell(original);
+        String word = tech.elonext.ai.language.SayBack.of(original), here = hereFacts.ask(original);
+        if (word == null && fact != null) word = "Certo, vale só para esta conversa: " + fact[1] + ".";
+        if (word == null && here != null) word = "É " + here + ".";
+        if (word != null) return reply(req, t0, Response.Route.RULE, word, Intents.CHAT, 1, null, null);
+        Identity.Query q = Identity.resolve(original, true);
+        return q != null && q.aspect == Identity.Aspect.MADE ? identity(req, t0, q, Intents.IDENTITY, 1) : null;
+    }
+
     /** The app's executor of device commands (§25); null leaves every device request to authorized clients. */
     public void setDeviceExecutor(DeviceCommands.Executor e) { deviceExec = e; }
+
+    /** Names what to cancel, or what not to do: "cancelado" would tell something that did not happen. */
+    private static final Pattern CANCEL_ONE = Pattern.compile("(?:cancela|cancelar|cancele|desmarca|desmarque) (?:o|a|os|as|meu|minha|meus|minhas) (?!(?:pedido|acao|comando|resposta|que)\\b).+"),
+        NOT_THAT = Pattern.compile("nao (?!precisa|quero|era|e\\b|obrigad).+ .+");
 
     /** Asked to be quiet: said in one breath, without pretending that something was undone. */
     private static String cancelled(String said) {
@@ -1448,9 +1566,11 @@ public final class Intelligence implements AutoCloseable {
     private Response directDevice(Request req, long t0, String original) {
         DeviceCommands.Executor dx = deviceExec;
         String norm = normalizer.normalize(normalizer.expandKeepingCase(original));
+        if (norm.contains(" e ") || original.indexOf(',') > 0) { Response both = twoCommands(req, t0, normalizer.normalize(tech.elonext.ai.language.PlainOrder.bare(original).replaceAll("\\s*[,;]\\s*(?:e )?", " e "))); if (both != null) { pendingAsk.remove(req.client); return both; } }     // "abre o youtube e …" is not an app of that name
         Object[] ask = pendingAsk.remove(req.client);
         tech.elonext.ai.learning.PreferencePredictor.Slot vague = tech.elonext.ai.learning.PreferencePredictor.vague(norm);
         DeviceCommands.Command c = DeviceCommands.parse(norm);
+        if (dx != null && c != null && c.kind == DeviceCommands.Kind.OPEN_APP && Planner.split(norm).size() > 1 && !DeviceCommands.matchApp(c.arg("app"), dx.launchableApps()).found()) return null;     // two orders, for the plan
         if (dx != null && (c == null && ask == null || c != null && c.kind == DeviceCommands.Kind.OPEN_APP)) {
             // T67: "abri o WhatsApp" is how "abre o WhatsApp" is often written down, and "What's App" is expanded by the normalizer.
             Map<String, String> apps = dx.launchableApps();
@@ -1533,6 +1653,8 @@ public final class Intelligence implements AutoCloseable {
     Response deviceRequest(Request req, long t0, DeviceCommands.Executor dx, DeviceCommands.Command c) {
         if (c.kind == DeviceCommands.Kind.NOTICES || c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT)
             turn.privateMessage = true;
+        Response known = dx == null ? null : chat.request(req, t0, dx, c);
+        if (known != null) return known;
         if (c.kind == DeviceCommands.Kind.REPLY && turn.messages != null) {   // "responde ela dizendo …" after reading hers
             String who = tech.elonext.ai.agent.MessageOrders.person(c.arg("name"), turn.messages);
             if (who != null && !who.equals(c.arg("name"))) {
@@ -1669,13 +1791,15 @@ public final class Intelligence implements AutoCloseable {
         DeviceCommands.Executor dx = deviceExec;
         // Spoken, there are no commas: "abre o zap aumenta o volume e liga a lanterna" also breaks before each order.
         String[] parts = dx == null ? new String[0] : norm.split(",? (?:e depois|e tambem|e) |, | (?=(?:abre|abra|aumenta|aumente|diminui|diminua|abaixa|abaixe|liga|ligue|desliga|desligue|toca|toque|pausa|pause|silencia|silencie|acende|acenda|apaga|apague) )");
-        if (parts.length < 2 || parts.length > 4) return null;
+        if (parts.length < 2 || parts.length > 4 || parts.length > 2 && norm.contains("depois")) return null;     // three with an order of their own are a plan, shown first
         List<DeviceCommands.Command> all = new ArrayList<>();
         int screens = 0;
         for (String p : parts) {
-            DeviceCommands.Command c = DeviceCommands.parse(p);
+            String order = tech.elonext.ai.language.PlainOrder.of(p);
+            DeviceCommands.Command c = DeviceCommands.parse(order == null ? p : normalizer.normalize(order));
             if (c == null || c.sensitive || !tech.elonext.ai.agent.DeviceTools.automatable(c.kind)
                 || c.kind == DeviceCommands.Kind.OPEN_APP && !DeviceCommands.matchApp(c.arg("app"), dx.launchableApps()).found()) return null;
+            if (c.kind == DeviceCommands.Kind.CAMERA && all.stream().anyMatch(x -> x.kind == DeviceCommands.Kind.CAMERA)) continue;     // "abre a câmera e tira uma foto" is one thing
             if (!inPlace(c)) screens++;
             all.add(c);
         }
@@ -1704,11 +1828,13 @@ public final class Intelligence implements AutoCloseable {
     /** "muda para amanhã te ligo" while a message waits for the yes is its new text, never a time or another request. Asks again. */
     private Response redraft(Request req, long t0, String original) {
         Object[] p = pendingDevice.get(req.client);
-        if (p == null || ((DeviceCommands.Command) p[0]).kind != DeviceCommands.Kind.REPLY || deviceExec == null || clock.getAsLong() > (Long) p[1]) return null;
+        if (p == null || ((DeviceCommands.Command) p[0]).kind != DeviceCommands.Kind.REPLY && ((DeviceCommands.Command) p[0]).kind != DeviceCommands.Kind.CHAT || deviceExec == null || clock.getAsLong() > (Long) p[1]) return null;
         String text = tech.elonext.ai.agent.MessageOrders.edited(original);
         if (text == null) return null;
         pendingDevice.remove(req.client); turn.privateMessage = true;
-        return deviceRequest(req, t0, deviceExec, ((DeviceCommands.Command) p[0]).with("text", text));
+        DeviceCommands.Command changed = ((DeviceCommands.Command) p[0]).with("text", text);
+        if (changed.kind == DeviceCommands.Kind.CHAT) return confirmLater(req, t0, changed, "Troquei para \u201c" + text + "\u201d. Posso colocar na conversa?");
+        return deviceRequest(req, t0, deviceExec, changed);
     }
 
     private Response deviceConfirm(Request req, long t0, String norm) {
@@ -1720,7 +1846,7 @@ public final class Intelligence implements AutoCloseable {
         if (dx == null && c.kind != DeviceCommands.Kind.HOME) return null;
         if (clock.getAsLong() > (Long) pending[1]) return null;   // expired: the utterance is handled normally
         if (!CONFIRM_DEVICE.matcher(norm).matches()) {
-            audit.record("device", req.client, "não confirmado: " + (c.kind == DeviceCommands.Kind.REPLY ? "resposta de mensagem" : c.describe()));
+            audit.record("device", req.client, "não confirmado: " + (c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.CHAT ? "resposta de mensagem" : c.describe()));
             return null;   // anything else (including "cancela") drops it
         }
         yesTo(pending);
@@ -2192,6 +2318,8 @@ public final class Intelligence implements AutoCloseable {
             if (c.arg("ask") != null) pendingAsk.put(req.client, new Object[] {c.arg("ask"), null, clock.getAsLong() + 60_000L});
             return reply(req, t0, c.arg("ask") != null ? Response.Route.CLARIFY : Response.Route.RULE, c.arg("text"), Intents.DEVICE, 1, null, null);
         }
+        String way = c.arg(c.kind == DeviceCommands.Kind.VOLUME ? "direction" : "level");
+        level = req.owner() && ("up".equals(way) || "down".equals(way)) ? new Object[] {c, clock.getAsLong() + LEVEL_MS} : null;
         String pkg = null, more = "", label = null;
         if (c.kind == DeviceCommands.Kind.OPEN_APP || c.kind == DeviceCommands.Kind.TOUCH && c.arg("app") != null) {
             Map<String, String> installed = dx.launchableApps();
@@ -2219,6 +2347,7 @@ public final class Intelligence implements AutoCloseable {
         if (c.kind == DeviceCommands.Kind.NOTICES && "read".equals(c.arg("action")) && ("true".equals(c.arg("messages")) || c.arg("person") != null))
             follow(req, new tech.elonext.ai.agent.MessageOrders.Read(c.arg("app"), c.arg("person"), c.arg("mode") == null ? "short" : c.arg("mode")), false);
         DeviceCommands.Result r = tech.elonext.ai.agent.DeviceTools.run(dx, c, pkg);   // arguments checked, time limit, cancelled when it passes
+        if (r.ok && c.kind == DeviceCommands.Kind.OPEN_APP && tech.elonext.ai.agent.InsideApps.packages("WhatsApp").contains(pkg)) chat.opened(pkg);
         audit.record("device", req.client,
             (c.kind == DeviceCommands.Kind.REPLY || c.kind == DeviceCommands.Kind.NOTICES || c.kind == DeviceCommands.Kind.CHAT
                 ? c.kind.name() : c.describe()) + (r.verified ? ": feito e conferido" : r.ok ? ": aceito pelo sistema" : ": falhou"));
@@ -2355,10 +2484,10 @@ public final class Intelligence implements AutoCloseable {
     private static final Pattern PROJECTS_Q = Pattern.compile("^(?:quais|qual|que) (?:sao |e |eh )?(?:os )?(?:meus|meu) projetos?\\b.*|^em (?:que|quais) projetos? (?:eu )?(?:trabalho|estou trabalhando|to trabalhando)\\b.*|^(?:voce sabe|vc sabe) (?:quais sao )?(?:os )?meus projetos\\b.*");
     private static final Pattern RECALL_MY = Pattern.compile("^(?:qual (?:e |eh )?|quais (?:sao )?|como (?:e |se chama )?|onde (?:e |fica )?|quem (?:e )?|voce (?:lembra|sabe) (?:qual (?:e )?|do |da |de )?)(?:o |a |os |as )?(?:meu|minha|meus|minhas|o nome d[oa] minha|o nome d[oa] meu) ([a-z ]{2,40}?)$");
 
-    private static final Pattern MEANING_Q = Pattern.compile("^(?:(?:e|mas|me diz|me diga|sabe|vc sabe|voce sabe|it|elonext|jarvis)\\s+)*(?:(?:o\\s+)?que|oq|oque|qual)\\s+(?:e\\s+que\\s+)?(?:significa|significam|quer dizer|o significado de|e o significado de)\\s+(?:isso\\s+)?(?:a\\s+(?:palavra|sigla|giria|expressao|abreviacao)\\s+)?(.{1,40}?)(?:\\s+mesmo)?$");
+    private static final Pattern MEANING_Q = Pattern.compile("^(?:(?:e|mas|me diz|me diga|sabe|vc sabe|voce sabe|it|elonext|dante|jarvis)\\s+)*(?:(?:o\\s+)?que|oq|oque|qual)\\s+(?:e\\s+que\\s+)?(?:significa|significam|quer dizer|o significado de|e o significado de)\\s+(?:isso\\s+)?(?:a\\s+(?:palavra|sigla|giria|expressao|abreviacao)\\s+)?(.{1,40}?)(?:\\s+mesmo)?$");
     /** "FGTS significa oq?": the same question with the question word at the end. */
     private static final Pattern MEANING_LAST = Pattern.compile("^(.{2,40}?) (?:significa|quer dizer) (?:o que|oq|oque|q)(?: mesmo)?$");
-    private static final Pattern PRESENCE = Pattern.compile("^(?:oi |ola |ei |e ai )?(?:(?:elonext|it|jarvis) )?(?:(?:voce |ainda )*(?:esta|ta) (?:ai|online|ouvindo|me ouvindo|escutando|me escutando|acordado|funcionando)|(?:voce )?me (?:ouve|escuta)|tem alguem ai)(?: ainda)?$");
+    private static final Pattern PRESENCE = Pattern.compile("^(?:oi |ola |ei |e ai )?(?:(?:elonext|dante|it|jarvis) )?(?:(?:voce |ainda )*(?:esta|ta) (?:ai|online|ouvindo|me ouvindo|escutando|me escutando|acordado|funcionando)|(?:voce )?me (?:ouve|escuta)|tem alguem ai)(?: ainda)?$");
     private static final Pattern ASSENT = Pattern.compile("^(?:beleza|blz|ok|okay|verdade|e verdade|entendi|ata|ah ta|ah esta|tranquilo|de boa|pode crer|tamo junto|combinado|fechado|ta bom|esta bom)$");
     private static final Pattern LEAVING = Pattern.compile("^(?:(?:ja )?(?:estou|to|vou|tou) (?:indo|saindo|nessa)(?: embora| nessa)?|(?:(?:falou|fui|tchau|ate (?:mais|logo|amanha|depois))(?:[ ,]+(?:e )?(?=[a-z])|$))+|ja volto|volto ja)$");
     private static final Pattern BARE_WHY = Pattern.compile("^(?:mas )?(?:por que|porque|por que nao|como assim|quem|onde|quando|qual|quanto|o que)$");
@@ -2468,7 +2597,8 @@ public final class Intelligence implements AutoCloseable {
     }
 
     /** "como tirar o passaporte?" asks for an explanation, it is not an order to the phone. */
-    private static final Pattern HOW_TO = Pattern.compile("^(?:como|por que|o que|para que serve|quando|quem|onde) .*");
+    private static final Pattern TOLD = Pattern.compile("^(?:(?:eu|ja|ontem|hoje|amanha|ele|ela|eles|elas|voce|quem|a gente|nos|minha?|meus?|nao|nunca|so|se|quando|sera que|posso|devo|aposto que|acho que|adoro|odeio|gosto de|parece que) .*|[a-z]{3,}(?:ei|ou|ava) .*|[a-z ]{2,40} me [a-z]+(?:ou|eu) .*|[a-z]+[aei]r (?:.* )?(?:faz|e|eh|gasta|estraga|causa|ajuda|atrapalha|pode|vale|da|deixa) .*)");
+    private static final Pattern HOW_TO = Pattern.compile("^(?:como|por que|o que|para que serve|quando|quem|onde|expli(?:ca|que|car)(?: me)?) .*");
     private static final Pattern DROP_IT = Pattern.compile("^(?:(?:ah|nao|ok|ta)[ ,]+)*(?:deixa|deixe) (?:para la|quieto|isso|isso para la)(?: entao)?$|^esquece(?: entao)?$|^nao precisa(?: mais)?$");
     private static final Pattern CALL_THEM = Pattern.compile("^(?:liga|ligue|ligar|telefona|telefone|(?:manda|mande|envia|envie|escreve|escreva)(?: uma)? (?:mensagem|sms))(?: de novo)? (?:para|pro) (?:ele|ela)$");
     private static final Pattern VOICE_RATE = Pattern.compile("^(?:(?:fala|fale|falar|le|leia) )?(?:um pouco )?(mais devagar|mais lento|mais rapido|mais depressa)(?: por favor)?$");
@@ -2606,8 +2736,9 @@ public final class Intelligence implements AutoCloseable {
         // Exact arithmetic and conversions first: they are verifiable and cheap.
         UnitConverter.Result conv = UnitConverter.convert(norm);
         if (conv != null) return reply(req, t0, Response.Route.TOOL, conv.formatted() + ".", Intents.CONVERT, 1, null, Collections.singletonList("units.convert"));
-        if (Intents.MATH.equals(intent) || norm.matches(".*\\d.*[+\\-*/^x].*\\d.*|.*\\b(raiz|elevado|fatorial|por cento|ao cubo|ao quadrado|divid[aeo]\\w*|multipli\\w+|vezes|mais|menos|soma\\w*|subtra\\w+)\\b.*")) {
-            String expr = MathEngine.toExpression(normalizer.normalize(MathSolver.readable(original)));
+        String sums = normalizer.normalize(MathSolver.readable(original));     // "÷" and "×" are lost in norm
+        if (Intents.MATH.equals(intent) || sums.matches(".*\\d.*[+\\-*/^x].*\\d.*|.*\\b(raiz|elevado|fatorial|por cento|ao cubo|ao quadrado|divid[aeo]\\w*|multipli\\w+|vezes|mais|menos|soma\\w*|subtra\\w+)\\b.*")) {
+            String expr = MathEngine.toExpression(sums);
             if (expr == null) { String core = MathSolver.withoutChatter(MathSolver.readable(original)); if (core != null) expr = MathEngine.toExpression(normalizer.normalize(core)); }
             if (expr != null && !expr.matches(".*[+\\-*/^]\\s*$")) {
                 try {
@@ -2615,7 +2746,7 @@ public final class Intelligence implements AutoCloseable {
                     turn.result = r.value.stripTrailingZeros().toPlainString();
                     return reply(req, t0, Response.Route.TOOL, "O resultado é " + r.formatted() + ".", Intents.MATH, 1, null, Collections.singletonList("math.evaluate: " + expr));
                 } catch (ArithmeticException e) {
-                    return reply(req, t0, Response.Route.TOOL, "Não consigo calcular isso: " + e.getMessage() + ".", Intents.MATH, 1, null, null);
+                    return reply(req, t0, Response.Route.TOOL, "divisão por zero".equals(e.getMessage()) ? "Não é possível dividir por zero: a divisão por zero não tem resultado." : "Não consigo calcular isso: " + e.getMessage() + ".", Intents.MATH, 1, null, null);
                 }
             }
         }
@@ -2646,7 +2777,8 @@ public final class Intelligence implements AutoCloseable {
         if (DROP_IT.matcher(norm).matches() || Intents.CANCEL.equals(intent) && conf >= 0.5 && norm.split(" ").length <= 4) {
             pendingDevice.remove(req.client);   // a later "confirmo" must not run what was just cancelled
             pendingForget.remove(req.client);
-            return reply(req, t0, Response.Route.RULE, DROP_IT.matcher(norm).matches() ? "Tudo bem, deixei pra lá." : cancelled(req.text), Intents.CANCEL, Math.max(conf, 0.5), null, null);
+            if (CANCEL_ONE.matcher(norm).matches()) return reply(req, t0, Response.Route.CLARIFY, "Não tenho isso em andamento para cancelar. O que você quer cancelar?", Intents.CANCEL, 1, null, null);
+            return reply(req, t0, Response.Route.RULE, DROP_IT.matcher(norm).matches() ? "Tudo bem, deixei pra lá." : NOT_THAT.matcher(norm).matches() ? "Tudo bem, não vou fazer isso." : cancelled(req.text), Intents.CANCEL, Math.max(conf, 0.5), null, null);
         }
 
         // A device command that asked for confirmation (§25) runs only on an explicit "confirmo" within two minutes.
@@ -2989,10 +3121,32 @@ public final class Intelligence implements AutoCloseable {
     /** A change to the text just written; louder, brighter and the like are orders to the phone. */
     private static final Pattern REWORK = Pattern.compile("^(?:agora )?(?:deixa|deixe|faz|faca|refaz|refaca)(?: (?:isso|ele|ela|o texto))? (?:bem )?(?:mais|menos) (?!alto|baixo|claro|escuro|rapido|devagar|lento|brilho|volume).*");
     /** Words that only make sense with what came before. */
-    private static final Pattern LEANS = Pattern.compile("^(?:e|mas|entao|continua|continue|agora|deixa|deixe|refaz|refaca|mais|menos|outr[ao]s?)\\b.*|.*\\b(?:isso|isto|disso|disto|nisso|ele|ela|eles|elas|dele|dela|deles|delas|esse|essa|desse|dessa|anterior|de novo)\\b.*");
+    private static final Pattern LEANS = Pattern.compile("^(?:e|mas|entao|continua|continue|agora|deixa|deixe|refaz|refaca|mais|menos|outr[ao]s?)\\b.*|.*\\b(?:isso|isto|disso|disto|nisso|ele|ela|eles|elas|dele|dela|deles|delas|esse|essa|desse|dessa|anterior|de novo|sobr(?:ou|aram)|restou|restaram)\\b.*");
 
     /** Connected to a central and it is the owner speaking: free conversation, translation and writing are possible. */
     boolean canTalk(Request req) { tech.elonext.ai.knowledge.CentralSource c = central; return req.owner() && c != null && c.talks(); }
+
+    /** Something to translate, write or work on, with its text in the request itself: nothing to look up, in the owner's documents or outside. */
+    private static boolean handed(String original, String norm) {
+        int colon = original.indexOf(':');
+        if (colon >= 0 && original.length() - colon >= 12 && (WORK.matcher(norm).matches() || WRITE.matcher(norm).matches())) return true;
+        tech.elonext.ai.language.Translator.Job t = tech.elonext.ai.language.Translator.parse(original);
+        return t != null && (!Answers.aboutOwnDocuments(norm) || t.text.trim().split("\\s+").length > 3);   // "traduz meu contrato" is the document itself
+    }
+    /** "repita: …", "resuma esse texto: …": what comes after the colon is a text, whatever it says. */
+    private static final Pattern GIVEN = Pattern.compile("^(?:(?:me|por favor|pfv|pode|voce pode|agora|ai|entao|e),? )*(?:(repit[ae]|repet(?:e|ir))|resum(?:e|a|ir)|corri(?:ge|ja|gir)|melhor(?:a|e|ar)|simplifi(?:ca|que|car)|revis(?:a|e|ar)|reescrev(?:e|a|er)|reformul(?:a|e|ar)|(?:faz|faca|fazer) um resum(?:o|inho)|(?:deixa|deixe|faz|faca)(?= (?:bem )?(?:mais|menos)))"
+        + "(?: (?:isso|isto|aqui|comigo|para mim|pra mim|por favor|(?:(?:ess[ea]|est[ea]|[oa]|meu|minha) )?(?:texto|frase|mensagem|paragrafo|redacao|trecho|recado|e-?mail|ortografia|portugues)|(?:em|de|do|da|com) [^:]{2,40}|(?:bem )?(?:mais|menos) [a-z]{3,15}))*\\s*:\\s*(?=\\S)");
+
+    private Response given(Request req, Sink sink, long t0, String original) throws Exception {
+        Matcher m = GIVEN.matcher(Text.foldSameLength(original));
+        if (!m.find()) return null;
+        String text = original.substring(m.end()).trim();
+        if (m.group(1) != null) return reply(req, t0, Response.Route.RULE, text, Intents.CHAT, 1, null, null);
+        if (tech.elonext.ai.code.CodeAssistant.of(req.text) != null || DevTools.answer(req.text) != null) return null;
+        return generate(req, sink, t0, original, normalizer.normalize(original), Intents.CHAT, new IntentClassifier.Prediction(Intents.CHAT, 1, null, 1, 1), Collections.<KnowledgeBase.Evidence>emptyList(), ZonedDateTime.ofInstant(Instant.ofEpochMilli(clock.getAsLong()), zone.get()));
+    }
+
+    private static final Pattern WORK = Pattern.compile("^(?:(?:me|por favor|pode|voce pode) )*(?:resum\\w*|corrig\\w*|corrij\\w*|melhor[ae]\\w*|simplifi\\w*|revis[ae]\\w*)\\b.*");
 
     /** The text to work on came in the request itself after ":", or it is a sentence of its own: then nothing before it is needed. */
     private static boolean leans(String original, String norm) {
@@ -3014,11 +3168,12 @@ public final class Intelligence implements AutoCloseable {
         synchronized (talked) { talked.addLast(new Object[] {Text.clip(question, 1200), Text.clip(text, 1200), clock.getAsLong()}); while (talked.size() > 6) talked.removeFirst(); }
     }
 
-    private void forgetTalk() { synchronized (talked) { talked.clear(); } pendingSend = null; messageFocus.clear(); }
+    private final tech.elonext.ai.context.HereFacts hereFacts = new tech.elonext.ai.context.HereFacts();
+    private void forgetTalk() { hereFacts.clear(); synchronized (talked) { talked.clear(); } pendingSend = null; messageFocus.clear(); }
 
     /** Conversation, translation or writing by the central; null when it is not the case or it did not work. */
     private Response talk(Request req, Sink sink, long t0, String original, String norm, String intent, double conf) {
-        if (!canTalk(req) || turn.asked || Answers.aboutOwnDocuments(norm)) return null;
+        if (!canTalk(req) || turn.asked || Answers.aboutOwnDocuments(norm) && !handed(original, norm)) return null;
         // As it was written, line breaks included, unless the conversation completed it.
         String text = original.equals(normalizer.expandKeepingCase(req.text)) ? req.text.trim() : original.trim();
         if (!Redactor.redact(text).equals(text)) {
@@ -3155,7 +3310,8 @@ public final class Intelligence implements AutoCloseable {
         String tag = "identity." + q.toString().toLowerCase(Locale.ROOT);
         if (q.target == Identity.Target.ASSISTANT) {
             Identity.AssistantProfile a = assistantProfile();
-            String text = q.aspect == Identity.Aspect.NAME ? "Meu nome é " + a.name + "." : a.description;
+            String text = q.aspect == Identity.Aspect.NAME ? "Meu nome é " + a.name + "."
+                : q.aspect == Identity.Aspect.MADE ? "Fui criado pela ELONEXT. O projeto começou em dezembro de 2026." : a.description;
             return reply(req, t0, Response.Route.RULE, text, Intents.IDENTITY, 1, null, Collections.singletonList(tag));
         }
         if (!req.can(Request.MEMORY_READ)) return denied(req, t0, "ler memórias");
@@ -3687,7 +3843,7 @@ public final class Intelligence implements AutoCloseable {
             return extractive(req, t0, evidence, intent, pred.confidence, "nenhum modelo instalado");
         if (models.isEmpty()) {
             tech.elonext.ai.knowledge.CentralSource far = central;
-            if (!req.owner() || Answers.aboutOwnDocuments(norm)) return unable(req, t0, Answers.Unable.NO_MODEL, "nada no aparelho nem na central", norm, intent, pred.confidence);
+            if (!req.owner() || Answers.aboutOwnDocuments(norm) && !handed(original, norm)) return unable(req, t0, Answers.Unable.NO_MODEL, "nada no aparelho nem na central", norm, intent, pred.confidence);
             boolean question = tech.elonext.ai.language.Translator.parse(original) == null && !WRITE.matcher(norm).matches() && (isQuestion(original, norm) || TELL.matcher(norm).matches() || Intents.KNOWLEDGE.equals(intent));
             if (!question) return needs(req, t0, intent, pred.confidence);
             if (forCentral(original).contains("[removido]")) return unable(req, t0, Answers.Unable.NO_MODEL, "pergunta com dado pessoal", norm, intent, pred.confidence).withText(heardWas(req) + Answers.KEPT);

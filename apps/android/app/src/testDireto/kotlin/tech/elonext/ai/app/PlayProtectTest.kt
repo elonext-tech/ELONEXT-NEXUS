@@ -33,11 +33,12 @@ class PlayProtectTest {
         val p = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_PERMISSIONS or PackageManager.GET_SERVICES)
         val asked = p.requestedPermissions.orEmpty().toSet()
         val blocked = setOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.READ_CONTACTS,
             "android.permission.QUERY_ALL_PACKAGES", "android.permission.ACCESS_BACKGROUND_LOCATION")
         assertEquals(emptySet<String>(), asked intersect blocked)
         // Pedida pelo dono em 29/12/2026 para a cápsula animada; não faz nada até ele ligar na tela do Android.
         assertTrue(Manifest.permission.SYSTEM_ALERT_WINDOW in asked)
+        // Pedida pelo dono em 30/12/2026 para o WhatsApp opcional; não está na lista de bloqueio do Play Protect.
+        assertTrue(Manifest.permission.READ_CONTACTS in asked)
         // Nada é baixado nem instalado de dentro do aplicativo (ordem do dono, 30/12/2026).
         assertTrue(Manifest.permission.REQUEST_INSTALL_PACKAGES !in asked)
         assertTrue("manifesto não lido", Manifest.permission.RECORD_AUDIO in asked)

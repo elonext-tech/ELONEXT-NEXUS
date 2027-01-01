@@ -115,6 +115,18 @@ Banco de reserva, com o mesmo esquema, para quando a Cloudflare falhar.
 2. Em Connect, copie a URL e grave como TURSO_URL.
 3. Crie um token de leitura e escrita e grave como TURSO_TOKEN.
 
+### NVIDIA NIM
+
+Reserva só de homologação: atende apenas a conta proprietária, depois de todos os outros, e para sozinha no fim da homologação.
+
+- **Painel:** <https://build.nvidia.com/settings/api-keys>
+- **Termos de teste:** <https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf>
+- **Credenciais:** `NVIDIA_API_KEY`
+- **Custo:** Gratuito pelo NVIDIA Developer Program, só para desenvolvimento e teste: os termos proíbem uso em produção e dado pessoal. Não contrate o NVIDIA AI Enterprise nem compre créditos.
+
+1. Entre com a conta do Developer Program e gere uma chave.
+2. Grave como NVIDIA_API_KEY.
+
 ### OpenRouter
 
 Terceira opção de modelo, só com os modelos gratuitos da lista autorizada.

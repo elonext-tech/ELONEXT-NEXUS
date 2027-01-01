@@ -371,7 +371,7 @@ class VoiceCoreTest {
         feedSeconds(l, 1.0, 0.2);
         feedSeconds(l, 2.0, 0);
         assertEquals(Collections.singletonList("me avisa quando chegar a encomenda"), rec.turns);
-        assertEquals(Listener.Mode.SESSION, l.mode());
+        assertEquals(Listener.Mode.WAKE, l.mode());
     }
 
     @Test

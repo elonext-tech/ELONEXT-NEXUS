@@ -1,9 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { validate } from '@nexus/contracts';
-import { Nexus, chat, empty } from './harness.ts';
+import { Nexus, chat, empty, wiki } from './harness.ts';
 import { drill } from '../src/maintenance.ts';
 import { ask, lead } from '../src/ask.ts';
-import { ingest } from '../src/knowledge.ts';
 import { DEFAULT_FLAGS } from '../src/limits.ts';
 
 /** Erros reais dos testes manuais do proprietário. As fontes aqui são simuladas; a prova com as fontes reais é da homologação. */
@@ -119,14 +118,14 @@ describe('memória de verdade no banco', () => {
 });
 describe('síntese', () => {
   test('o texto da fonte sai limpo de pronúncia, idioma e nota', () => expect(lead('Osmose (do grego ὠσμός, "impulso"; pronúncia: [ozˈmɔzi]) é a passagem de água[1] por uma membrana.[nota 2] Ela não gasta energia.')).toBe('Osmose é a passagem de água por uma membrana. Ela não gasta energia.'));
-  test('com o modelo da própria borda, a definição é reescrita, conferida e reaproveitada; reescrita ruim volta ao trecho', async () => {
+  test('com o modelo da própria borda, a definição pesquisada é reescrita, conferida e reaproveitada; reescrita ruim volta ao trecho', async () => {
     const DB = await n.mf.getD1Database('DB') as any, seen: any[] = [], person = { accountId: 'x', deviceId: 'x', platform: 'web' as const, settings: {} }; let says = '';
-    const e = { DB, AI: { run: async (_: string, i: any) => { seen.push(i); return { response: says, usage: { total_tokens: 90 } }; } } }, go = (q: string) => ask(e, { ...DEFAULT_FLAGS, 'research.enabled': 'off' }, person, { question: q });
-    await ingest(e, ['Zimbose', 'Zamfose'].map((x) => ({ title: x, body: `${x} é a passagem de água por uma membrana semipermeável, do meio menos concentrado para o mais concentrado, sem gasto de energia.`, source: 'Wikipédia', license: 'CC BY-SA 4.0', url: 'https://pt.wikipedia.org/wiki/' + x })), 'teste');
+    const e = { DB, AI: { run: async (_: string, i: any) => { seen.push(i); return { response: says, usage: { total_tokens: 90 } }; } } }, go = (q: string) => ask(e, DEFAULT_FLAGS, person, { question: q });
+    vi.stubGlobal('fetch', async (u: URL | string) => { const x = /zimbose/i.test(String(u)) ? 'Zimbose' : 'Zamfose'; return Response.json(wiki(x, `${x} é a passagem de água por uma membrana semipermeável, do meio menos concentrado para o mais concentrado, sem gasto de energia.`).json); });
     says = 'A zimbose acontece quando a água atravessa uma membrana semipermeável, indo do meio menos concentrado para o mais concentrado, sem gastar energia.';
-    const a = await go('o que é zimbose?'); expect(a.text).toBe(says + ' [1]'); expect(a).toMatchObject({ verified: true, route: 'knowledge' }); expect(a.citations[0]!.source).toBe('Wikipédia'); expect(seen).toHaveLength(1);
+    const a = await go('o que é zimbose?'); expect(a.text).toBe(says + ' [1]'); expect(a).toMatchObject({ verified: true, route: 'research' }); expect(a.citations[0]!.source).toBe('Wikipédia'); expect(seen).toHaveLength(1);
     expect(await go('me explica o que significa zimbose')).toMatchObject({ text: a.text, route: 'semantic_cache' }); expect(seen).toHaveLength(1);
-    says = 'A zamfose foi descoberta em 1748 por um padre francês chamado Nollet.'; expect((await go('o que é zamfose?')).text).toMatch(/^Zamfose é a passagem/);
+    says = 'A zamfose foi descoberta em 1748 por um padre francês chamado Nollet.'; expect((await go('o que é zamfose?')).text).toMatch(/^Zamfose é a passagem/); vi.unstubAllGlobals();
   });
 });
 

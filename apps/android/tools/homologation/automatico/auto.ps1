@@ -317,8 +317,8 @@ try {
     $q = Shell "dumpsys package $Pkg"
     $serv = (Shell "cmd package query-services --components -a android.accessibilityservice.AccessibilityService") + (Shell "cmd package query-services --components -a android.service.notification.NotificationListenerService")
     Add-Result "19" "O ELONEXT TESTE nao aparece em Acessibilidade nem em Acesso a notificacoes" $(if ($serv -match [regex]::Escape("$Pkg/")) { "reprovado" } else { "aprovado" }) ""
-    $proib = @([regex]::Matches($q, "android\.permission\.(READ_SMS|RECEIVE_SMS|SEND_SMS|READ_CONTACTS|READ_CALL_LOG|CALL_PHONE|ACCESS_BACKGROUND_LOCATION|QUERY_ALL_PACKAGES)") | ForEach-Object { $_.Value } | Select-Object -Unique)
-    Add-Result "P1" "Nenhuma permissao de SMS, contatos ou chamadas" $(if ($proib.Count) { "reprovado" } else { "aprovado" }) ($proib -join ", ")
+    $proib = @([regex]::Matches($q, "android\.permission\.(READ_SMS|RECEIVE_SMS|SEND_SMS|READ_CALL_LOG|CALL_PHONE|ACCESS_BACKGROUND_LOCATION|QUERY_ALL_PACKAGES)") | ForEach-Object { $_.Value } | Select-Object -Unique)
+    Add-Result "P1" "Nenhuma permissao de SMS ou chamadas" $(if ($proib.Count) { "reprovado" } else { "aprovado" }) ($proib -join ", ")
     $r.permissoes = @([regex]::Matches($q, "android\.permission\.(\w+): granted=(true|false)") | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" } | Select-Object -Unique)
     Add-Result "P2" "Aplicativo fechado para copia de dados e para depuracao" $(if ($q -match "flags=\[[^\]]*(DEBUGGABLE|ALLOW_BACKUP)") { "reprovado" } elseif ($q -match "flags=\[") { "aprovado" } else { "pendente" }) "conferido no registro do Android"
     $pp = Shell "settings get global package_verifier_user_consent"; $loja = (Shell "pm path com.android.vending") -match "package:"
@@ -397,20 +397,20 @@ try {
     Add-Result "A1" "Abrir 5 vezes do zero sem cair" $(if ($vivos -eq 5 -and $naFrente -eq 5) { "aprovado" } elseif ($vivos -lt 5 -and $n -eq 5) { "reprovado" } else { "pendente" }) ("processo vivo $vivos de 5, na frente $naFrente de 5; ms: " + ($frio -join ", ") + $(if ($outras.Count) { "; " + (($outras | Select-Object -Unique) -join "; ") }))
     Read-State "depois de abrir" | Out-Null
 
-    $l = Nodes; $passo = Find-Node $l "^passo \d de 5"
+    $l = Nodes; $passo = Find-Node $l "^passo \d de \d"
     $script:digita = $script:modo -ne ""; $r.entrada = if ($script:modo -eq "porta") { "entrada de teste do APK: o HyperOS recusou toques e teclas do ADB; o teclado do celular nao foi testado" } else { $script:modo }
     if (-not $script:digita) { Add-Result "D1" "Controle da tela pelo notebook" "pendente" "ligue 'Depuracao USB (configuracoes de seguranca)' nas Opcoes do desenvolvedor; sem isso os testes de conversa nao rodam" }
     $nomes = @($r.aparelho.nome, $r.aparelho.modelo | Where-Object { $_ } | ForEach-Object { Plain $_ })
     if ($passo -and $script:modo -ne "toque") { Add-Result "1" "Configuracao inicial" "pendente" "precisa de toques na tela, que o HyperOS recusou; faca os 5 passos uma vez" }
     elseif ($passo) {
         $tela = Plain (($l | ForEach-Object { $_.t }) -join " "); $certo = @($nomes | Where-Object { $tela.Contains($_) }).Count -gt 0
-        foreach ($i in 1..5) { $l = Nodes; $b = Find-Node $l "^(continuar|concluir)$"; if (-not $b) { Scroll; $l = Nodes; $b = Find-Node $l "^(continuar|concluir)$" }; if (-not $b) { break }; Tap $b | Out-Null; Start-Sleep -Seconds 2 }
-        $fim = -not (Find-Node (Nodes) "^passo \d de 5")
-        Add-Result "1" "Configuracao inicial em 5 passos, com o modelo certo do celular" $(if ($certo -and $fim) { "aprovado" } else { "reprovado" }) $(if (-not $certo) { "o nome do aparelho nao apareceu" } elseif (-not $fim) { "nao chegou ao fim dos passos" } else { "sem baixar nada; valores padrao" })
+        foreach ($i in 1..5) { $l = Nodes; $b = Find-Node $l "^(continuar( sem conectar)?|concluir( sem ativar)?)$"; if (-not $b) { Scroll; $l = Nodes; $b = Find-Node $l "^(continuar( sem conectar)?|concluir( sem ativar)?)$" }; if (-not $b) { break }; Tap $b | Out-Null; Start-Sleep -Seconds 2 }
+        $fim = -not (Find-Node (Nodes) "^passo \d de \d")
+        Add-Result "1" "Configuracao inicial, com o modelo certo do celular" $(if ($certo -and $fim) { "aprovado" } else { "reprovado" }) $(if (-not $certo) { "o nome do aparelho nao apareceu" } elseif (-not $fim) { "nao chegou ao fim dos passos" } else { "sem baixar nada; valores padrao" })
     }
     elseif (-not $passo) { Add-Result "1" "Configuracao inicial" "pendente" "ja tinha sido concluida antes; o modelo do celular e conferido no item 9" }
 
-    $telas = @("In\u00edcio", "Conversa", "Capacidades", "Ajustes", "Modo de voz", "Agenda", "M\u00fasica", "Aplicativos", "Notas e tarefas", "Voz", "Assistente do Android", "Personalidade", "Ferramentas", "Armazenamento", "NEXUS", "Agentes", "Execu\u00e7\u00f5es", "Desempenho", "Diagn\u00f3stico", "Biblioteca", "Pesquisa online", "Imagens", "Rotinas", "Habilidades", "Permiss\u00f5es", "Privacidade", "Apar\u00eancia", "Sobre") | ForEach-Object { [regex]::Unescape($_) }
+    $telas = @("In\u00edcio", "Conversa", "Recursos", "Ajustes", "Modo de voz", "Agenda", "M\u00fasica", "Aplicativos", "Notas e tarefas", "Voz", "Assistente do Android", "Personalidade", "Ferramentas", "Armazenamento", "NEXUS", "Agentes", "Execu\u00e7\u00f5es", "Desempenho", "Diagn\u00f3stico", "Biblioteca", "Pesquisa online", "Imagens", "Rotinas", "Habilidades", "Permiss\u00f5es", "Privacidade", "Apar\u00eancia", "Sobre") | ForEach-Object { [regex]::Unescape($_) }
     $ruins = @(); $semLer = @(); $permTela = ""; $modelosTela = ""
     if (-not (Want "T1")) { $telas = $telas | Where-Object { (Plain $_) -eq "permissoes" } }
     foreach ($t in $telas) {

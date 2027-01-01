@@ -2,7 +2,7 @@ package tech.elonext.ai;
 
 import org.junit.jupiter.api.*;
 import tech.elonext.ai.core.*;
-import tech.elonext.ai.diagnostics.SelfDiagnosis;
+import tech.elonext.ai.diagnostics.*;
 import java.time.ZoneId;
 import java.util.*;
 import java.util.function.Consumer;
@@ -42,6 +42,7 @@ class SelfDiagnosisTest {
         broken(f -> f.serviceRunning = false, "você parou de me ouvir", "devesse estar ligada");
         broken(f -> { f.serviceRunning = false; f.lastEnd = 3; }, "você parou de me ouvir", "por falta de memória");
         broken(f -> { f.serviceRunning = false; f.lastEnd = 2; }, "você parou de me ouvir", "sem dizer o motivo");
+        broken(f -> { f.serviceRunning = false; f.lastEnd = 2; f.lastEndTimes = 4; }, "você parou de me ouvir", "4 vezes nas últimas 24 horas");
         broken(f -> { f.serviceRunning = false; f.lastEnd = 2; }, "você parou de me ouvir", "Início automático");
         broken(f -> { f.serviceRunning = false; f.lastEnd = 10; }, "você parou de me ouvir", "devesse estar ligada");
         broken(f -> { f.serviceRunning = false; f.serviceWanted = false; }, q, "a escuta está desligada");
@@ -95,5 +96,13 @@ class SelfDiagnosisTest {
         assertTrue(say("sai do modo seguro").text.startsWith("Pronto")); assertFalse(safe[0]);
         assertTrue(say("sai do modo seguro").text.startsWith("Não estou"));
         say("restaura minhas memórias"); assertEquals(1, restored[0]);
+    }
+
+    @Test void countsHowOftenTheSameEndCameBackInTheLastDay() {
+        long now = 1_000_000_000L, h = 3_600_000L;
+        assertEquals(2, ProcessEnd.times(new int[] {3, 2, 3, 3}, new long[] {now - h, now - h, now - 2 * h, now - 30 * h}, 3, now));
+        assertEquals(0, ProcessEnd.times(new int[0], new long[0], 3, now));
+        assertEquals("", ProcessEnd.again(1));
+        assertEquals(" (3 vezes nas últimas 24 horas)", ProcessEnd.again(3));
     }
 }

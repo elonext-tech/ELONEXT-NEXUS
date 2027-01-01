@@ -3,13 +3,13 @@ import { databaseSize, db, now, today, type Env } from './env.ts';
 import { ApiError } from './http.ts';
 import { audit, limitOf, measured, percentile } from './limits.ts';
 import { trail } from './ledger.ts';
-import { judge, serviceOf, type ProviderState } from './panel.ts';
+import { judge, serviceOf, type ProviderState, restOf, shortOf } from './panel.ts';
 import { modelOf, usable } from './providers.ts';
 import { pending } from './builds.ts';
 import { PROVIDERS } from './registry.ts';
 
 export type HopState = 'running' | 'done' | 'failed';
-export interface Hop { node: string; at: number; ms: number | null; state: HopState }
+export interface Hop { node: string; at: number; ms: number | null; state: HopState; /** Modelo que respondeu. */ model?: string; /** Por que não serviu, ou quem ficou de fora antes dele. Código e frase pronta, nunca conteúdo. */ why?: string }
 export interface TraceRow { seq: number; id: string; at: number; ended: number | null; platform: string; route: string | null; state: HopState; hops: Hop[] }
 
 /** Quem está com o painel aberto renova este aviso. Sem ninguém olhando, cada pedido grava uma linha só, no fim. */
@@ -25,10 +25,10 @@ export class Trace {
   private seq = 0; private line: Promise<unknown> = Promise.resolve(); private readonly e: Env; private readonly who: Promise<string>; private readonly platform: string;
   constructor(e: Env, account: string, platform: string) { this.e = e; this.platform = platform; this.hops.push({ node: 'user', at: 0, ms: 0, state: 'done' }); this.who = sha256(`${today()}|${account}`).then((h) => h.slice(0, 12)); }
   /** Marca o começo de um passo e devolve como terminá-lo. */
-  hop(node: string): (ok?: boolean) => void {
-    const h: Hop = { node, at: Date.now() - this.at, ms: null, state: 'running' }; if (this.hops.length < 24) this.hops.push(h);
+  hop(node: string, model?: string): (ok?: boolean, why?: string) => void {
+    const h: Hop = { node, at: Date.now() - this.at, ms: null, state: 'running', ...(model ? { model } : {}) }; if (this.hops.length < 24) this.hops.push(h);
     if (SLOW.test(node)) this.push('running', null);
-    return (ok = true) => { if (h.state !== 'running') return; h.ms = Date.now() - this.at - h.at; h.state = ok ? 'done' : 'failed'; };
+    return (ok = true, why) => { if (h.state !== 'running') return; if (why) h.why = why.slice(0, 200); h.ms = Date.now() - this.at - h.at; h.state = ok ? 'done' : 'failed'; };
   }
   async run<T>(node: string, what: () => Promise<T>, good: (x: T) => boolean = () => true): Promise<T> { const end = this.hop(node); try { const r = await what(); end(good(r)); return r; } catch (x) { end(false); throw x; } }
   /** {@code at}: quando a resposta saiu. O que é gravado depois dela não conta como espera. */
@@ -69,7 +69,7 @@ type NodeState = 'available' | 'processing' | 'waiting' | 'limit' | 'degraded' |
 const ON_MAP: Record<ProviderState, NodeState> = { blocked: 'disconnected', no_credential: 'disconnected', disabled: 'disconnected', limit: 'limit', failed: 'unavailable', degraded: 'degraded', unknown: 'unknown', available: 'available' };
 interface LiveNode { id: string; kind: 'core' | 'user' | 'provider' | 'service'; label: string; state: NodeState; detail: string | null; ok: number; fail: number; p95_ms: number | null; used: number | null; limit: number | null; running: number; last_at: number | null; tokens: number }
 /** Nome que cabe num cartão do mapa. */
-const SHORT: Record<string, string> = { cloudflare: 'Llama', gemma: 'Gemma', openrouter: 'OpenRouter', gemini: 'Gemini', anthropic: 'Claude', openai: 'OpenAI', xai: 'Grok' };
+const SHORT: Record<string, string> = { cloudflare: 'Llama', gemma: 'Gemma', openrouter: 'OpenRouter', gemini: 'Gemini', nvidia: 'NVIDIA', anthropic: 'Claude', openai: 'OpenAI', xai: 'Grok' };
 /** Gravações por dia no D1 gratuito. Conferido em https://developers.cloudflare.com/d1/platform/pricing/ */
 const D1_WRITES = 100_000, D1_READS = 5_000_000, D1_SIZE = 500_000_000;
 
@@ -106,7 +106,7 @@ async function board(e: Env, f: Record<string, string>) {
   };
   const routes = ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'], asks = routes.reduce((a, r) => a + n('route.' + r), 0), errors = n('error.internal') + n('error.unavailable');
   const providers = PROVIDERS.map((p) => {
-    const id = `p-${p.id}`, t = (k: string): number => n(`provider.${p.id}.${k}`), j = judge(e, f, p, { n, spent: (k) => spent.get(k) ?? 0, breaker: breakers.find((x) => x.provider === p.id), check: checks.find((x) => x.service === serviceOf(p.id))?.error });
+    const id = `p-${p.id}`, t = (k: string): number => n(`provider.${p.id}.${k}`), j = judge(e, f, p, { n, spent: (k) => spent.get(k) ?? 0, breaker: restOf(f, p, breakers), short: shortOf(p, breakers), check: checks.find((x) => x.service === serviceOf(p.id))?.error });
     const x = make(id, 'provider', SHORT[p.id] ?? p.label, { state: ON_MAP[j.state], detail: j.detail ?? modelOf(f, p)?.id ?? null, ok: t('ok'), fail: t('fail'), p95_ms: slow(`provider.${p.id}.ms.`), used: j.used, limit: j.limit, tokens: t('tokens_in') + t('tokens_out') + t('tokens_undivided') });
     if (x.running && (x.state === 'unknown' || x.state === 'degraded')) x.state = 'processing'; return x;
   });

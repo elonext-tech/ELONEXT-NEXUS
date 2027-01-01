@@ -61,6 +61,12 @@ test('truncated/short PCM no classification',()=>{assert.equal(inspectPcm16(new 
 const img=(w,h,fn)=>{const d=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=fn(x,y);d.set([v,v,v,255],(y*w+x)*4);}return d;};
 for(const [label,v,issue] of [['dark',16,'low_light'],['white',254,'overexposed'],['flat',128,'low_contrast']])test('vision '+label,()=>{const q=inspectRgba(img(320,240,()=>v),320,240);assert.equal(q.samples,1024);assert.ok(q.issues.includes(issue));assert.ok(captureHint(q));});
 test('normal gradient, no warning',()=>{const q=inspectRgba(img(320,240,x=>Math.round(x*255/319)),320,240);assert.deepEqual(q.issues,[]);assert.equal(captureHint(q),undefined);});
+test('out of focus page is noticed, sharp page is not',()=>{
+  let g=Array.from({length:384*288},(_,i)=>Math.floor(i/384)%24<10&&i%384%14<6?20:235);const at=(x,y)=>g[y*384+x],q=()=>inspectRgba(img(384,288,(x,y)=>Math.floor(at(x,y))),384,288);
+  assert.deepEqual(q().issues,[]);
+  for(let k=0;k<30;k++)g=g.map((v,i)=>{const x=i%384,y=Math.floor(i/384);if(x<1||y<1||x>382||y>286)return v;let s=0;for(let j=-1;j<2;j++)for(let m=-1;m<2;m++)s+=at(x+m,y+j);return s/9;});
+  assert.deepEqual(q().issues,['blurry']);assert.match(captureHint(q()),/desfocada/);
+});
 test('small image warning',()=>assert.ok(inspectRgba(img(100,100,x=>Math.round(x*255/99)),100,100).issues.includes('small_image')));
 test('transparent and malformed images not assessed',()=>{assert.equal(inspectRgba(new Uint8Array(400),10,10).state,'not_assessed');assert.equal(inspectRgba(new Uint8Array(8),100,100).state,'not_assessed');});
 test('canvas unavailable falls back harmlessly',()=>assert.equal(inspectCanvas({width:320,height:240}).state,'not_assessed'));

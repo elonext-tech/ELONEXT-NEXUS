@@ -1,5 +1,95 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.9
+
+Achadas por um laboratório que inventa frases e confere o sentido. Conferidas em teste automático; falta repetir no celular.
+
+- Ordem dita de qualquer jeito: "preciso que você abaixe o som, tá?", "dá um jeito de desligar a lanterna", "aumenta o volume que não tô ouvindo", com erro de digitação, e as mais comuns em espanhol e inglês.
+- "Abre a câmera, aliás, a calculadora" faz o que foi dito por último.
+- Contar que alguém ligou a lanterna, ou perguntar sobre isso, não executa nada.
+- "Resuma: ...", "corrige: ..." e "repita: ..." trabalham o texto e nunca executam o que está nele.
+- Contas contadas em história: quem tinha, ganhou, perdeu, desceu, subiu; troco, divisão e idade. Dão o passo a passo, sem internet.
+- "Se hoje é quinta, que dia é daqui a 10 dias?" responde pela hipótese, não pelo relógio.
+- SMS pode levar o texto pronto. O envio continua sendo o seu toque.
+- Telefone com DDD, sem o +55, também é retirado antes de qualquer pedido sair do celular.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.8
+
+Correções achadas no reteste da 0.23.7 no celular. Conferidas em teste automático; falta repetir no celular.
+
+- Traduzir, resumir e escrever vão direto para a central. Com a busca na internet ligada, o aplicativo pedia antes para procurar o pedido na Wikipédia, com Confirmar e Cancelar.
+- Falar de livros em geral ("quem escreveu...", "quantos livros sobraram") não é mais tomado como pergunta sobre os seus documentos. "Meu livro" e "no livro" continuam só no celular.
+- "Quantos sobraram?" leva junto a frase de antes.
+- "Soletre casa" responde na hora, sem internet.
+- "A capital do Brasil é Buenos Aires?" é corrigida na hora, sem internet.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.7
+
+Correções do que falhou nos testes feitos no celular com a 0.23.4. Conferidas em teste automático; falta repetir no celular.
+
+- Conta em sequência por extenso: "multiplica esse resultado por 3", "divide por 2", "soma 8 nesse resultado".
+- "Responda só a palavra X" e "repita a palavra X" respondem só a palavra, no próprio celular.
+- O que você diz que vale "nesta conversa" é lembrado até a conversa acabar, só na memória do celular.
+- "Explique a frase abra a calculadora" é pergunta, não ordem.
+- Ano bissexto tem 366 dias, e dividir por zero é explicado com clareza.
+- "Abre mensagens" abre o aplicativo Mensagens.
+- "Cria uma lista: ..." e "minhas listas" funcionam.
+- Com a escuta ligada, a voz TITAN sai da memória depois de 5 minutos sem uso, e o reconhecimento de voz depois de 10 minutos sem ouvir ninguém, mesmo com o aplicativo aberto. Voltam quando alguém fala.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.6
+
+- A voz TITAN mantém o tom. O motor sorteava a melodia de cada frase, e uma em cada três saía longe do tom e parecia outra pessoa. Agora cada frase é medida antes de tocar e refeita se fugir. Medido no computador; no celular ainda falta ouvir.
+- Depois que a TITAN começa uma resposta, a voz do celular só assume se ela falhar de verdade ou ficar muito tempo parada.
+- Segunda leitura do pedido: "ei", "aí", "pra mim", letras esticadas, tudo em maiúsculas e dedo que escorrega ("liga a latnerna") não atrapalham mais. Nomes e textos para enviar ficam como você escreveu.
+- "Cancela o alarme" abre o Relógio e diz que o alarme continua marcado. Antes respondia "cancelado" sem cancelar.
+- "mais", "mais ainda" e "menos" logo depois de mexer no volume ou no brilho continuam o ajuste. Antes, "mais" cancelava.
+- Um emoji sozinho não vira pergunta. "Que dia você foi criado" e "q é seu dono" são respondidos sobre o próprio assistente.
+- Conta que não fecha, como vender 3 tendo 1, é avisada em vez de ganhar um resultado inventado.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.5
+
+- WhatsApp: "abre o zap e manda mensagem pro João perguntando se ele já dormiu" vale como um pedido só.
+- "no zap" depois do nome não entra mais no nome da pessoa.
+- A agenda é procurada também pelo som e pelo começo do nome: "Polly" acha Poli, Poly e Pollyana. O nome achado aparece antes do seu sim.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.4
+
+- Ao falar com a NEXUS, o celular pede ao Google uma confirmação de que o aplicativo é o original. Nada do que você diz ou guarda vai junto, e ninguém é bloqueado: por enquanto a central só conta.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.3
+
+- Conversas, memórias, lembretes e anotações ficam num banco cifrado pelo próprio aplicativo, além da criptografia do Android. A passagem acontece sozinha na primeira abertura: o banco cifrado é conferido linha por linha antes de valer, e o antigo só sai depois que o novo abre de novo.
+- A chave fica no cofre do celular e não sai dele. Antes de atualizar, faça uma cópia com frase em Ajustes: é ela que volta se o celular perder a chave.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.2
+
+- Foto borrada: avisa quando a imagem ficou tremida ou fora de foco. Em 200 fotos tremidas de verdade, de um conjunto público, avisou em todas e não acusou nenhuma das 200 nítidas. Muito ruído ou só o centro fora de foco ainda passam.
+- Perguntas sobre os seus documentos: quando eles não trazem a resposta, diz que não encontrou em vez de mostrar outro trecho.
+- "Afirmativo", "concordo", "confirmada", "errada" e "discordo" também valem como sim ou não.
+- O diagnóstico conta quantas vezes o aplicativo fechou sozinho pelo mesmo motivo nas últimas 24 horas.
+- Chaves privadas, tokens e chaves da AWS são escondidos nos registros.
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.1
+
+- Só responde quando é chamado pelo nome. Depois de cada ordem a conversa fecha; vozes da sala, música, vídeo e a própria voz do assistente não abrem outra.
+- Quando ele faz uma pergunta, você responde sem repetir o nome. Fala que não responde à pergunta é ignorada.
+- "Sim", "não", "confirma", "pode mandar", "cancela", "troca a mensagem" e "volta" valem como os botões da tela.
+- Com "Ignorar outras vozes" ligado, o "sim" curto vale na mesma conversa em que a sua voz já foi conferida. Se não deu para conferir, ele pede uma frase inteira ou o toque.
+- "Sai da tela", "fecha", "desaparece", "pode descansar" ou "fica em silêncio": o robô some na hora, para de falar e larga o que estava perguntando. Lembrete, aviso ou resposta atrasada não o trazem de volta.
+- "Desliga o microfone" continua valendo depois de o Android reiniciar a escuta, até você tocar em Retomar.
+- WhatsApp pela voz, opcional, em Ajustes › Privacidade e permissões › Aplicativos conectados: abre a conversa da pessoa certa, aceita apelidos e favoritos, pessoal ou Business. Dois nomes iguais: pergunta uma vez e guarda a sua escolha.
+- Contatos, números e apelidos ficam no celular. A permissão de contatos só é pedida se você ligar, e desligar apaga os apelidos.
+- A mensagem fica escrita na conversa certa e o toque em enviar é seu: o WhatsApp não permite que outro aplicativo envie. O assistente diz "preparada", nunca "enviada".
+
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.0
+
+- Visual novo. Início limpo, com o robô, um botão para falar e um campo para escrever. A barra tem três abas: Início, Conversa e Ajustes.
+- O que ficava em Capacidades está em Ajustes › Recursos. Nenhuma tela saiu; os nomes antigos continuam abrindo o lugar certo.
+- Listas simples no lugar dos cartões, e a resposta da conversa direto na página, ao lado do robô.
+- O assistente passa a se chamar Dante. Quem já escolheu outro nome fica com ele. Elonext, IT, Jarvis e Javis continuam chamando.
+- "Dante" ainda não vem pronto no detector de nomes: onde o celular não o reconhece sozinho, o aplicativo pede três gravações, uma vez.
+- Primeira configuração em três passos. Cidade e clima do "Bom dia" agora ficam em Ajustes › Recursos › Documentos e pesquisa.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.22.5
 
 - GHOST ONE em vidro: a resposta, o rascunho e a confirmação aparecem num painel com o robô, sobre o aplicativo aberto, sem passar de um quinto da altura da tela. O desfoque do fundo só existe onde o Android oferece; nos outros o painel é quase sólido.

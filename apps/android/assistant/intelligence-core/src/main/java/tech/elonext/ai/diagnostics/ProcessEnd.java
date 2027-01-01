@@ -22,6 +22,15 @@ public final class ProcessEnd {
         }
     }
 
+    /** How many of the recorded ends had this reason in the last 24 hours. The count by kind inside a window is that of ACRA's limiter (Apache-2.0, adapted): see THIRD_PARTY_NOTICES.md. */
+    public static int times(int[] reasons, long[] at, int reason, long now) {
+        int n = 0;
+        for (int i = 0; i < reasons.length; i++) if (reasons[i] == reason && at[i] > now - 86_400_000L) n++;
+        return n;
+    }
+    /** Said only when it came back: once is an accident, more is something to fix. */
+    public static String again(int times) { return times < 2 ? "" : " (" + times + " vezes nas últimas 24 horas)"; }
+
     /** What helps in that case; "" when nothing the owner does changes it. */
     public static String advice(int reason) {
         switch (reason) {

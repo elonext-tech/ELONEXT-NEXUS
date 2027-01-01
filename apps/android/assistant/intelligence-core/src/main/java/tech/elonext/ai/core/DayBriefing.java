@@ -142,7 +142,7 @@ public final class DayBriefing {
     /** The name may come at the end ("bom dia, IT"). */
     private String withoutName(String t) {
         String s = t.replaceAll("[,.!?]+", " ").replaceAll("\\s+", " ").trim();
-        List<String> names = new ArrayList<>(Arrays.asList("it", "elonext", "jarvis", "javis", Text.fold(ai.personality().assistantName)));
+        List<String> names = new ArrayList<>(Arrays.asList("dante", "it", "elonext", "jarvis", "javis", Text.fold(ai.personality().assistantName)));
         for (String n : names) if (!n.isEmpty() && s.endsWith(" " + n)) return s.substring(0, s.length() - n.length()).trim();
         return s;
     }

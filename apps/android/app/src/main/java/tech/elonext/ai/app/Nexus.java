@@ -30,7 +30,7 @@ import tech.elonext.nexus.NexusException;
  */
 final class Nexus {
     private static final String ON = "nexus_on", JOINED = "nexus_joined", LAST = "nexus_last";
-    /** Unset until the owner answers the first time; then the choice, changed in Ajustes › Sincronização NEXUS. */
+    /** Unset until the owner answers the first time; then the choice, changed in Ajustes › Conta e NEXUS. */
     static final String SYNCED = "nexus.synced", IMAGES = "nexus_images";
     /** The voice of a request may go to the central to be written down. Off until the owner says yes; asked again for another account. */
     static final String VOICE = "nexus_voice";
@@ -61,7 +61,7 @@ final class Nexus {
         this.core = core;
         tokens = new NexusTokenStore(c);
         answers = new AnswerCache(new File(c.getNoBackupFilesDir(), "nexus"), ANSWERS);
-        client = new NexusClient(BuildConfig.NEXUS_URL, tokens, answers, System::currentTimeMillis).timeouts(CONNECT_MS, READ_MS);
+        client = new NexusClient(BuildConfig.NEXUS_URL, tokens, answers, System::currentTimeMillis).timeouts(CONNECT_MS, READ_MS).proof(AppProof.of(c));
         sync = new NexusSync(core.ai);
         central = new NexusCentral(client, () -> core.prefs.getBoolean(ON, false), e -> { confirmed = false; quietUntil = System.currentTimeMillis() + AGAIN_MS; problem = words(e); });
     }
@@ -82,7 +82,7 @@ final class Nexus {
     /** Asked once, before the first picture. {@code then} runs with either answer. */
     void consent(android.app.Activity a, Runnable then) {
         Ui.dialog(a).setTitle("Enviar a imagem à NEXUS?").setCancelable(false)
-            .setMessage("Para descrever uma imagem, o ELONEXT envia à NEXUS uma cópia reduzida dela, sem local nem dados da câmera. Isso só acontece quando você pergunta sobre uma imagem. A central usa um serviço de inteligência para olhar a imagem e não a guarda. Ler textos e reconhecer o seu rosto continuam só no celular.\n\nDá para mudar depois em Ajustes › Sincronização NEXUS.")
+            .setMessage("Para descrever uma imagem, o ELONEXT envia à NEXUS uma cópia reduzida dela, sem local nem dados da câmera. Isso só acontece quando você pergunta sobre uma imagem. A central usa um serviço de inteligência para olhar a imagem e não a guarda. Ler textos e reconhecer o seu rosto continuam só no celular.\n\nDá para mudar depois em Ajustes › Conta e NEXUS.")
             .setPositiveButton("Permitir", (d, w) -> { allowImages(true); then.run(); })
             .setNegativeButton("Não enviar", (d, w) -> { allowImages(false); then.run(); }).show();
     }
@@ -98,7 +98,7 @@ final class Nexus {
     /** A permission of its own: the one for pictures or for questions does not cover the voice. */
     void consentVoice(android.app.Activity a, Runnable then) {
         Ui.dialog(a).setTitle("Transcrever a sua voz pela NEXUS?").setCancelable(false)
-            .setMessage("Quando nenhum reconhecimento deste celular conseguir ouvir, o ELONEXT envia à NEXUS o áudio do seu pedido, de até 15 segundos, para virar texto. Só vai o que você fala depois de tocar no microfone ou de me chamar, até a conversa fechar. O som do ambiente nunca é enviado.\n\nFica desligado se você não permitir. Dá para mudar em Ajustes › Sincronização NEXUS.")
+            .setMessage("Quando nenhum reconhecimento deste celular conseguir ouvir, o ELONEXT envia à NEXUS o áudio do seu pedido, de até 15 segundos, para virar texto. Só vai o que você fala depois de tocar no microfone ou de me chamar, até a conversa fechar. O som do ambiente nunca é enviado.\n\nFica desligado se você não permitir. Dá para mudar em Ajustes › Conta e NEXUS.")
             .setPositiveButton("Permitir", (d, w) -> { allowVoice(true); then.run(); })
             .setNegativeButton("Não enviar", (d, w) -> { allowVoice(false); then.run(); }).show();
     }
@@ -116,7 +116,7 @@ final class Nexus {
         if (!video && core.voice().recognitionInstalled()) { then.run(); return; }
         if (!connected()) {
             if (video) { a.toast("Sem a NEXUS, leio só o texto que aparece no vídeo."); then.run(); }
-            else Ui.info(a, "Transcrever áudio", "Quem transcreve arquivos é a NEXUS. Conecte em Ajustes › Sincronização NEXUS e tente de novo.");
+            else Ui.info(a, "Transcrever áudio", "Quem transcreve arquivos é a NEXUS. Conecte em Ajustes › Conta e NEXUS e tente de novo.");
             return;
         }
         Ui.dialog(a).setTitle(video ? "Ler o vídeo com a NEXUS?" : "Transcrever pela NEXUS?")
@@ -185,7 +185,7 @@ final class Nexus {
 
     /** What the central says about one picture the owner asked about. Nothing is sent without the owner's permission. Blocks. */
     String look(byte[] picture, String question) throws IOException {
-        if (!images()) throw new Unseen(connected() ? "Não enviei a imagem. Para eu descrever imagens, ligue \"Enviar imagens quando eu pedir\" em Ajustes › Sincronização NEXUS." : "Descrever imagens depende da NEXUS. Conecte à NEXUS em Ajustes.");
+        if (!images()) throw new Unseen(connected() ? "Não enviei a imagem. Para eu descrever imagens, ligue \"Enviar imagens quando eu pedir\" em Ajustes › Conta e NEXUS." : "Descrever imagens depende da NEXUS. Conecte à NEXUS em Ajustes.");
         return see(picture, question);
     }
 
@@ -366,7 +366,7 @@ final class Nexus {
         return x.getMessage();
     }
 
-    // ------------------------------------------------------------------ screen (Ajustes › Sincronização NEXUS)
+    // ------------------------------------------------------------------ screen (Ajustes › Conta e NEXUS)
 
     /** The state, as it is, and the one thing to do about it. In the first setup and in Ajustes. */
     NexusLink card(MainActivity a, LinearLayout to) {
@@ -451,7 +451,7 @@ final class Nexus {
      * phone its own credential, so nothing is asked again. Already connected by an invitation, the account is joined to
      * Google and keeps what was synchronized. Without Google services, the page in the browser stays as the way in.
      */
-    private void google(MainActivity a, boolean link) {
+    void google(MainActivity a, boolean link) {
         if (step() != null) return;
         step(a, NexusLink.CONNECTING);
         core.ioThread.execute(() -> {

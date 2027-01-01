@@ -148,6 +148,30 @@ class SpokenOutputTest {
         o.close();
     }
 
+    /** A slow sentence in the middle is a pause, not someone else finishing the answer. */
+    @Test
+    void onceHeardTheOwnVoiceFinishesTheAnswer() throws Exception {
+        SpeechEngines.Synthesizer tts = new SpeechEngines.Synthesizer() {
+            public String id() { return "teste"; }
+            public int sampleRate() { return 16000; }
+            public float[] synthesize(String text, int id, float speed) {
+                if (text.startsWith("Lenta")) try { Thread.sleep(700); } catch (InterruptedException e) { }
+                float[] x = new float[1600]; Arrays.fill(x, 0.5f); return x;
+            }
+            public void close() { }
+        };
+        List<String> played = Collections.synchronizedList(new ArrayList<>());
+        SpeechOutput.Player player = new SpeechOutput.Player() { public void play(float[] pcm, int rate) { played.add("som"); } public void pause(int ms) { } public void stop() { } };
+        Phone p = new Phone();
+        UtteranceOutput spare = new UtteranceOutput(p, new SpeechOutput.Listener() { });
+        BackedOutput o = new BackedOutput(tts, player, new SpeechOutput.Listener() { }, () -> spare, w -> { }, 150);
+        long g = o.begin();
+        o.enqueue(g, chunk("Boa.")); o.enqueue(g, chunk("Lenta."));
+        until(() -> played.size() == 2);
+        assertEquals(0, p.texts.size());
+        o.close();
+    }
+
     /** The watcher decided it was late, and then the sound came or the sentence failed: never two voices, never a lost sentence. */
     @Test
     void theHandOverLooksAgainBeforeTakingTheAnswer() throws Exception {

@@ -34,7 +34,7 @@ public final class MathSolver {
         String[][] m = {{"²", "^2"}, {"³", "^3"}, {"½", " 1/2"}, {"¼", " 1/4"}, {"¾", " 3/4"}, {"⅓", " 1/3"}, {"⅔", " 2/3"}, {"×", " * "}, {"·", " * "}, {"÷", " / "},
             {"−", "-"}, {"–", "-"}, {"√", " raiz quadrada de "}, {"π", " pi "}};
         for (String[] p : m) s = s.replace(p[0], p[1]);
-        return s;
+        return s.replaceAll(" {2,}", " ");
     }
 
     private static final Pattern HALF_YEAR = Pattern.compile("\\b(\\d+|um) anos? e meio\\b");
@@ -49,7 +49,7 @@ public final class MathSolver {
     /** Digits, dotted decimals, "%" and one space between words, from normalized text. */
     static String prepare(String normalized) {
         if (normalized.indexOf('=') >= 0 || normalized.contains("igual a")) normalized = normalized.replaceAll("(?<=[\\p{L}\\d])[,;] (?=[^,;]*(?:=|igual a))", " e ");   // two equations
-        String t = Entities.digits(normalized.replaceAll("\\bpor ?cento\\b", "%").replace(" virgula ", " , ").replaceAll("(?<=\\D),(?=\\s)", " ; "));
+        String t = Entities.digits(normalized.replaceAll("\\bpor ?cento\\b", "%").replaceAll("\\bsomad[oa] (?:a|ao|com) (?=\\d)", "mais ").replace(" virgula ", " , ").replaceAll("(?<=\\D),(?=\\s)", " ; "));
         t = t.replaceAll("(\\d) (?:;|,) ((?:0 )*\\d+)(?= ?%| [a-z]|$)", "$1 , $2");
         Matcher d = Pattern.compile("(\\d+) , ((?:0 )*\\d+)").matcher(t);
         StringBuffer b = new StringBuffer();
@@ -93,7 +93,7 @@ public final class MathSolver {
             String plain = t.replaceAll("(?: (?:da|e|fica|sao))?(?: quanto)? (?:em|na forma) (?:numero )?decimal$", "");
             if (!plain.equals(t) && t.contains("quanto") && !plain.matches(".*[a-z] \\d+/\\d+$") && (a = fractions(plain)) != null) return a;
             if ((a = equations(t)) != null || (a = divisors(t)) != null || (a = geometry(t)) != null || (a = interest(t)) != null
-                || (a = percent(t)) != null || (a = proportion(t)) != null || (a = comparison(t)) != null || (a = fractions(t)) != null || (a = statistics(t)) != null || (a = EverydayMath.solve(t)) != null || (a = QuantityMath.solve(normalized.matches(".*\\b(?:da|e|fica|vale|sao) quanto\\W*") ? t + " da quanto" : t)) != null || (a = LedgerMath.solve(normalized.matches(".*\\b(?:da|e|fica|vale|sao) quanto\\W*") ? t + " da quanto" : t)) != null) return a;
+                || (a = percent(t)) != null || (a = proportion(t)) != null || (a = comparison(t)) != null || (a = fractions(t)) != null || (a = statistics(t)) != null || (a = LedgerMath.stock(t)) != null || (a = EverydayMath.solve(t)) != null || (a = QuantityMath.solve(normalized.matches(".*\\b(?:da|e|fica|vale|sao) quanto\\W*") ? t + " da quanto" : t)) != null || (a = LedgerMath.solve(normalized.matches(".*\\b(?:da|e|fica|vale|sao) quanto\\W*") ? t + " da quanto" : t)) != null) return a;
         } catch (ArithmeticException | NumberFormatException e) {
             return null;
         }

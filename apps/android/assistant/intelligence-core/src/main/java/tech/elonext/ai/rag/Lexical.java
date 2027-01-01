@@ -16,7 +16,10 @@ public final class Lexical {
     private static final Set<String> STOP = new HashSet<>(Arrays.asList((
         "a o as os de do da dos das um uma uns umas e em no na nos nas para pra por com que qual quais quem como onde quando " +
         "meu minha meus minhas seu sua seus suas eu voce me te se ao aos isso esse essa este esta foi ser sao era tem ter ha " +
-        "the of to and in is are what which who how me my your it this that sobre mais muito ja nao sim ou").split(" ")));
+        "the of to and in is are what which who how me my your it this that sobre mais muito ja nao sim ou " +
+        // The rest of a question: how it is asked, not what it is about.
+        "quanto quanta quantos quantas porque pelo pela pelos pelas ate depois antes mesmo so tambem entre sem estou esta estao estava somos sou " +
+        "posso pode podem poder devo deve devem preciso precisa precisam quero quer faco faz fazer fazem vou vai vao tenho temos ele ela eles elas").split(" ")));
 
     /** FTS4 MATCH expression for a free-text query, or null when it has no searchable term. */
     public static String matchQuery(String text) {
@@ -44,7 +47,7 @@ public final class Lexical {
         List<Hit> hits = new ArrayList<>();
         for (Db.Row r : db.query("SELECT docid, matchinfo(" + ftsTable + ", 'pcnalx') AS mi FROM " + ftsTable + " WHERE " + ftsTable + " MATCH ? LIMIT 5000", match)) {
             byte[] mi = r.blob("mi");
-            hits.add(new Hit(r.num("docid"), bm25(mi), matched(mi), phrases(mi)));
+            hits.add(new Hit(r.num("docid"), bm25(mi), matched(mi), phrases(mi), weight(mi)));
         }
         hits.sort((x, y) -> Double.compare(y.score, x.score));
         return hits.size() > limit ? new ArrayList<>(hits.subList(0, limit)) : hits;
@@ -52,7 +55,10 @@ public final class Lexical {
 
     public static final class Hit {
         public final long id; public final double score; public final int matched, terms;
-        public Hit(long id, double score, int matched, int terms) { this.id = id; this.score = score; this.matched = matched; this.terms = terms; }
+        /** Share of the question's rarity found here: a word nobody wrote in the library ("brigadeiro") weighs more than a common one. */
+        public final double weight;
+        public Hit(long id, double score, int matched, int terms) { this(id, score, matched, terms, 1); }
+        Hit(long id, double score, int matched, int terms, double weight) { this.id = id; this.score = score; this.matched = matched; this.terms = terms; this.weight = weight; }
         /** Relevance gate independent of collection size: at least 2/3 of the query terms present (all of them for 1–2 terms). */
         public boolean covers() { return covers(0.67); }
         /** Looser gate for context retrieval (evidence goes to the model as labelled data, not as the answer). */
@@ -66,7 +72,7 @@ public final class Lexical {
         List<Hit> hits = new ArrayList<>();
         for (Db.Row r : db.query("SELECT docid, matchinfo(" + ftsTable + ", 'pcnalx') AS mi FROM " + ftsTable + " WHERE " + ftsTable + " MATCH ? LIMIT 2000", match)) {
             byte[] mi = r.blob("mi");
-            hits.add(new Hit(r.num("docid"), bm25(mi), matched(mi), phrases(mi)));
+            hits.add(new Hit(r.num("docid"), bm25(mi), matched(mi), phrases(mi), weight(mi)));
         }
         hits.sort((x, y) -> Double.compare(y.score, x.score));
         return hits.size() > limit ? new ArrayList<>(hits.subList(0, limit)) : hits;
@@ -82,6 +88,20 @@ public final class Lexical {
             for (int col = 0; col < c; col++) if (b.get(3 + 2 * c + 3 * (col + ph * c)) > 0) { n++; break; }
         }
         return n;
+    }
+
+    /** Inverse document frequency of the query phrases present in this row over that of all of them. As if there were 100 rows more: in a
+     * library of one or three documents every word in them would look common, and the right one would be refused. */
+    static double weight(byte[] blob) {
+        IntBuffer b = ByteBuffer.wrap(blob).order(ByteOrder.nativeOrder()).asIntBuffer();
+        int p = b.get(0), c = b.get(1); double n = (b.get(2) & 0xffffffffL) + 100, in = 0, all = 0;
+        for (int ph = 0; ph < p; ph++) {
+            int df = 0; boolean here = false;
+            for (int col = 0; col < c; col++) { int at = 3 + 2 * c + 3 * (col + ph * c); df = Math.max(df, b.get(at + 2)); here |= b.get(at) > 0; }
+            double idf = Math.log((n - df + 0.5) / (df + 0.5) + 1.0);
+            all += idf; if (here) in += idf;
+        }
+        return all == 0 ? 1 : in / all;
     }
 
     static double bm25(byte[] blob) {

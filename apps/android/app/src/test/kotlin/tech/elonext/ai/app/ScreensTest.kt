@@ -44,6 +44,44 @@ class ScreensTest {
         }
     }
 
+    /**
+     * What TextContrastCheck and SpeakableTextPresentCheck of Google's Accessibility Test Framework (Apache-2.0) look for, adapted
+     * to the views themselves, without the library: see THIRD_PARTY_NOTICES.md. The background is the commonest colour drawn behind
+     * the words. TalkBack itself was not used.
+     */
+    @Test fun everyControlHasANameAndEveryTextCanBeRead() {
+        val app = RuntimeEnvironment.getApplication()
+        app.applicationInfo.nativeLibraryDir = app.cacheDir.path
+        app.getSharedPreferences("elonext", 0).edit().putBoolean("setup_done", true).commit()
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val silent = sortedSetOf<String>(); val faint = sortedSetOf<String>(); var seen = 0
+        for (s in Navigation.screens().distinct()) {
+            a.show(s)
+            repeat(6) { Thread.sleep(40); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
+            val root = a.window.decorView
+            val b = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888); root.draw(Canvas(b))
+            each(root) { v ->
+                if (v.isClickable && v.contentDescription.isNullOrBlank() && texts(v).isEmpty() && (v as? android.widget.EditText)?.hint.isNullOrBlank()) silent += "$s: ${v.javaClass.simpleName}"
+                if (v is android.widget.TextView && v.text.isNotBlank() && v.isEnabled) contrast(v, b)?.let { seen++; if (it < (if (large(v)) 3.0 else 4.5) - 0.01) faint += "$s: \"${v.text.toString().take(40)}\" %.2f".format(java.util.Locale.ROOT, it) }
+            }
+            b.recycle()
+        }
+        assertTrue("só $seen textos medidos", seen > 100)
+        assertEquals("controles sem nome", emptySet<String>(), silent)
+        assertEquals("textos apagados", emptySet<String>(), faint)
+    }
+
+    private fun each(v: View, f: (View) -> Unit) { if (v.visibility != View.VISIBLE || v.alpha < 1f) return; f(v); if (v is ViewGroup) for (i in 0 until v.childCount) each(v.getChildAt(i), f) }
+    private fun large(t: android.widget.TextView): Boolean { val dp = t.textSize / t.resources.displayMetrics.density; return dp >= 18f || dp >= 14f && t.typeface?.isBold == true }
+    private fun contrast(t: android.widget.TextView, b: Bitmap): Double? {
+        val at = android.graphics.Rect()
+        if (!t.getGlobalVisibleRect(at) || at.width() < 8 || at.height() < 8 || at.right > b.width || at.bottom > b.height) return null
+        val px = IntArray(at.width() * at.height()); b.getPixels(px, 0, at.width(), at.left, at.top, at.width(), at.height())
+        val back = px.toList().groupingBy { it }.eachCount().maxBy { it.value }.key
+        val fore = androidx.core.graphics.ColorUtils.compositeColors(t.currentTextColor, back or 0xFF000000.toInt())
+        return androidx.core.graphics.ColorUtils.calculateContrast(fore, back or 0xFF000000.toInt())
+    }
+
     /** A long category name shrinks in the bar instead of losing letters, and the next short one is back to full size. */
     @Test fun theBarNeverCutsATitle() = titlesFit(20f)
 
@@ -82,24 +120,22 @@ class ScreensTest {
         fun tap(name: String) { settle(); val v = clickable(a.window.decorView, name); assertTrue("falta $name em ${texts(a.window.decorView)}", v != null); v!!.performClick(); settle() }
         fun type(hint: String, t: String) { settle(); val e = fields(a.window.decorView).first { it.hint.toString().startsWith(hint) }; e.setText(t) }
         val core0 = Core.get(app)
-        settle(); picture(a.window.decorView, "p1"); tap("Continuar")
-        type("Como devo", "Ana"); type("Que nome", "Lia"); type("Palavras", "assistente"); type("senhor", "chefe, minha rainha"); picture(a.window.decorView, "p2"); tap("Continuar")
-        assertTrue("só uma voz, e a do celular não se chama TITAN", texts(a.window.decorView).none { "NOVA" in it || "ATLAS" in it || "LUNA" in it || it == "TITAN" }); assertTrue(texts(a.window.decorView).any { "voz do celular" in it })
-        tap("Rápida"); assertTrue("responde em voz alta sem ninguém ligar", core0.voice().spokenAnswers()); picture(a.window.decorView, "p3"); tap("Continuar")
-        tap("Do meu jeito"); tap("Formal"); tap("Curto"); picture(a.window.decorView, "p4"); tap("Continuar")
-        type("Sua cidade", "Recife"); tap("Clima e notícias no \"Bom dia\""); picture(a.window.decorView, "p5"); tap("Continuar")
-        picture(a.window.decorView, "p6"); tap("Concluir")
+        settle(); picture(a.window.decorView, "p1"); assertTrue(texts(a.window.decorView).contains("Olá, eu sou Dante.")); tap("Continuar sem conectar")
+        picture(a.window.decorView, "p2"); for (t in listOf("Microfone", "Notificações", "Exibir sobre outros apps", "Segundo plano")) assertTrue(t, t in texts(a.window.decorView))
+        tap("Continuar"); picture(a.window.decorView, "p3")
+        val hears = core0.voice().howCalled("Dante").isNotEmpty()
+        assertEquals("promete um nome que não ouve", hears, texts(a.window.decorView).any { it.startsWith("Diga “Dante”") }); assertTrue((if (hears) "Testar chamado" else "Gravar “Dante”") in texts(a.window.decorView))
+        tap("Concluir sem ativar")
+        assertTrue(prefs.getBoolean("setup_done", false)); assertTrue("DANTE" in texts(a.window.decorView)); assertTrue("responde em voz alta sem ninguém ligar", core0.voice().spokenAnswers())
+        // The details left the first run and stayed where they always were.
+        a.show("Personalidade"); type("Nome do assistente", "Lia"); type("Como me chamar", "Ana"); type("Tratamentos", "chefe, minha rainha"); tap("Salvar personalidade")
+        a.show("Pesquisa online"); type("Sua cidade", "Recife"); tap("Salvar cidade"); tap("Clima e notícias no \"Bom dia\"")
         val core = Core.get(a)
         assertEquals("Ana", core.ai.personality().ownerTreatment)
         assertEquals("Lia", core.ai.personality().assistantName)
-        assertEquals(2, core.ai.personality().formality)
-        assertEquals(0, core.ai.personality().length)
-        assertEquals(tech.elonext.ai.context.Personality.Profile.CUSTOM, core.ai.personality().profile)
         assertEquals(listOf("chefe", "minha rainha"), core.ai.personality().treatments)
         assertEquals("Recife", core.ai.day.city()); assertTrue(core.ai.day.online())
-        assertEquals("o nome dado também acorda", "Lia, assistente", prefs.getString("voice_wake", null))
-        assertEquals(1.2f, prefs.getFloat("voice_speed", 1f), 0.001f)
-        assertTrue(prefs.getBoolean("voice_speak", false))
+        assertEquals("o nome dado também acorda", "Lia, Dante, Elonext, IT, Jarvis, Javis", prefs.getString("voice_wake", null))
         assertTrue(prefs.getBoolean("setup_done", false))
         // The backup carries these choices to another phone, and never changes what was already chosen there.
         val copy = Personal.pack(core, tech.elonext.ai.memory.Backup(core.ai).exportJson())
@@ -112,26 +148,20 @@ class ScreensTest {
         prefs.edit().putBoolean("setup_done", true).commit()
     }
 
-    /** Going back, or out to a permission screen, neither loses what was typed nor leaves the setup behind. */
-    @Test fun theSetupKeepsWhatWasTypedWhenLeft() {
+    /** Going back, or out to a permission screen, never leaves the setup behind. */
+    @Test fun theSetupStaysInItsStepWhenLeft() {
         val app = RuntimeEnvironment.getApplication()
         app.applicationInfo.nativeLibraryDir = app.cacheDir.path
         val core = Core.get(app)
         core.prefs.edit().clear().commit()
-        core.ai.setPersonality(tech.elonext.ai.context.Personality())
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         fun settle() = repeat(4) { Thread.sleep(40); shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300)) }
         fun tap(name: String) { settle(); val v = clickable(a.window.decorView, name); assertTrue("falta $name em ${texts(a.window.decorView)}", v != null); v!!.performClick(); settle() }
-        fun type(hint: String, t: String) { settle(); fields(a.window.decorView).first { it.hint.toString().startsWith(hint) }.setText(t) }
-        tap("Continuar"); type("Como devo", "Ana"); tap("Voltar")
-        assertEquals("Ana", core.ai.personality().ownerTreatment)
-        assertTrue("nada imposto", core.ai.personality().treatments.isEmpty())
+        tap("Continuar sem conectar"); tap("Voltar"); tap("Continuar sem conectar")
         assertEquals("sem nome novo, as palavras não mudam", tech.elonext.ai.voice.WakeWord.names(null), tech.elonext.ai.voice.WakeWord.names(core.prefs.getString("voice_wake", null)))
-        tap("Continuar"); tap("Continuar"); tap("Continuar"); tap("Continuar")
-        type("Sua cidade", "Recife"); tap("Ver permissões")
-        assertEquals("Recife", core.ai.day.city())
+        tap("Configurar outros acessos")
         a.onBackPressed(); settle()
-        assertTrue("volta ao mesmo passo: ${texts(a.window.decorView)}", texts(a.window.decorView).contains("Passo 5 de 6"))
+        assertTrue("volta ao mesmo passo: ${texts(a.window.decorView)}", texts(a.window.decorView).contains("Autorize o necessário."))
         core.prefs.edit().putBoolean("setup_done", true).commit()
     }
 
