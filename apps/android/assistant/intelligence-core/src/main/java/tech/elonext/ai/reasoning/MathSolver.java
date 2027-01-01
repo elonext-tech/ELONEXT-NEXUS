@@ -55,7 +55,7 @@ public final class MathSolver {
         StringBuffer b = new StringBuffer();
         while (d.find()) d.appendReplacement(b, d.group(1) + "." + d.group(2).replace(" ", ""));
         t = Entities.plainNumbers(d.appendTail(b).toString());
-        t = t.replaceAll("(?<!\\bas |\\ba )\\b(\\d+) (horas?|dias?|semanas?|minutos?|quilos?|kg|litros?|metros?|km|quilometros?|toneladas?|xicaras?|copos?|duzias?|pacotes?) e mei[ao]\\b", "$1.5 $2");
+        t = t.replaceAll("(?<!\\bas |\\ba )\\b(\\d+) (horas?|dias?|semanas?|minutos?|quilos?|kilos?|kg|litros?|metros?|km|quilometros?|toneladas?|xicaras?|copos?|duzias?|pacotes?) e mei[ao]\\b", "$1.5 $2");
         if (HALF_YEAR.matcher(t).find()) t = halfYears(t);
         // "…= 31, x vale quanto" asks; left there, the "x" would become a factor of the 31.
         if (t.indexOf('=') >= 0) t = t.replaceAll("[?!;]", " ").trim().replaceAll("[ ,]+(?:(?:e|entao|ai|o|valor|de|do) )*[xy] (?:vale|e|da|fica|sera|seria)(?: igual a)? (?:quanto|que valor|qual)(?: (?:mesmo|entao|por favor|para mim|mano|ai))*$", "");

@@ -867,6 +867,7 @@ public final class Intelligence implements AutoCloseable {
             if (given != null) return given;
             String order = tech.elonext.ai.language.PlainOrder.of(original);
             if (order != null) original = order;
+            else if (deviceExec != null && deniedOrder(original)) return reply(req, t0, Response.Route.RULE, "Tudo bem, não vou fazer isso.", Intents.DEVICE, 1, null, null);
             if (!tech.elonext.ai.language.SaidOrders.skips(original) || openTasks.unfinished().isEmpty()) original = tech.elonext.ai.language.SaidOrders.canonical(original);
         }
         if (req.owner()) {
@@ -996,6 +997,7 @@ public final class Intelligence implements AutoCloseable {
         if (visual != null) return visual;
         Response video = videoQuestion(req, t0, norm);
         if (video != null) return video;
+        if (tech.elonext.ai.agent.ReminderWords.denied(original)) return reply(req, t0, Response.Route.RULE, "Certo, não criei lembrete nenhum. Os que já existem continuam: para tirar um, diga \"cancela o lembrete\" e qual é.", Intents.REMINDER, 1, null, null);
         Matcher remindThat = REMIND_THAT.matcher(norm);
         if (remindThat.matches()) {
             boolean pointed = norm.matches(".*\\b(?:disso|disto|daquilo|dessa|desse|isso)\\b.*");
@@ -1482,7 +1484,7 @@ public final class Intelligence implements AutoCloseable {
     private static final Pattern PLAIN_ACT = Pattern.compile("(?:muito )?obrigad[oa]|valeu|bom dia|boa tarde|boa noite|tudo bem|tchau|ate (?:mais|logo|amanha)|(?:me lembra|lembra que|esquece (?:minha|meu|que)|anota) \\S.*|quais (?:sao )?(?:os )?meus lembretes");
 
     /** An alarm already set belongs to the clock of the phone: Android gives no way to take it out from here, and saying "cancelado" would make someone trust it. */
-    private static final Pattern ALARM_OFF = Pattern.compile("(?:cancela|cancelar|cancele|desmarca|desmarcar|tira|tirar|remove|remover|exclui|excluir|apaga|apagar) (?:o |os |meu |meus |esse |todos os )?(?:alarmes?|despertador|timer|temporizador)(?: (?:de|das|da|do) [a-z0-9 :]{1,24})?");
+    private static final Pattern ALARM_OFF = Pattern.compile("(?:cancela|cancelar|cancele|desliga|desligar|desligue|desativa|desativar|desative|desmarca|desmarcar|tira|tirar|remove|remover|exclui|excluir|apaga|apagar) (?:o |os |meu |meus |esse |todos os )?(?:alarmes?|despertador|timer|temporizador)(?: (?:de|das|da|do) [a-z0-9 :]{1,24})?");
 
     /** How exactly this text is known, without doing anything: 2 by one of the rules, 1 as an app to open whose name may be wrong, 0 when it would be a guess. */
     private int sure(String said) {
@@ -1532,6 +1534,15 @@ public final class Intelligence implements AutoCloseable {
     /** Names what to cancel, or what not to do: "cancelado" would tell something that did not happen. */
     private static final Pattern CANCEL_ONE = Pattern.compile("(?:cancela|cancelar|cancele|desmarca|desmarque) (?:o|a|os|as|meu|minha|meus|minhas) (?!(?:pedido|acao|comando|resposta|que)\\b).+"),
         NOT_THAT = Pattern.compile("nao (?!precisa|quero|era|e\\b|obrigad).+ .+");
+
+    /** "não liga a lanterna", "não abre o zap não": an order known here, with a "não" before it. With a comma it corrects something, and is not this. */
+    private boolean deniedOrder(String original) {
+        Matcher m = Pattern.compile("^(?:nao|nunca) ([a-z0-9 ]{4,60}?)(?: nao)?[ .!]*$").matcher(Text.foldSameLength(original.trim()));
+        if (!m.matches()) return false;
+        String rest = tech.elonext.ai.language.PlainOrder.of(m.group(1));
+        DeviceCommands.Command c = DeviceCommands.parse(rest == null ? normalizer.normalize(m.group(1)) : normalizer.normalize(rest));
+        return c != null && (c.kind != DeviceCommands.Kind.OPEN_APP || DeviceCommands.matchApp(c.arg("app"), deviceExec.launchableApps()).found());
+    }
 
     /** Asked to be quiet: said in one breath, without pretending that something was undone. */
     private static String cancelled(String said) {
@@ -2737,7 +2748,7 @@ public final class Intelligence implements AutoCloseable {
         UnitConverter.Result conv = UnitConverter.convert(norm);
         if (conv != null) return reply(req, t0, Response.Route.TOOL, conv.formatted() + ".", Intents.CONVERT, 1, null, Collections.singletonList("units.convert"));
         String sums = normalizer.normalize(MathSolver.readable(original));     // "÷" and "×" are lost in norm
-        if (Intents.MATH.equals(intent) || sums.matches(".*\\d.*[+\\-*/^x].*\\d.*|.*\\b(raiz|elevado|fatorial|por cento|ao cubo|ao quadrado|divid[aeo]\\w*|multipli\\w+|vezes|mais|menos|soma\\w*|subtra\\w+)\\b.*")) {
+        if (Intents.MATH.equals(intent) || sums.matches(".*\\d.*[+\\-*/^x].*\\d.*|.*\\b(raiz|elevado|fatorial|por cento|ao cubo|ao quadrado|dobro|triplo|divid[aeo]\\w*|multipli\\w+|vezes|mais|menos|soma\\w*|subtra\\w+)\\b.*")) {
             String expr = MathEngine.toExpression(sums);
             if (expr == null) { String core = MathSolver.withoutChatter(MathSolver.readable(original)); if (core != null) expr = MathEngine.toExpression(normalizer.normalize(core)); }
             if (expr != null && !expr.matches(".*[+\\-*/^]\\s*$")) {
@@ -2875,7 +2886,7 @@ public final class Intelligence implements AutoCloseable {
         }
         // "quais as leis de Newton?" is never an order to create a reminder, whatever the classifier says.
         boolean plainQuestion = QUESTION.matcher(norm).matches() && !norm.matches(".*\\b(?:lembr|avis)\\w*.*");
-        if (Intents.REMINDER.equals(intent) && conf >= 0.4 && !plainQuestion || looksLikeReminder(norm)) {
+        if (Intents.REMINDER.equals(intent) && conf >= 0.4 && !plainQuestion && !tech.elonext.ai.agent.ReminderWords.remembering(norm) || looksLikeReminder(norm)) {
             if (!req.can(Request.REMINDERS)) return denied(req, t0, "ler ou criar lembretes");
             if (norm.matches(".*\\b(meus lembretes|lista de lembretes|quais lembretes|lembretes pendentes)\\b.*")) {
                 List<Reminders.Item> items = reminders.pending();
@@ -2907,7 +2918,7 @@ public final class Intelligence implements AutoCloseable {
             String who = personality.ownerTreatment.isEmpty() ? "" : ", " + personality.ownerTreatment;
             return reply(req, t0, Response.Route.RULE, g + who + "! Em que posso ajudar?", intent, conf, null, null);
         }
-        if (Intents.THANKS.equals(intent) && conf >= 0.5 && norm.split(" ").length <= 5)
+        if (Intents.THANKS.equals(intent) && conf >= 0.5 && !norm.matches("(?:como|o que|que|qual|por que|traduz\\w*|diz|fala|escreve) .*") && norm.split(" ").length <= 5)
             return reply(req, t0, Response.Route.RULE, "Por nada! Estou por aqui.", intent, conf, null, null);
         if (req.owner() && (Intents.FEEDBACK_BAD.equals(intent) || Intents.FEEDBACK_GOOD.equals(intent)) && conf >= 0.5 && norm.split(" ").length <= 6 && lastExperience > 0) {
             boolean good = Intents.FEEDBACK_GOOD.equals(intent);

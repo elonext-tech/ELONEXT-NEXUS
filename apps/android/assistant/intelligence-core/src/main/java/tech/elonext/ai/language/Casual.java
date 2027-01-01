@@ -23,10 +23,25 @@ public final class Casual {
     private static final Pattern ASKS = Pattern.compile(".*\\b(?:como|quando|quem|qual|quantos?|quantas?|onde|sozinh[oa]|sempre|se|nao|nunca)\\b.*");
     private static final Pattern AGREED = Pattern.compile("(?<= (?:para|pra) mim)[ ,]+(?:ta|ta bom|ok|viu)[ ?!.]*$");
 
+    /** Speech drops the plural of the thing and keeps it in the word before: "quais lembrete eu tenho", "lê minhas notificação". */
+    private static final Pattern PLURAL = Pattern.compile("^(?:\\S+ ){0,2}?(?:quais|quantos|quantas|minhas|meus)(?: sao| e)?(?: os| as)?(?: meus| minhas)?(?: ultimas| ultimos| novas| novos)? (notificacao|anotacao|lembrete|mensagem|nota|lista|alarme|compromisso|tarefa|rotina|memoria)(?= |[?.!]*$)");
+    private static String plural(String said) {
+        Matcher m = PLURAL.matcher(Text.foldSameLength(said));
+        if (!m.find()) return said;
+        String w = m.group(1), many = w.endsWith("ao") ? w.substring(0, w.length() - 2) + "oes" : w.endsWith("m") ? w.substring(0, w.length() - 1) + "ns" : w + "s";
+        return said.substring(0, m.start(1)) + many + said.substring(m.end(1));
+    }
+
+    /** One order for two things of the phone: "liga a lanterna e o bluetooth" is "liga a lanterna e liga o bluetooth". */
+    private static final Pattern BOTH = Pattern.compile("^(lig[ae]|deslig[ae]|ativ[ae]|desativ[ae]) ((?:o|a) (?:lanterna|wi ?-?fi|bluetooth|internet|dados moveis|som|modo aviao|nfc|localizacao|gps)) e (?:depois |tambem )?(?=(?:o|a) (?:lanterna|wi ?-?fi|bluetooth|internet|dados moveis|som|modo aviao|nfc|localizacao|gps)[ .!]*$)");
+
     /** The request without the talk around it, case and accents kept; the same text when there is nothing safe to leave out. */
     public static String core(String said) {
         String f = Text.foldSameLength(said);
         if (said.length() > 160 || f.indexOf('\n') >= 0) return said;
+        said = plural(said); f = Text.foldSameLength(said);
+        Matcher both = BOTH.matcher(f);
+        if (both.find()) { said = said.substring(0, both.end()) + both.group(1) + " " + said.substring(both.end()); f = Text.foldSameLength(said); }
         String out = said;
         Matcher t = TAIL.matcher(f);
         if (!DICTATED.matcher(f).matches() && t.find()) {

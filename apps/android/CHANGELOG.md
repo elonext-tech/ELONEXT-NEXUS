@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.11
+
+Conferidas em teste automático; falta repetir no celular.
+
+- "Não me lembra de nada hoje" e "não me lembro do nome dele" não criam mais lembrete.
+- "Não liga a lanterna" é respondido na hora, sem ir à central.
+- Plural falado ("quais lembrete eu tenho"), duas coisas numa ordem ("liga a lanterna e o bluetooth"), "qual o dobro de 37" e "2 kilos e meio".
+- "O que eu anotei sobre leite" procura nas anotações do aparelho.
+- "Tô sem internet?", "bota o modo escuro" e "mostra meus alarmes" usam o que o celular já tem.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.10
 
 Conferidas em teste automático; falta repetir no celular.

@@ -75,11 +75,18 @@ public final class PlainOrder {
     private static final Pattern WAY = Pattern.compile("^(?:da|de|dar) (?:um )?jeito de (?=[a-z]+r\\b)");
     private static final Pattern SECOND_THOUGHT = Pattern.compile("^.+? (?:alias|quer dizer|ou melhor|minto|opa|pera(?: ai)?) ((?!nao\\b|deixa\\b|esquece\\b|cancela\\b|so\\b|quando\\b|se\\b).+)$"), REASON = Pattern.compile(" (?:que|porque|pq|pois|ja que|senao|pra eu|para eu) (?!horas|dia).+$");
 
+    /** What the phone answers or shows by something it already has: the connection, the screen settings (Android lets no application switch the dark theme) and its own Clock. */
+    private static final Object[][] THERE = {
+        {Pattern.compile("(?:eu )?(?:to|estou|tou|ta|esta|estamos|fiquei) sem (?:internet|conexao|rede|sinal|wi ?fi)|(?:a )?(?:internet|conexao) (?:caiu|ta funcionando|esta funcionando|ta fora|esta fora)"), "estou com internet?"},
+        {Pattern.compile("(?:lig[ae]r?|ativ[ae]r?|desativ[ae]r?|deslig[ae]r?|tir[ae]r?|bot[ae]r?|poe|ponha|por|coloc[ae]r?|coloque|mud[ae]r? (?:para|pra)) (?:no |o )?(?:modo|tema) (?:escuro|noturno|dark|claro)(?: (?:do|no) (?:celular|aparelho|telefone))?"), "abre as configurações de tela"},
+        {Pattern.compile("(?:mostra|mostrar|ver|ve|lista|listar|quais(?: sao)?|que)(?: os)?(?: meus)? (?:alarmes?|despertador(?:es)?)(?: (?:que )?(?:eu )?(?:tenho|ativos?|marcados?|estao ligados|tem))?"), "abre o relógio"} };
+
     private static String read(String t) {
         Matcher m;
         t = spelled(t);
         for (String[] w : SAID_AS) t = t.replaceFirst(w[0], w[1]);
         if (t.matches("paus[ae](?: ai)?")) return "pausa a música";
+        for (Object[] e : THERE) if (((Pattern) e[0]).matcher(t).matches()) return (String) e[1];
         int cut = t.indexOf(' ');
         String verb = cut < 0 ? null : VERB.get(t.substring(0, cut)), thing = cut < 0 ? "" : t.substring(cut + 1).replaceFirst("^(?:ai|para mim|pra mim|logo) ", "");
         if (verb == null) return null;

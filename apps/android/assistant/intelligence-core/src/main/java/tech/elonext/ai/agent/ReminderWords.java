@@ -22,6 +22,13 @@ public final class ReminderWords {
     private static final Pattern OTHER = Pattern.compile("\\b(?:todo dia \\d|todos os dias \\d|todo mes|todos os meses|mensalmente|toda semana|todas as semanas|semanalmente|todo ano|todos os anos|(?:a )?cada (?:\\d+|uma?|duas|dois|tres|quatro|cinco|seis|sete|oito|dez|doze|quinze|vinte|trinta|meia)?\\s?(?:minutos?|horas?|dias?|semanas?|mes|meses)|de \\S+ em \\S+ (?:minutos|horas|dias|semanas|meses)|toda hora)\\b"
         + "|\\b(?:toda|todo|todas as|todos os) " + DAY + "(?:,| e) (?:toda |todo |de |na |no )?" + DAY + "(?= |,|$)");
 
+    /** "não me lembra de nada hoje": the contrary of an order. "não, me lembra às 10" corrects and "não esquece de me lembrar" asks, so neither is here. */
+    private static final Pattern DENIED = Pattern.compile("^(?:por favor )?(?:nao|nunca)(?: (?:precisa|precisava|quero|queria|e|para|pra|que|voce|vc|mais|de|nunca|mesmo)){0,4} (?:me )?(?:lembr(?:a|e|ar|es)|avis(?:a|e|ar|es))(?: me)?(?: mais)?(?: (?!se\\b|de (?:mim|voce|ti|nos)$).*)?$");
+    /** "não me lembro do nome dele", "não me lembra se eu já contei": somebody telling what is in their own memory. It asks for no reminder, however much it sounds like one. */
+    private static final Pattern MEMORY = Pattern.compile("^(?!.*\\b(?:lembretes?|me (?:lembr[ae]|lembrar|avis[ae]|avisar) (?!se\\b))).*\\b(?:lembro|lembrei|lembrava|lembramos|lembrou|lembra se|nao lembra)\\b.*");
+    public static boolean remembering(String norm) { return MEMORY.matcher(norm).matches(); }
+    public static boolean denied(String said) { return DENIED.matcher(Text.foldSameLength(said).replaceAll("[ .!]+$", "")).matches(); }
+
     /** A reminder that repeats: the sentence that teaches the routine, with what it shows, or the question that is missing. */
     public static final class Repeat {
         public final String routine, title, question;
@@ -30,7 +37,7 @@ public final class ReminderWords {
 
     /** Null when the request is not a reminder or does not repeat. */
     public static Repeat repeat(String norm, String original) {
-        if (!ASKS.matcher(norm).matches()) return null;
+        if (!ASKS.matcher(norm).matches() || denied(original)) return null;
         if (OTHER.matcher(norm).find())
             return new Repeat(null, null, "Essa repetição eu ainda não faço. Consigo lembrar todo dia, de segunda a sexta ou num dia da semana, por exemplo: \"me lembra todo dia às 8 de tomar água\".");
         Matcher d = DAYS.matcher(norm);
@@ -64,7 +71,7 @@ public final class ReminderWords {
         Pattern.compile("(?iu)" + L + "(?:(?:para|pra)\\s+)?(?:[àa]s?)\\s+" + HOURS + "(?:\\s+horas?)?(?:\\s+e\\s+" + MINUTES + ")?" + PERIOD + "(?=\\s*(?:$|[.,!?;]|(?:de|do|da|para|pra|que|me)" + R + "))"),
         Pattern.compile("(?iu)" + L + "(?:ao\\s+)?meio[- ]dia(?:\\s+e\\s+meia)?" + R + "|" + L + "(?:à|a)\\s+meia[- ]noite" + R),
     };
-    private static final Pattern ASK = Pattern.compile("(?iu)^\\s*(?:por favor[, ]*)?(?:me\\s+)?(?:lembr[ae]r?(?:-me)?" + R + "|avis[ae]r?(?:-me)?" + R + "|(?:(?:cri[ae]|bot[ae]|coloc[ae]|coloque|p[oõ]e|faz|fa[cç]a|marc[ae]|marque|quero|adicion[ae])\\s+(?:a[ií]\\s+)?(?:um\\s+)?)?lembrete)(?:\\s+(?:a[ií]|me|pra mim|para mim)" + R + ")*");
+    private static final Pattern ASK = Pattern.compile("(?iu)^\\s*(?:por favor[, ]*)?(?:n[ãa]o\\s*[,.]\\s*)?(?:(?:v[êe]\\s+se\\s+)?(?:n[ãa]o\\s+)(?:se\\s+)?esque[cç][ae]r?\\s+de\\s+)?(?:me\\s+)?(?:lembr[ae]r?(?:-me)?" + R + "(?:\\s+eu(?=\\s+(?:de|que|pra|para)\\s))?|avis[ae]r?(?:-me)?" + R + "|(?:(?:cri[ae]|bot[ae]|coloc[ae]|coloque|p[oõ]e|faz|fa[cç]a|marc[ae]|marque|quero|adicion[ae])\\s+(?:a[ií]\\s+)?(?:um\\s+)?)?lembrete)(?:\\s+(?:a[ií]|me|pra mim|para mim)" + R + ")*");
     private static final Pattern EDGE = Pattern.compile("(?iu)^(?:[\\p{Punct}\\s]+|(?:de|para|pra|que|e)" + R + "(?=\\s+\\S))+|[\\p{Punct}\\s]+$");
     private static final Pattern LOOSE = Pattern.compile("(?iu)" + L + "me\\s+(?:lembr[ae]|avis[ae])" + R);
 

@@ -18,6 +18,7 @@ public final class Notes {
     private static final Pattern ALL_LISTS = Pattern.compile("^(?:(?:quais|que)(?: sao)?(?: as)?|le|leia|mostra|mostre|ver|abre)?(?: ?as)?(?: ?minhas)? ?listas(?: (?:eu )?(?:tenho|fiz|criei))?$");
     private static final Pattern CLEAR = Pattern.compile("^(?:limp[ae]|esvazi[ae]|apag[ae]|zer[ae])(?: a)?(?: minha)? lista(?: d[eao])? ?(.{0,30})$");
     private static final Pattern MINE = Pattern.compile("^(?:(?:quais|que)(?: sao)?(?: as)?|le|leia|mostra|mostre|ver|lista|liste)(?: as)?(?: minhas)? (?:anotacoes|notas)(?: (?:eu )?(?:tenho|fiz))?$|^(?:minhas|as minhas) (?:anotacoes|notas)$|^o que (?:eu )?anotei$");
+    private static final Pattern ABOUT = Pattern.compile("^(?:o )?que (?:foi que )?(?:eu )?(?:anotei|tenho anotado|tinha anotado|(?:ta|esta) anotado) (?:sobre|de|do|da|dos|das) (.{2,80})$");
     private static final Pattern FORGET = Pattern.compile("^(?:apag[ae]|remov[ae]|exclu[ai])(?: a)? (?:anotacao|nota)(?: (?:sobre|de|do|da))? (.{2,80})$");
     /** Lists of the assistant itself, answered by their own screens. */
     private static final Set<String> NOT_MINE = new HashSet<>(Arrays.asList("contatos", "aplicativos", "apps", "lembretes", "comandos", "reproducao", "musicas", "tarefas"));
@@ -71,6 +72,11 @@ public final class Notes {
         String raw = said.trim().replaceAll("[?!.]+$", "").trim(), t = Text.foldSameLength(raw);
         Matcher m;
         if (MINE.matcher(t).matches()) return show(NOTES, "Você ainda não tem anotações. Diga \"anota aí\" e o que quer guardar.", "Suas anotações");
+        if ((m = ABOUT.matcher(t)).matches()) {
+            String what = raw.substring(m.start(1), m.end(1)).trim(), w = " " + Text.fold(what) + " "; List<String> hit = new ArrayList<>();
+            for (String n : of(NOTES)) if ((" " + Text.fold(n).replaceAll("[^a-z0-9]+", " ") + " ").contains(w)) hit.add(n);
+            return hit.isEmpty() ? "Não achei anotação sobre " + what + "." : "Sobre " + what + " você anotou:\n• " + String.join("\n• ", hit.subList(Math.max(0, hit.size() - 30), hit.size()));
+        }
         if (ALL_LISTS.matcher(t).matches()) return lists();
         if ((m = NEW_LIST.matcher(t)).matches() && !t.substring(m.start(2) < 0 ? m.start(3) : m.start(2)).matches("\\d+ .*")) {
             String l = m.group(1) == null ? "geral" : m.group(1); int g = m.group(2) == null ? 3 : 2;

@@ -21,14 +21,15 @@ import { deleteAccount, sync } from './sync.ts';
 
 /** Mude para repetir o roteiro inteiro na próxima publicação. */
 export const RUN = '2026-12-28.2';
+type Who = 'a' | 'b' | 'c' | 'd';
 type State = 'ok' | 'failed' | 'pending';
 interface Out { state: State; detail: Record<string, unknown>; keep?: Record<string, unknown> }
 interface Ctx { e: Env; f: Record<string, string>; kept: Record<string, any>; /** Perguntas feitas e tokens gastos no passo, contados onde acontecem. */ used: { asks: number; tokens: number } }
 const out = (ok: boolean, detail: Record<string, unknown>, keep?: Record<string, unknown>): Out => ({ state: ok ? 'ok' : 'failed', detail, ...(keep ? { keep } : {}) });
-const person = (c: Ctx, k: 'a' | 'b'): Principal => { const p = c.kept[k]; if (!p) throw new Error('sem contas de teste'); return { accountId: p.account, deviceId: p.device, platform: 'web', settings: {} }; };
+const person = (c: Ctx, k: Who): Principal => { const p = c.kept[k]; if (!p) throw new Error('sem contas de teste'); return { accountId: p.account, deviceId: p.device, platform: 'web', settings: {} }; };
 const EXTERNAL = /^(?:modelo:(?!quota_exhausted|no_provider)|wikipedia|wikidata|crossref|commons|ibge|worldbank|noticias|clima:falhou)/;
 const measured = (a: Answer) => ({ route: a.route, ms: a.latency_ms, external: a.steps!.filter((s) => EXTERNAL.test(s)).length, tokens: a.steps!.reduce((n, s) => n + (Number(s.match(/^tokens:(\d+)$/)?.[1]) || 0), 0), sources: a.citations.length, learned: a.learned, steps: a.steps });
-const say = async (c: Ctx, who: 'a' | 'b', question: string, f = c.f): Promise<Answer> => { const a = await ask(c.e, f, person(c, who), { question }); c.used.asks++; c.used.tokens += tokensOf(a); return a; };
+const say = async (c: Ctx, who: Who, question: string, f = c.f, mode: 'auto' | 'stored_only' = 'auto'): Promise<Answer> => { const a = await ask(c.e, f, person(c, who), { question, mode }); c.used.asks++; c.used.tokens += tokensOf(a); return a; };
 /** Passos que conferem o conteúdo da resposta. Os outros provam que o serviço funciona, não que uma resposta está certa. */
 export const JUDGED = /^(?:entende|memoria|agentes)\./;
 /** Passou na conferência automática e foi reprovada na leitura: no placar, conta como errada. */
@@ -54,6 +55,7 @@ const honest = (a: Answer): boolean => a.verified ? a.citations.length > 0 : a.c
 const note = (c: Ctx, who: 'a' | 'b', id: string, rev: number, text: string | null) => sync(c.e, person(c, who), { since: 0, changes: [text === null ? { collection: 'note', id, base_rev: rev, deleted: true } : { collection: 'note', id, base_rev: rev, data: { text } }] });
 const revOf = async (c: Ctx, id: string): Promise<number> => (await db.one<{ rev: number }>(c.e, 'SELECT rev FROM sync_items WHERE account_id=? AND id=?', person(c, 'a').accountId, id))?.rev ?? 0;
 const DIRECT = 'O que é osmose?', DIRECT_AGAIN = 'Me explica o que significa osmose', WRITTEN = 'Para que serve o baço no corpo humano?';
+const ACERVO = 'acervo.1.', SHARED = 'O que é fotossíntese?', SHARED_AGAIN = 'Me explica o que significa fotossíntese';
 export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
   // Agora com pergunta de resposta conhecida: a primeira versão só provava que a API respondia.
   ...['gemini', 'groq', 'workers_ai'].map((id) => service(id, id === 'gemini' ? '.5' : '.3')),
@@ -176,7 +178,25 @@ export const STEPS: Array<[string, (c: Ctx) => Promise<Out>]> = [
     const ids = [person(c, 'a'), person(c, 'b')]; for (const p of ids) await deleteAccount(c.e, p);
     const left = (await db.one<{ n: number }>(c.e, 'SELECT COUNT(*) n FROM accounts WHERE id IN (?,?)', ids[0]!.accountId, ids[1]!.accountId))!.n; return out(!left, { test_accounts_left: left });
   }],
+  // O acervo de todos, provado de novo com outras duas contas: uma pergunta, a outra recebe sem IA, e dado pessoal não fica. Troque o sufixo para repetir.
+  [ACERVO + 'contas', async ({ e }) => {
+    const make = async () => { const d = await register(e, request(SELF), { platform: 'web', name: 'homologação', invite: e.INVITE_CODE ?? '' }); return { account: d.account_id, device: d.device_id }; }, c = await make(), d = await make(); return out(c.account !== d.account, { accounts: 2 }, { c, d });
+  }],
+  [ACERVO + 'primeira', async (c) => { const a = await say(c, 'c', SHARED); return out(a.kind === 'answer' && a.citations.length > 0, measured(a), { shared_url: a.citations[0]?.url }); }],
+  [ACERVO + 'outra_conta', async (c) => { const a = await say(c, 'd', SHARED_AGAIN), d = measured(a), same = !!c.kept.shared_url && a.citations[0]?.url === c.kept.shared_url; return out(!d.external && !d.tokens && same && a.kind === 'answer', { ...d, same_source: same }); }],
+  [ACERVO + 'so_guardado', async (c) => { const a = await say(c, 'd', 'fala um pouco sobre fotossíntese', c.f, 'stored_only'), d = measured(a); return out(!d.external && !d.tokens && a.kind === 'answer', d); }],
+  [ACERVO + 'dado_pessoal', async (c) => {
+    const mark = 'zq' + crypto.randomUUID().slice(0, 8), a = await say(c, 'd', `minha senha é ${mark}, o que é fotossíntese?`), copies = (await db.one<{ n: number }>(c.e, 'SELECT (SELECT COUNT(*) FROM answers WHERE instr(question,?1) OR instr(response,?1))+(SELECT COUNT(*) FROM knowledge WHERE instr(title,?1) OR instr(body,?1)) n', mark))!.n;
+    return out(!a.learned && !copies, { learned: a.learned, copies_in_collective: copies });
+  }],
+  [ACERVO + 'limpeza', async (c) => {
+    const ids = [person(c, 'c'), person(c, 'd')]; for (const p of ids) await deleteAccount(c.e, p);
+    const left = (await db.one<{ n: number }>(c.e, 'SELECT COUNT(*) n FROM accounts WHERE id IN (?,?)', ids[0]!.accountId, ids[1]!.accountId))!.n; return out(!left, { test_accounts_left: left });
+  }],
 ];
+/** O que qualquer um pode saber da prova do acervo: quais passos passaram. Sem pergunta, resposta nem conta. */
+export const sharedProof = async (e: Env): Promise<Array<{ name: string; ok: boolean; at: number }>> =>
+  (await db.all<{ step: string; state: string; at: number }>(e, "SELECT step,state,at FROM homologation WHERE run=? AND step>=? AND step<? AND state<>'running' ORDER BY at", RUN, ACERVO, ACERVO + '~')).map((r) => ({ name: r.step.slice(ACERVO.length), ok: r.state === 'ok', at: r.at }));
 
 /** Avança um passo. Terminado o roteiro, custa uma leitura por disparo. */
 export async function advance(e: Env): Promise<void> {

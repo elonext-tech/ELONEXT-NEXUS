@@ -140,6 +140,30 @@ class UnseenPhrasesTest {
         {"se ontem foi domingo que dia é amanhã", "=terça"}
     };
 
+    /** Denied, asked about, or said without the plural: none of them is an order to create a reminder, and what is on the phone is answered by the phone. */
+    @Test void whatIsDeniedOrAskedCreatesNothing() {
+        String[][] said = {
+            {"nao me lembra de nada hj", "não criei"}, {"não me lembra todo dia às 8 de tomar água", "não criei"}, {"não precisa me avisar de nada", "não criei"}, {"não quero que você me lembre disso", "não criei"},
+            {"quais lembrete eu tenho", "não tem lembretes"}, {"quais são meus lembrete?", "não tem lembretes"},
+            {"não, me lembra às 10 de pagar a conta", "criado: pagar a conta"}, {"nao esquece de me lembrar de pagar a conta amanha", "criado: pagar a conta"}, {"lembra eu de tomar o remédio amanhã às 8", "criado: tomar o remédio"},
+            {"nao liga a lanterna", "não vou fazer isso"}, {"não abre o whatsapp não", "não vou fazer isso"}, {"desliga o alarme das 7", "relógio"}, {"qual o dobro de 37", "74"}, {"quantos gramas tem 2 kilos e meio", "2.500"}, {"o que eu anotei sobre leite", "não achei anotação sobre leite"} };
+        List<String> wrong = new ArrayList<>();
+        for (String[] s : said) {
+            CrossScenariosTest.Phone p = new CrossScenariosTest.Phone(); GenerativeLabTest.Central c = new GenerativeLabTest.Central(); p.ai.setCentral(c); p.say(s[0]);
+            if (!p.last.text.toLowerCase(Locale.ROOT).contains(s[1]) || !c.sent.isEmpty()) wrong.add(s[0] + " => " + p.last.text + (c.sent.isEmpty() ? "" : " (foi à central)")); p.close();
+        }
+        CrossScenariosTest.Phone p = new CrossScenariosTest.Phone(); p.say("anota aí: compra leite e pão"); p.say("o que eu anotei sobre leite?");
+        if (!p.last.text.contains("compra leite e pão")) wrong.add("anotei => " + p.last.text); p.close();
+        for (String told : new String[]{"não me lembro do nome dele", "me lembro do nome dele", "não me lembro de ter pedido isso", "não me lembra se eu já te contei isso", "não lembra de mim"}) {
+            p = new CrossScenariosTest.Phone(); p.ai.setCentral(new GenerativeLabTest.Central()); p.say(told); if (p.last.text.contains("embrete")) wrong.add(told + " => " + p.last.text); p.close();
+        }
+        for (String[] s : new String[][]{{"to sem internet?", "status.*network"}, {"bota o modo escuro", "settings.*tela"}, {"que alarme eu tenho", "clock"}, {"mostra meus alarmes", "clock"}, {"le minhas notificacao", "notices"}, {"liga a lanterna e o bluetooth", "torch.*bluetooth"}}) {
+            p = new CrossScenariosTest.Phone(); p.say(s[0]); if (!java.util.regex.Pattern.compile(s[1]).matcher(String.join(";", p.ran)).find()) wrong.add(s[0] + " => " + p.ran + " " + p.last.text); p.close();
+        }
+        p = new CrossScenariosTest.Phone(); p.ai.setCentral(new GenerativeLabTest.Central()); p.say("como fala obrigado em japonês"); if (p.last.text.contains("Por nada")) wrong.add("obrigado em japonês => " + p.last.text); p.close();
+        assertEquals(List.of(), wrong);
+    }
+
     @Test void eachIsReadByWhatItMeans() {
         List<String> wrong = new ArrayList<>();
         for (String[] s : SAID) {

@@ -23,7 +23,7 @@ public final class UnitConverter {
         u("len", "0.3048", "pe", "pes", "ft");
         u("len", "0.0254", "polegada", "polegadas", "pol");
         u("len", "0.9144", "jarda", "jardas");
-        u("mass", "1", "kg", "quilo", "quilos", "quilograma", "quilogramas");
+        u("mass", "1", "kg", "quilo", "quilos", "kilo", "kilos", "quilograma", "quilogramas");
         u("mass", "0.001", "g", "grama", "gramas");
         u("mass", "0.45359237", "libra", "libras", "lb", "lbs");
         u("mass", "0.028349523125", "onca", "oncas", "oz");

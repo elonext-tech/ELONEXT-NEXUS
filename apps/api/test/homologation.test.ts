@@ -14,6 +14,7 @@ const WIKI: Record<string, string[][]> = {
   wifi: [['WiMAX', 'WiMAX é uma interface sem fio para redes metropolitanas.'], ['Wi-Fi', 'Wi-Fi é uma rede sem fio local.']], bluetooth: [['Bluetooth', 'Bluetooth é uma tecnologia sem fio de curto alcance.']],
   'inteligencia artificial': [['Inteligência artificial', 'Inteligência artificial é a capacidade de máquinas imitarem a inteligência humana.']],
   cerebro: [['Cérebro humano', 'O cérebro humano é o órgão central do sistema nervoso, formado por neurônios.']], ram: [['Memória RAM', 'Memória RAM é uma memória volátil de acesso aleatório.']], solar: [['Energia solar', 'Energia solar é a energia do Sol, usada para gerar eletricidade e calor.']], zorblax: [['Computação quântica', 'Computação quântica usa qubits.']],
+  fotoss: [['Fotossíntese', 'Fotossíntese é o processo pelo qual as plantas transformam luz em energia química.']],
   mercurio: [['Mercúrio (planeta)', 'Mercúrio é o menor planeta do Sistema Solar.'], ['Mercúrio (elemento químico)', 'Mercúrio é um elemento químico, um metal líquido.']] };
 let saved: any, trial: any; const auth: Array<string | null> = [];
 const net = (u: URL, b: any, h: Headers): any => {
@@ -59,6 +60,13 @@ test('resposta aprovada pelo programa e reprovada na leitura conta como errada, 
   n = await Nexus.start(ALL); n.net = net; const h = await adminHeaders(); await n.sql("INSERT INTO homologation(run,step,at,state,ms,detail) VALUES('2026-12-28.2','entende.cerebro',unixepoch(),'ok',1,?)", JSON.stringify({ question: 'Como funciona o cérebro humano?', text: 'O Instituto Allen…' }));
   expect((await view()).steps.find((s: any) => s.step === 'entende.cerebro')).toMatchObject({ state: 'failed', detail: { error: expect.stringContaining('instituto') } }); const [r] = (await n.call('GET', '/admin/v1/overview', undefined, { headers: h })).json.tests; expect(r).toMatchObject({ right: 0, wrong: 1 });
 });
+test('a prova do acervo de todos aparece para qualquer um, só com o nome do passo, e reprova se o acervo não respondeu sozinho', async () => {
+  n = await Nexus.start(ALL); saved = undefined; n.net = net; await run(); const shared = async () => (await (await import('../src/homologation.ts')).sharedProof({ DB: await n.mf.getD1Database('DB') } as any)), ok = ['contas', 'primeira', 'outra_conta', 'so_guardado', 'dado_pessoal', 'limpeza'];
+  expect(Object.fromEntries((await shared()).map((s) => [s.name, s.ok]))).toEqual(Object.fromEntries(ok.map((k) => [k, true]))); expect(Object.keys((await shared())[0]!)).toEqual(['name', 'ok', 'at']);
+  expect((await n.sql('SELECT COUNT(*) n FROM accounts') as any[])[0].n, 'as contas de teste foram apagadas').toBe(0); const pub = await fetch_(); expect(JSON.stringify(pub)).not.toMatch(/fotoss|zq[0-9a-f]{8}/);
+  await n.sql("DELETE FROM homologation WHERE step LIKE 'acervo.%' AND step NOT LIKE '%.primeira'"); await n.sql('DELETE FROM answers'); await n.sql('DELETE FROM knowledge'); for (let i = 0; i < 5; i++) await tick(); expect((await shared()).find((s) => s.name === 'outra_conta')!.ok).toBe(false); await n.stop();
+});
+const fetch_ = async () => (await n.call('GET', '/v1/capabilities')).json.update.shared;
 test('o resultado sai do ar depois de sete dias', async () => { n = await Nexus.start({ NEXUS_ENV: 'homologacao' }); await tick(); await n.sql('UPDATE homologation SET at=at-8*86400'); expect((await view()).steps).toEqual([]); });
 test('cópia vazia não prova recuperação; a prova copia de novo e exige itens', async () => {
   n = await Nexus.start(ALL); saved = undefined; n.net = net; const r = await run(), by = Object.fromEntries(r.steps.map((s: any) => [s.step, s])), c = by['copia.recuperacao_com_itens']; expect(c.state).toBe('ok'); expect(c.detail.items).toBeGreaterThan(0); expect(c.detail.already_present).toBe(c.detail.items);

@@ -5,12 +5,13 @@
 import { db, now, type Env } from './env.ts';
 import { autoBeta } from './channels.ts';
 import { audit, flags } from './limits.ts';
+import { sharedProof } from './homologation.ts';
 import { news } from './news.ts';
 import { holder, officeAsked } from './offices.ts';
 import { generate } from './providers.ts';
 import { forecast, place } from './weather.ts';
 
-export const UPDATE = { id: '2027-01-01.2', resources: ['Mais modelos gratuitos por provedor: acabou a cota de um, outro responde', 'Respostas do Gemini não voltam cortadas', 'Quando o limite de respostas novas acaba, a mensagem diz de quem é o limite e a que horas ele volta', 'Quando o Google recusa por cota, a central respeita o prazo dele e outra IA responde', 'O teste do Gemini diz se quem limitou foi o Google ou a própria NEXUS', 'Traduzir, corrigir, resumir e escrever são entendidos com “por favor”, “você pode” e outros começos, sem virar pesquisa na Wikipédia'] };
+export const UPDATE = { id: '2027-01-01.3', resources: ['O que já foi pesquisado por alguém responde a todos sem gastar IA', 'Mais modelos gratuitos por provedor: acabou a cota de um, outro responde', 'Respostas do Gemini não voltam cortadas', 'Quando o limite de respostas novas acaba, a mensagem diz de quem é o limite e a que horas ele volta', 'Quando o Google recusa por cota, a central respeita o prazo dele e outra IA responde', 'O teste do Gemini diz se quem limitou foi o Google ou a própria NEXUS', 'Traduzir, corrigir, resumir e escrever são entendidos com “por favor”, “você pode” e outros começos, sem virar pesquisa na Wikipédia'] };
 const ACTION = 'atualização', name = (e: Env): string => UPDATE.id + (e.DEPLOY_COMMIT ? ' ' + e.DEPLOY_COMMIT.slice(0, 7) : '');
 const CHECKS: Array<[string, (e: Env) => Promise<unknown>]> = [['banco', (e) => db.one(e, 'SELECT 1')], ['previsão do tempo', (e) => forecast(e, place('Brasília')!, false)], ['notícias', (e) => news(e, '')], ['cargos públicos', async (e) => { if (!(await holder(e, officeAsked('presidente do Brasil')!))) throw new Error('sem resposta da Wikidata'); }]];
 /** Chamada real e mínima, uma por publicação, pelo mesmo caminho das respostas: chave guardada não é prova de que responde. */
@@ -32,5 +33,5 @@ export async function updates(e: Env, limit = 20): Promise<Update[]> {
 let kept: { for: Env['DB']; until: number; v: unknown } | undefined;
 /** O que qualquer aplicativo pode saber: qual versão está no ar, desde quando e se passou na conferência. */
 export async function current(e: Env): Promise<unknown> {
-  if (kept && kept.for === e.DB && kept.until > now()) return kept.v; const u = (await updates(e, 1))[0], v = u ? { version: u.version, at: u.at, ok: u.ok, checks: u.checks.map((c) => ({ name: c.name, ok: c.ok, ...(c.error && REASON.test(c.error) ? { why: c.error } : {}) })) } : null; kept = { for: e.DB, until: now() + 60, v }; return v;
+  if (kept && kept.for === e.DB && kept.until > now()) return kept.v; const u = (await updates(e, 1))[0], v = u ? { version: u.version, at: u.at, ok: u.ok, checks: u.checks.map((c) => ({ name: c.name, ok: c.ok, ...(c.error && REASON.test(c.error) ? { why: c.error } : {}) })), shared: await sharedProof(e) } : null; kept = { for: e.DB, until: now() + 60, v }; return v;
 }
