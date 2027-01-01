@@ -1,0 +1,77 @@
+# Avisos de código de terceiros
+
+Trechos adaptados de outros projetos. Todos foram alterados em relação ao original. As bibliotecas do aplicativo estão em `apps/android/THIRD_PARTY_LICENSES.md`; os textos completos das licenças acompanham o aplicativo em `apps/android/app/src/main/assets/licenses` e aparecem em Licenças.
+
+| Projeto | Commit | Arquivo de origem | Licença | Onde foi usado |
+|---|---|---|---|---|
+| [OpenVoiceOS/ovos-YesNo-plugin](https://github.com/OpenVoiceOS/ovos-YesNo-plugin) | `04bec7dc069aad3391ccb63c28cc8715d7b09337` | `ovos_yes_no/locale/pt-BR/yesno.json` | Apache-2.0 | Asked.java: palavras de sim e de não |
+| [iZenrix/blur-check](https://github.com/iZenrix/blur-check) | `0bf29c0bb0d8ba1239e1641d6d4ba09821b9baaf` | `lib/src/metrics/laplacian_variance.dart` | MIT | CaptureQuality.java e vision/index.ts: variância do Laplaciano, passada de Dart para Java e TypeScript, com limites próprios |
+| [gitleaks/gitleaks](https://github.com/gitleaks/gitleaks) | `5f6ec56cfa6f8c67648d863582c7ae2f206d5c1c` | `config/gitleaks.toml` | MIT | scripts/secrets.ts e Redactor.java: formatos npm, Hugging Face, Stripe e chave privada |
+| [Yelp/detect-secrets](https://github.com/Yelp/detect-secrets) | `5e141933554a0b74e7341841f318be21e895339c` | `detect_secrets/plugins/aws.py e jwt.py` | Apache-2.0 | scripts/secrets.ts e Redactor.java: prefixos da AWS e forma do JWT; a verificação pela rede ficou de fora |
+| [ACRA/acra](https://github.com/ACRA/acra) | `fc20a41090cde31290a7f6e5cd881a4896a4bbb1` | `acra-limiter/…/LimitingReportAdministrator.kt` | Apache-2.0 | ProcessEnd.java: contagem por tipo dentro de uma janela, passada de Kotlin para Java |
+
+O limite para demoras acima da última faixa (`apps/api/src/limits.ts`) segue a ideia do HdrHistogram, sem trecho copiado.
+
+## Avisos
+
+### blur-check
+
+```
+MIT License
+
+Copyright (c) 2026 iZenrix
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### gitleaks
+
+```
+MIT License
+
+Copyright (c) 2019 Zachary Rice
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### ACRA (NOTICE)
+
+```
+Application Crash Reporting for Android
+Copyright (c) 2013 Kevin Gaudin
+http://acra.ch
+
+This product is licensed under the terms of the Apache Software License 2.0. See the LICENSE file for the full license text.
+```

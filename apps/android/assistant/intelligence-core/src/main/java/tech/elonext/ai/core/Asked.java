@@ -29,8 +29,9 @@ public final class Asked {
         Kind(String yes, String no) { touch = true; this.yes = yes; this.no = no; yesLabel = "Confirmar"; noLabel = "Cancelar"; }
     }
 
-    private static final java.util.Set<String> SURE = words("sim sin si confirmo confirma confirme confirmar confirmado manda mandar mande envia enviar envie liga ligar ligue pode"),
-        FINE = words("isso exato claro certo correto aham positivo ok esse essa"), REFUSED = words("nao cancela cancelar cancele negativo errado nada"),
+    private static final java.util.Set<String> SURE = words("sim sin si confirmo confirma confirme confirmar confirmado confirmada afirmativo concordo manda mandar mande envia enviar envie liga ligar ligue pode"),
+        // Words of OVOS YesNo (pt-BR), Apache-2.0, adapted: see THIRD_PARTY_NOTICES.md. A word that only might mean yes stays out.
+        FINE = words("isso exato claro certo correto aham positivo ok esse essa"), REFUSED = words("nao cancela cancelar cancele negativo errado errada nada discordo"),
         AROUND = words("deixa esquece esqueca a o e ja ai la ela ele mensagem mesmo agora por favor bom ta entao com certeza tudo quero faz fazer abre abrir coloca colocar seguir precisa disso foi enquanto na conversa voce pesquisar");
     private static java.util.Set<String> words(String s) { return new java.util.HashSet<>(java.util.Arrays.asList(s.split(" "))); }
 
