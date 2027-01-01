@@ -77,7 +77,7 @@ describe('App Check', () => {
     expect((await ask(token)).status).toBe(200); expect((await ask(token, jwt(good))).status).toBe(200); expect((await ask(token, jwt({ ...good, aud: ['projects/9'] }))).status).toBe(200);
     const seen = async (k: string) => (await n.sql('SELECT value FROM metric_days WHERE name=?', 'appcheck.android.' + k))[0]?.value; expect([await seen('missing'), await seen('ok'), await seen('invalid')]).toEqual([2, 1, 1]);   // o cadastro também conta
     await n.sql("INSERT INTO flags(key,value) VALUES('appcheck.android','on')");
-    for (const bad of [undefined, jwt({ ...good, iss: 'https://firebaseappcheck.googleapis.com/9' }), jwt({ ...good, exp: now - 1 }), jwt(good, 'k1', generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)]) expect((await ask(token, bad)).status).toBe(403);
+    for (const bad of [undefined, jwt({ ...good, iss: 'https://firebaseappcheck.googleapis.com/9' }), jwt({ ...good, exp: now - 1 }), jwt({ ...good, aud: ['projects/9'] }), jwt({ ...good, sub: '1:123:android:outro' }), jwt(good, 'k1', generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)]) expect((await ask(token, bad)).status).toBe(403);
     expect((await ask(token, jwt(good))).status).toBe(200);
   });
 });
