@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "objetivo": "Primeira rodada automática, com a 0.23.10: retesta os corrigidos e pendentes dos ciclos 1 a 3 e confere que o que passou na 0.23.7 continua passando.",
+ "objetivo": "0.23.11, com o mesmo código da central publicada: substitui a 0.23.10, que usava central diferente, e refaz os 39 casos, com os 12 que dependem da central.",
  "testIds": [
   "E07",
   "E17",

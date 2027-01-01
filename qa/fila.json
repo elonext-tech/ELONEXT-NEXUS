@@ -17,7 +17,7 @@
   "de": "QA",
   "para": "PROPRIETARIO",
   "tarefa": "Autorizar a publicação da central compatível: sem ela, 12 dos 39 testes não homologam nada.",
-  "estado": "ABERTA"
+  "estado": "FEITA"
  },
  {
   "id": "53179304146-1/E2E_SELETOR",
@@ -27,7 +27,7 @@
   "de": "QA",
   "para": "PR58",
   "tarefa": "Levar ao PR 58 o seletor por nome de apps/web/test/e2e.mjs: o primeiro summary do cartão é Modelos, não Soma de 90 dias.",
-  "estado": "ABERTA"
+  "estado": "FEITA"
  },
  {
   "id": "53179304146-1/EXECUTOR_FINAL",
@@ -37,7 +37,7 @@
   "de": "QA",
   "para": "PR58",
   "tarefa": "Executor final: SHA-256 5b80094d64459c061d54afe3a82fe87d3a4e896aee742c0958751531e7260a06. Grava QA_STATUS.json, com Executor.RodadaAnteriorTerminadaUTC, e roda só o candidato mais novo. NEXT.json fica com a sessão do PR 58.",
-  "estado": "ABERTA"
+  "estado": "FEITA"
  },
  {
   "id": "53179304146-1/P03_MEMORIA",
