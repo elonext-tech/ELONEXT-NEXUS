@@ -40,13 +40,15 @@ jobs:
         run: ./gradlew --console=plain :assistant:intelligence-core:test :assistant:voice-sherpa:test :assistant:onnx-bridge:test :assistant:neural-contract:test
       - name: Testes e análise do aplicativo
         run: ./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug
-      # Ensaio da Google Play: o pacote AAB monta com o próximo alvo. Nada daqui é assinado, guardado ou publicado.
-      - name: Ensaio do AAB com targetSdk 36
-        run: ./gradlew --console=plain -PelonextUnsigned -PelonextAlvo=36 :app:bundleRelease
       - name: Ferramentas que refazem a voz TITAN compacta
         run: python3 -m venv "$RUNNER_TEMP/voz" && "$RUNNER_TEMP/voz/bin/pip" install -q -r tools/release/modelos/requisitos.txt
       - name: Compilação de entrega
         run: ./gradlew --console=plain -PelonextUnsigned ":app:assemble${TIPO^}" && "$RUNNER_TEMP/voz/bin/python" tools/release/completar.py "app/build/outputs/apk/$TIPO/app-$TIPO-unsigned.apk" build/modelos saida/elonext.apk --baixar
+      # Ensaio da Google Play: o pacote AAB monta com o próximo alvo e com os modelos dentro. Nada daqui é assinado, guardado ou publicado.
+      - name: Ensaio do AAB com targetSdk 36
+        run: |
+          ./gradlew --console=plain -PelonextUnsigned -PelonextAlvo=36 :app:bundleRelease
+          python3 tools/release/completar.py app/build/outputs/bundle/release/app-release.aab build/modelos "$RUNNER_TEMP/elonext.aab" && python3 tools/release/completar.py --conferir "$RUNNER_TEMP/elonext.aab"
       - name: Conferência da entrega
         run: |
           b="$ANDROID_HOME/build-tools/37.0.0"

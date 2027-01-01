@@ -8,7 +8,7 @@ Com --baixar, o que falta na pasta vem do endereço fixo do catálogo. Com --tud
 ELONEXT TESTE que não depende da NEXUS nem do reconhecimento do celular; não é o que se entrega.
 
 Cada arquivo é conferido com app/src/main/assets/models.json (tamanho e SHA-256) antes de entrar. O resultado não está
-assinado: alinhe com zipalign e assine com apksigner depois. A pasta segue o nome que o aplicativo usa (<id>.d/ ou <id>.bin).
+assinado: alinhe com zipalign e assine com apksigner depois. Um .aab da Google Play também serve, sem o zipalign. A pasta segue o nome que o aplicativo usa (<id>.d/ ou <id>.bin).
 
 Entram a voz TITAN, o detector de fala, a leitura de textos, o rosto e a voz do dono, sons, objetos, gestos e postura. Quem transcreve é o
 celular e, se ele não conseguir, a central: o reconhecedor próprio pesa demais e só continua em quem já o tinha. O APK não passa de LIMITE.
@@ -51,13 +51,16 @@ def refaz(id, destino):
     subprocess.run([sys.executable, os.path.join(ferramentas, "refazer.py"), destino, destino + "-obra", "--recriar", "--so", id], check=True)
 
 
+def raiz_de(pacote): return ("base/" if pacote.endswith(".aab") else "") + "assets/"
+
+
 def conferir(apk, tudo=False):
     """Lê o catálogo de dentro do APK, não o desta pasta. Devolve o que falta ou não confere."""
     with zipfile.ZipFile(apk) as z:
-        todos = {m["id"]: m for m in json.loads(z.read("assets/models.json"))["models"]}; dentro, erros = set(z.namelist()), []
+        raiz = raiz_de(apk); todos = {m["id"]: m for m in json.loads(z.read(raiz + "models.json"))["models"]}; dentro, erros = set(z.namelist()), []
         for i in FABRICA + (OPCIONAIS if tudo else []):
             for f in todos[i].get("files") or [{"path": "", "sha256": todos[i]["sha256"]}]:
-                nome = "assets/modelos/" + i + (".d/" + f["path"] if f["path"] else ".bin")
+                nome = raiz + "modelos/" + i + (".d/" + f["path"] if f["path"] else ".bin")
                 if nome not in dentro: erros.append("falta " + nome); continue
                 h = hashlib.sha256()
                 with z.open(nome) as r:
@@ -83,13 +86,13 @@ def main():
             if o.baixar and not os.path.exists(os.path.join(o.modelos, nome)):
                 if not f.get("url"): refaz(i, o.modelos)
                 else: baixa(f["url"], os.path.join(o.modelos, nome), f["sizeBytes"])
-            entra.append((os.path.join(o.modelos, nome), "assets/modelos/" + nome, f))
+            entra.append((os.path.join(o.modelos, nome), raiz_de(o.apk) + "modelos/" + nome, f))
     with ThreadPoolExecutor() as t: somas = list(t.map(lambda e: sha(e[0]), entra))
     for (p, _, f), s in zip(entra, somas):
         if s != f["sha256"] or os.path.getsize(p) != f["sizeBytes"]: sys.exit("não confere com o catálogo: " + p)
     shutil.copyfile(o.apk, o.saida)
     with zipfile.ZipFile(o.saida, "a", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        ja = {n for n in z.namelist() if n.startswith("assets/modelos/")}
+        ja = {n for n in z.namelist() if n.startswith(raiz_de(o.apk) + "modelos/")}
         if ja and not o.tudo: sys.exit("o APK de entrada já tem modelos")
         if ja - {n for _, n, _ in entra}: sys.exit("o APK de entrada tem modelo fora da lista")
         for p, nome, _ in entra:
