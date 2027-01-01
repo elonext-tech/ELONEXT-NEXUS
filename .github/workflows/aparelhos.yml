@@ -54,7 +54,7 @@ jobs:
           git fetch --quiet --depth 1 origin "$ANTERIOR"; mkdir "$RUNNER_TEMP/anterior"; git -C "$GITHUB_WORKSPACE" archive "$ANTERIOR" apps/android | tar x -C "$RUNNER_TEMP/anterior"; cd "$RUNNER_TEMP/anterior/apps/android"
           ./gradlew --console=plain -q -Ppoco.emulator=true -Ppoco.emulator.libs="$RUNNER_TEMP/libs" :app:assembleDebug
           completa app/build/outputs/apk/debug/app-debug.apk "$aqui/edicao/antigo.apk"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: edicao-emulador, path: apps/android/edicao, retention-days: 3, if-no-files-found: error }
   aparelho:
     needs: edicao
@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with: { name: edicao-emulador, path: apps/android/edicao }
       - name: Aceleração, imagem do Android e som
         run: |
@@ -116,6 +116,6 @@ jobs:
                   i = Image.open(f).convert('RGB'); i.thumbnail((194, 430)); x, y = n % 6 * 200, n // 6 * 450; folha.paste(i, (x, y + 16)); ImageDraw.Draw(folha).text((x + 2, y + 2), '/'.join(f.split('/')[-2:])[:-4][:32], fill='white')
               b = io.BytesIO(); folha.save(b, 'JPEG', quality=60); print(f'FOLHA {k // 18} ' + base64.b64encode(b.getvalue()).decode())
           P
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with: { name: 'evidencia-${{ matrix.parte }}', path: apps/android/evidencia, retention-days: 14 }
