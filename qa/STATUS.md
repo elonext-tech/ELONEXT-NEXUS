@@ -7,4 +7,5 @@
 - **Escritor:** a sessão que montou o circuito, até o primeiro `DANTE_QA_RESULT` chegar. A partir dele, só a rotina DANTE QA AUTO escreve neste ramo.
 - **Código novo neste ramo, ainda fora de candidato:** a 0.23.11, com o PR 58 até `0a705a6` e as correções de entendimento (lembrete negado ou lembrança contada não cria lembrete; ordem negada, plural falado e conta simples resolvidos no celular). O código da central é igual ao do PR. O marcador `qa/jobs/NEXT.json` não mudou de propósito: o candidato da 0.23.11 só sai depois da central publicada e substitui o `53179304146-1`.
 - **Publicação da central:** autorizada pelo proprietário em 01/01/2027, com condições. O CI do `0a705a6` passou. Falta a rodada física atual terminar: o sinal é `Executor.RodadaAnteriorTerminadaUTC` no `QA_STATUS.json`. Volta atrás: `f8f0f0e`.
+- **Executor do notebook:** os três scripts reais foram lidos. A versão corrigida foi ensaiada com o APK e as ferramentas de assinatura reais, mas com celular, GitHub e API simulados. Falta o proprietário iniciá-la; o ciclo físico ainda não está comprovado.
 - **Snapshots e resultados recebidos:** nenhum.

@@ -31,7 +31,10 @@ Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho
 - `AUTO_ACK.json` tem só `{"schema":1,"jobId":"<ID recebido>","state":"DONE"}`. Nunca com um `jobId` que não chegou.
 - O `testIds` precisa listar todos os métodos `qa_<ID>` do APK de testes, nem mais nem menos; o `job.py` confere. ID só com letra maiúscula, número e `_`.
 - APROVADO e REPROVADO vêm de um teste que rodou no aparelho. PENDENTE é `ASSUMPTION_FAILED`: NEXUS não conectada, cota, confirmação pedida, tela bloqueada, sem resposta ou caso que pede julgamento de pessoa. Se `QA_NEXUS` estiver pendente, os que dependem da central também estarão.
-- Uma queda do aplicativo encerra a rodada sem resultado, e o notebook para até alguém revisar.
+- Uma queda do aplicativo encerra a rodada com `APP_CRASHED`: o teste que estava aberto sai REPROVADO e os que não rodaram, PENDENTE. Nenhum aprovado dessa rodada vale.
+- Falta de internet, cabo solto, tela bloqueada ou instalação recusada não gastam o candidato: ele continua na fila. `ARTIFACT_INVALID` só depois de 20 downloads falhos ou de conteúdo que não confere.
+- O executor grava o que está fazendo em `AUTO_STATUS.json`, no notebook. Ele espera o `LIVE_ACK.json` da ponte LIVE por no máximo 30 minutos.
+- Resultado sem resposta clara da API pode chegar duas vezes com o mesmo `jobId`: trate uma vez só e grave o `AUTO_ACK.json`.
 
 | Arquivo | Para quê |
 |---|---|
