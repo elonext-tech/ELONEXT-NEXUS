@@ -33,6 +33,7 @@ public final class QaRoom {
     private static final Pattern FRONT = Pattern.compile("(?:topResumedActivity|mResumedActivity)[=:].*? u\\d+ ([\\w.]+)/");
     private static final int NOT_SEEN = -1;
     private static int crashesBefore = NOT_SEEN, peakMb;
+    private static String peakParts = "";
 
     /** Screen on and unlocked, nobody on a call, the app in front, a new conversation. The phone is never unlocked from here. */
     public static void open() {
@@ -51,7 +52,7 @@ public final class QaRoom {
         assumeTrue("APP_NOT_IN_FRONT", until(30_000, () -> MainActivity.visible));
     }
 
-    public static void close() { peakMb = Math.max(peakMb, pssMb()); Core.get(C).voice().endSession(); }
+    public static void close() { measure(); Core.get(C).voice().endSession(); }
 
     /** The answer to these words, or a pending test: nothing came, or a confirmation was asked and nobody here says yes. */
     public static Response ask(String words) {
@@ -73,8 +74,18 @@ public final class QaRoom {
 
     public static boolean connected() { return Core.get(C).nexus.connected(); }
     public static int newCrashes() { return Core.get(C).crashes.recent().size() - crashesBefore; }
-    public static int peakMb() { return Math.max(peakMb, pssMb()); }
-    private static int pssMb() { Debug.MemoryInfo m = new Debug.MemoryInfo(); Debug.getMemoryInfo(m); return m.getTotalPss() / 1024; }
+    public static int peakMb() { measure(); return peakMb; }
+    /** Where the memory of the highest reading was, in MB: without it a failure says nothing about the cause. */
+    public static String peakParts() { return peakParts; }
+    private static void measure() {
+        Debug.MemoryInfo m = new Debug.MemoryInfo(); Debug.getMemoryInfo(m);
+        if (m.getTotalPss() / 1024 <= peakMb) return;
+        peakMb = m.getTotalPss() / 1024;
+        StringBuilder parts = new StringBuilder("total=" + peakMb);
+        for (String k : new String[]{"java-heap", "native-heap", "code", "stack", "graphics", "private-other", "system"})
+            parts.append(' ').append(k).append('=').append(Integer.parseInt(m.getMemoryStat("summary." + k)) / 1024);
+        peakParts = parts.toString();
+    }
 
     public static int volume() { return SOUND.getStreamVolume(AudioManager.STREAM_MUSIC); }
     public static void volume(int v) { SOUND.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0); }

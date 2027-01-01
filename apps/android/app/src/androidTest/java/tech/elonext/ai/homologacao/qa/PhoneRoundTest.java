@@ -84,7 +84,8 @@ public class PhoneRoundTest {
 
     /** Above the limit it failed. Below it is still pending: the open microphone and the 12 minutes at rest are not in this round. */
     @Test public void qa_P03() {
-        assertTrue("PSS_OVER_LIMIT", QaRoom.peakMb() <= 400);
+        int peak = QaRoom.peakMb();
+        assertTrue("PSS_OVER_LIMIT " + QaRoom.peakParts(), peak <= 400);
         assumeTrue("SHORT_SAMPLE", false);
     }
 
