@@ -5,8 +5,8 @@ import { db, now, today, type Env, type Param } from './env.ts';
 import { ApiError } from './http.ts';
 import { invalidate, type Item } from './knowledge.ts';
 import { audit, limitOf, measured, percentile, used } from './limits.ts';
-import { lastModels, limitsView, providerStates } from './panel.ts';
-import { modelOf, usable } from './providers.ts';
+import { lastModels, limitsView, providerStates, restOf } from './panel.ts';
+import { modelOf, modelsOf, usable } from './providers.ts';
 import { PROVIDERS } from './registry.ts';
 import { CONNECTORS } from './sources.ts';
 
@@ -14,7 +14,7 @@ export const providersView = (e: Env, f: Record<string, string>) => PROVIDERS.ma
 /** Capability Agent: o que existe e está ligado agora, sem prometer o que falta. */
 export const capabilities = (e: Env, f: Record<string, string>) => ({
   contract: '1.0.0', agents: AGENTS.map(({ n, id, status, note }) => ({ n, id, status, ...(note ? { note } : {}) })), sources: CONNECTORS,
-  features: { transcribe: !!e.AI && f['voice.enabled'] === 'on', packs: !!e.HOT, ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && modelOf(f, p)?.caps.includes('image')), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
+  features: { transcribe: !!e.AI && f['voice.enabled'] === 'on', packs: !!e.HOT, ask: f['ask.enabled'] === 'on', research: f['research.enabled'] === 'on', models: PROVIDERS.some((p) => !p.trial && usable(e, f, p)), vision: PROVIDERS.some((p) => usable(e, f, p) && !p.trial && modelsOf(f, p).some((m) => m.caps.includes('image'))), vectors: !!(e.AI && e.VECTORS) && f['vectors.enabled'] === 'on', firebase_login: !!e.FIREBASE_PROJECT_ID, registration: f.registration },
   platforms: Object.fromEntries(Object.entries(f).filter(([k]) => k.startsWith('feature.')).map(([k, v]) => [k.slice(8), v])), limits: { ask_per_minute: limitOf(f, 'ask_per_minute'), ask_per_day: limitOf(f, 'ask_per_day') },
 });
 export async function knowledgeStatus(e: Env) {
@@ -54,7 +54,7 @@ export async function overview(e: Env, f: Record<string, string>) {
     latency: { p50: percentile(lat, 0.5), p95: percentile(lat, 0.95), p99: percentile(lat, 0.99), samples: lat.reduce((a, x) => a + x.n, 0) }, history, errors,
     quality: { verified: m['answer.verified'] ?? 0, unsourced: m['answer.unsourced'] ?? 0, good: votes.good, bad: votes.bad, unhelpful: votes.unhelpful, reviews_open: (await db.one<{ n: number }>(e, "SELECT COUNT(*) n FROM reviews WHERE status='open'"))!.n }, tokens_today: (m.tokens ?? 0) + tokensToday,
     quotas: await Promise.all(quotas.map(async ([label, b, limit]) => ({ label, used: await used(e, b), limit }))),
-    providers: await Promise.all(providersView(e, f).map(async (p) => ({ ...p, ...states.get(p.id)!, samples: metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).reduce((a, x) => a + x.value, 0), total: total(p.id), errors_today: named(`provider.${p.id}.error.`), skipped_today: named(`provider.${p.id}.skip.`), cancelled_today: m[`provider.${p.id}.cancelled`] ?? 0, tokens_today: (m[`provider.${p.id}.tokens_in`] ?? 0) + (m[`provider.${p.id}.tokens_out`] ?? 0) + (m[`provider.${p.id}.tokens_undivided`] ?? 0), used: await used(e, 'provider:' + p.id), ok: m[`provider.${p.id}.ok`] ?? 0, fail: m[`provider.${p.id}.fail`] ?? 0, p95_ms: percentile(metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).map((x) => ({ le: Number(x.name.split('.').at(-1)), n: x.value })), 0.95), breaker: breakers.find((b) => b.provider === p.id && b.open_until > now()) ?? null }))),
+    providers: await Promise.all(providersView(e, f).map(async (p) => ({ ...p, ...states.get(p.id)!, samples: metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).reduce((a, x) => a + x.value, 0), total: total(p.id), errors_today: named(`provider.${p.id}.error.`), skipped_today: named(`provider.${p.id}.skip.`), cancelled_today: m[`provider.${p.id}.cancelled`] ?? 0, tokens_today: (m[`provider.${p.id}.tokens_in`] ?? 0) + (m[`provider.${p.id}.tokens_out`] ?? 0) + (m[`provider.${p.id}.tokens_undivided`] ?? 0), used: await used(e, 'provider:' + p.id), ok: m[`provider.${p.id}.ok`] ?? 0, fail: m[`provider.${p.id}.fail`] ?? 0, p95_ms: percentile(metrics.filter((x) => x.name.startsWith(`provider.${p.id}.ms.`)).map((x) => ({ le: Number(x.name.split('.').at(-1)), n: x.value })), 0.95), breaker: ((b) => (b && b.open_until > now() ? b : null))(restOf(f, PROVIDERS.find((x) => x.id === p.id)!, breakers as Array<{ provider: string; open_until: number }>)) }))),
     limits: await limitsView(e, f), last_models: await lastModels(e), models: metrics.filter((x) => x.name.startsWith('model.')).map((x) => ({ model: x.name.slice(6), calls: x.value })), agents: AGENTS, top_questions: top, incidents, backups, flags: f,
   };
 }

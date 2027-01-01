@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { Nexus, chat, empty } from './harness.ts';
 import { HOMOLOGATION_ENDS, modelCeiling } from '../src/auth.ts';
 import { ALLOWED_MODELS, PROVIDERS } from '../src/registry.ts';
+import { payload } from '../src/providers.ts';
 import { rank } from '../src/router.ts';
 let n: Nexus; afterEach(() => n?.stop());
 const agree = (token: string) => n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token });
@@ -74,7 +75,7 @@ describe('provedores e custo zero', () => {
     const google = (id: string, delay: string) => ({ status: 429, json: [{ error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ violations: [{ quotaId: id }] }, { retryDelay: delay }] } }] });
     for (const [id, delay, error, least, most] of [['GenerateRequestsPerDayPerProjectPerModel-FreeTier', '31s', 'HTTP 429 por dia', 60, 90_000], ['GenerateRequestsPerMinutePerProjectPerModel-FreeTier', '31s', 'HTTP 429 por minuto', 25, 32]] as const) {
       n = await Nexus.start({ GEMINI_API_KEY: 'g', GROQ_API_KEY: 'a' }); const { token } = await n.device(); await agree(token); n.net = (u) => (u.hostname === 'api.groq.com' ? chat('Ondas.') : google(id, delay));
-      expect((await n.ask(token, poem)).json.text).toBe('Ondas.'); const [b] = await n.sql("SELECT * FROM breakers WHERE provider='gemini'") as any[];
+      expect((await n.ask(token, poem)).json.text).toBe('Ondas.'); const [b] = await n.sql("SELECT * FROM breakers WHERE provider='gemini/gemini-3.5-flash-lite'") as any[];
       expect(b.last_error).toBe(error); expect(b.open_until - Date.now() / 1000).toBeGreaterThan(least); expect(b.open_until - Date.now() / 1000).toBeLessThan(most);
       n.calls = []; expect((await n.ask(token, poem + ' 2')).json.text).toBe('Ondas.'); expect(n.calls).toEqual(['api.groq.com']);
     }
@@ -88,7 +89,7 @@ describe('provedores e custo zero', () => {
     expect(await limits()).toMatchObject({ everyone: 60, owner: { recognised: true, has_account: true, homologation: true, set: 200, used: 200 } });
     // Nem pelo painel passa de 200; e com pouca cota gratuita sobrando, o teto que vale encolhe.
     await n.sql("INSERT OR REPLACE INTO flags(key,value) VALUES('limits.models_homologation','900')"); expect((await limits()).owner.set).toBe(200);
-    await spend(a, 10); for (const [p, u] of [['gemini', 195], ['groq', 88]] as const) await n.sql(`INSERT OR REPLACE INTO quota(bucket,win,used,expires_at) VALUES('provider:${p}',${day},${u},${(day + 2) * 86_400})`); expect(await limits()).toMatchObject({ free_calls_left: 7, owner: { set: 200, effective: 17 } });
+    await spend(a, 10); for (const [p, u] of [['gemini', 395], ['groq', 268]] as const) await n.sql(`INSERT OR REPLACE INTO quota(bucket,win,used,expires_at) VALUES('provider:${p}',${day},${u},${(day + 2) * 86_400})`); expect(await limits()).toMatchObject({ free_calls_left: 7, owner: { set: 200, effective: 17 } });
     await n.sql("UPDATE flags SET value='0' WHERE key='limits.models_homologation'"); expect((await limits()).owner.set).toBe(60);
     const on = { ADMIN_EMAIL: mail } as any, f = { [key]: 'uid-dono', 'limits.models_per_account': '60', 'limits.models_homologation': '200' }; expect(await modelCeiling(on, f, 'uid-dono')).toBe(200); expect(await modelCeiling(on, f, 'uid-outro')).toBe(60); expect(await modelCeiling(on, f, null)).toBe(60); expect(await modelCeiling({ ADMIN_EMAIL: 'x@y.com' } as any, f, 'uid-dono')).toBe(60);
     vi.useFakeTimers({ now: HOMOLOGATION_ENDS }); try { expect(await modelCeiling(on, f, 'uid-dono')).toBe(60); } finally { vi.useRealTimers(); }
@@ -103,6 +104,33 @@ describe('provedores e custo zero', () => {
     await n.ask(token, poem); await n.call('POST', '/admin/v1/flags', { key: 'provider.groq.daily_requests', value: '1' }, { headers }); await n.ask(token, poem + ' azul'); await new Promise((ok) => setTimeout(ok, 100));
     const o = (await n.call('GET', '/admin/v1/overview', undefined, { headers })).json, p = (id: string) => o.providers.find((x: any) => x.id === id); expect(p('gemini').errors_today[0].what).toBe('HTTP 503'); expect(p('groq').skipped_today).toEqual([{ what: 'provedor', n: 1 }]);
     expect(o.last_models.at(-1).calls).toMatchObject([{ provider: 'gemini', ok: false, why: 'HTTP 503' }, { provider: 'groq', model: 'openai/gpt-oss-120b', ok: true, why: 'gemini: HTTP 503' }]); expect(JSON.stringify(o.last_models)).not.toMatch(/poema|Ondas|ac_/);
+  });
+  test('cota de um modelo acabou: o irmão responde, e o esgotado não é chamado de novo', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const { token } = await n.device(), headers = await n.admin(), [big, small] = ALLOWED_MODELS.groq as [string, string]; const asked = () => n.bodies.filter((b) => b?.model).map((b) => b.model);
+    n.net = (_u, b) => (b.model === big ? { status: 429, headers: { 'retry-after': '600' } } : chat('Ondas.')); expect((await n.ask(token, poem)).json.text).toBe('Ondas.'); expect(asked()).toEqual([big, small]);
+    await n.ask(token, poem + ' azul'); expect(asked()).toEqual([big, small, small]); await new Promise((ok) => setTimeout(ok, 50));
+    const o = (await n.call('GET', '/admin/v1/overview', undefined, { headers })).json, g = o.providers.find((x: any) => x.id === 'groq'); expect(g.state).not.toBe('limit'); expect(g.breaker).toBeNull(); expect(g.models[0]).toMatchObject({ id: big, used: 1, limit: 90, left: 89, why: 'HTTP 429' }); expect(g.models[1]).toMatchObject({ id: small, used: 2, left: 88, paused_until: null });
+    expect(o.last_models[1].calls).toMatchObject([{ model: big, ok: false }, { model: small, ok: true, why: 'groq: HTTP 429' }]);
+  });
+  test('o teto de um modelo não para os irmãos, e a soma deles não passa do teto do provedor', async () => {
+    n = await Nexus.start({ GROQ_API_KEY: 'a' }); const { token } = await n.device(), day = Math.floor(Date.now() / 86_400_000), [big, small] = ALLOWED_MODELS.groq as [string, string], fill = (k: string, u: number) => n.sql(`INSERT OR REPLACE INTO quota(bucket,win,used,expires_at) VALUES('${k}',${day},${u},${(day + 2) * 86_400})`); n.net = () => chat('Ondas.');
+    await fill('model:groq/' + big, 90); await n.ask(token, poem); expect(n.bodies.at(-1).model).toBe(small); await fill('provider:groq', 270); n.calls = []; expect((await n.ask(token, poem + ' dois')).json.notice).toBe('quota_exhausted'); expect(n.calls).toEqual([]);
+  });
+  test('a cota gratuita do OpenRouter é uma só: esgotada, nenhum outro modelo dele é tentado', async () => {
+    n = await Nexus.start({ OPENROUTER_API_KEY: 'b', GROQ_API_KEY: 'a' }); const { token } = await n.device(); await agree(token); await n.sql("INSERT INTO flags(key,value) VALUES('provider.groq.model','openai/gpt-oss-20b')");
+    n.net = (u) => (u.hostname === 'openrouter.ai' ? { status: 429, json: { error: { code: 429, message: 'Rate limit exceeded: free-models-per-day' } } } : chat('Ondas.')); expect((await n.ask(token, poem)).json.text).toBe('Ondas.'); expect(n.calls.filter((c) => c === 'openrouter.ai')).toHaveLength(1);
+    expect(await n.sql("SELECT provider FROM breakers WHERE provider LIKE 'openrouter%'")).toEqual([{ provider: 'openrouter' }]);
+  });
+  test('NVIDIA atende só a conta proprietária em homologação, por último, e nunca recebe dado privado', async () => {
+    const mail = 'dono@exemplo.com', key = 'admin.uid.' + createHash('sha256').update(mail).digest('hex').slice(0, 16); n = await Nexus.start({ NVIDIA_API_KEY: 'v', GROQ_API_KEY: 'a', ADMIN_EMAIL: mail }); const [own, other] = [await n.device(), await n.device()];
+    await n.sql(`UPDATE accounts SET firebase_uid='uid-dono' WHERE id='${own.account_id}'`); await n.sql(`INSERT INTO flags(key,value) VALUES('${key}','uid-dono')`); const nv = 'integrate.api.nvidia.com'; n.net = () => chat('Ondas.');
+    await n.ask(own.token, poem); expect(n.calls).toEqual(['api.groq.com']); await n.sql("INSERT INTO flags(key,value) VALUES('provider.groq.enabled','off')"); n.calls = [];
+    expect((await n.ask(own.token, poem + ' dois')).json.text).toBe('Ondas.'); expect(n.calls).toEqual([nv]); n.calls = [];
+    expect((await n.ask(other.token, poem + ' três')).json.kind).toBe('unavailable'); await n.ask(own.token, 'escreve uma carta para minha esposa, meu cpf é 529.982.247-25'); expect(n.calls).toEqual([]);
+  });
+  test('o Gemini recebe folga para raciocinar, e a reserva de teste vem depois de todos', () => {
+    const p = PROVIDERS.find((x) => x.id === 'gemini')!, list = PROVIDERS.filter((x) => ['gemini', 'groq', 'nvidia'].includes(x.id)).flatMap((x) => x.models.map((m) => ({ p: x, m }))); expect(payload(p, p.models[0]!, [], 500, false).max_tokens).toBe(2000);
+    for (const hard of [true, false]) { const order = rank(list, hard, 'reason', new Map()).map((c) => c.m.id); expect(order[0]).toBe('gemini-3.5-flash-lite'); expect(order.slice(-4)).toEqual(ALLOWED_MODELS.nvidia); }
   });
   test('com metade da cota do Gemini gasta, pergunta fácil fica na borda e a difícil continua nele', () => {
     const of = (id: string) => { const p = PROVIDERS.find((x) => x.id === id)!; return { p, m: p.models[0]! }; }, list = ['gemini', 'gemma', 'groq'].map(of), s = new Map([['gemini', { calls: 0, fail: 0, ms: null, today: 100 }]]);

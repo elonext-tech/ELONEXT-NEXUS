@@ -93,7 +93,7 @@ export async function diagnose(e: Env, f: Record<string, string>, id: string) {
   await db.run(e, 'INSERT OR REPLACE INTO checks(service,at,simulated,connected,tested,ms,quota,error,answer) VALUES(?,?,?,?,?,?,?,?,?)', id, c.at, c.simulated, c.connected, c.tested, c.ms, c.quota, c.error, c.answer);
   // Teste aprovado solta o provedor; recusa de conta o segura até o próximo teste aprovado, em vez de insistir a cada pergunta.
   const provider = PROVIDERS.find((x) => x.id === (id === 'workers_ai' ? 'cloudflare' : id))?.id;
-  if (provider && c.tested) await db.run(e, 'DELETE FROM breakers WHERE provider=?', provider);
+  if (provider && c.tested) await db.run(e, "DELETE FROM breakers WHERE provider=?1 OR provider LIKE ?1||'/%'", provider);
   else if (provider && /^HTTP 40[134]|não permite|não oferece/.test(c.error ?? '')) await db.run(e, 'INSERT OR REPLACE INTO breakers(provider,failures,open_until,last_error) VALUES(?,2,?,?)', provider, now() + 30 * 86_400, c.error);
   await audit(e, 'administrador', 'diagnóstico', id, c.error ?? 'ok');
   return { environment, ...(await view(e, f, i, c)) };
