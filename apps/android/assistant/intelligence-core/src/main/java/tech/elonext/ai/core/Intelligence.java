@@ -1283,7 +1283,7 @@ public final class Intelligence implements AutoCloseable {
         }
         // 6c. Optional online lookup (etapa 53): owner only, turned on by the owner, only the question's content words.
         // T29: even with the switch on, every lookup is asked first, showing the only words that would leave the phone.
-        if (evidence.isEmpty() && asks && req.owner() && onlineAllowed && online != null) {
+        if (evidence.isEmpty() && asks && !handed(original, norm) && !WRITE.matcher(norm).matches() && req.owner() && onlineAllowed && online != null) {   // an encyclopedia neither translates nor writes
             if (onlineGrantOnce) { onlineGrantOnce = false; evidence = searchOnline(norm, sink); }
             else {
                 List<String> words = tech.elonext.ai.knowledge.AcquiredKnowledge.searchWords(Redactor.redact(norm));
@@ -3110,10 +3110,19 @@ public final class Intelligence implements AutoCloseable {
     /** A change to the text just written; louder, brighter and the like are orders to the phone. */
     private static final Pattern REWORK = Pattern.compile("^(?:agora )?(?:deixa|deixe|faz|faca|refaz|refaca)(?: (?:isso|ele|ela|o texto))? (?:bem )?(?:mais|menos) (?!alto|baixo|claro|escuro|rapido|devagar|lento|brilho|volume).*");
     /** Words that only make sense with what came before. */
-    private static final Pattern LEANS = Pattern.compile("^(?:e|mas|entao|continua|continue|agora|deixa|deixe|refaz|refaca|mais|menos|outr[ao]s?)\\b.*|.*\\b(?:isso|isto|disso|disto|nisso|ele|ela|eles|elas|dele|dela|deles|delas|esse|essa|desse|dessa|anterior|de novo)\\b.*");
+    private static final Pattern LEANS = Pattern.compile("^(?:e|mas|entao|continua|continue|agora|deixa|deixe|refaz|refaca|mais|menos|outr[ao]s?)\\b.*|.*\\b(?:isso|isto|disso|disto|nisso|ele|ela|eles|elas|dele|dela|deles|delas|esse|essa|desse|dessa|anterior|de novo|sobr(?:ou|aram)|restou|restaram)\\b.*");
 
     /** Connected to a central and it is the owner speaking: free conversation, translation and writing are possible. */
     boolean canTalk(Request req) { tech.elonext.ai.knowledge.CentralSource c = central; return req.owner() && c != null && c.talks(); }
+
+    /** Something to translate, write or work on, with its text in the request itself: nothing to look up, in the owner's documents or outside. */
+    private static boolean handed(String original, String norm) {
+        int colon = original.indexOf(':');
+        if (colon >= 0 && original.length() - colon >= 12 && (WORK.matcher(norm).matches() || WRITE.matcher(norm).matches())) return true;
+        tech.elonext.ai.language.Translator.Job t = tech.elonext.ai.language.Translator.parse(original);
+        return t != null && (!Answers.aboutOwnDocuments(norm) || t.text.trim().split("\\s+").length > 3);   // "traduz meu contrato" is the document itself
+    }
+    private static final Pattern WORK = Pattern.compile("^(?:(?:me|por favor|pode|voce pode) )*(?:resum\\w*|corrig\\w*|corrij\\w*|melhor[ae]\\w*|simplifi\\w*|revis[ae]\\w*)\\b.*");
 
     /** The text to work on came in the request itself after ":", or it is a sentence of its own: then nothing before it is needed. */
     private static boolean leans(String original, String norm) {
@@ -3140,7 +3149,7 @@ public final class Intelligence implements AutoCloseable {
 
     /** Conversation, translation or writing by the central; null when it is not the case or it did not work. */
     private Response talk(Request req, Sink sink, long t0, String original, String norm, String intent, double conf) {
-        if (!canTalk(req) || turn.asked || Answers.aboutOwnDocuments(norm)) return null;
+        if (!canTalk(req) || turn.asked || Answers.aboutOwnDocuments(norm) && !handed(original, norm)) return null;
         // As it was written, line breaks included, unless the conversation completed it.
         String text = original.equals(normalizer.expandKeepingCase(req.text)) ? req.text.trim() : original.trim();
         if (!Redactor.redact(text).equals(text)) {
@@ -3810,7 +3819,7 @@ public final class Intelligence implements AutoCloseable {
             return extractive(req, t0, evidence, intent, pred.confidence, "nenhum modelo instalado");
         if (models.isEmpty()) {
             tech.elonext.ai.knowledge.CentralSource far = central;
-            if (!req.owner() || Answers.aboutOwnDocuments(norm)) return unable(req, t0, Answers.Unable.NO_MODEL, "nada no aparelho nem na central", norm, intent, pred.confidence);
+            if (!req.owner() || Answers.aboutOwnDocuments(norm) && !handed(original, norm)) return unable(req, t0, Answers.Unable.NO_MODEL, "nada no aparelho nem na central", norm, intent, pred.confidence);
             boolean question = tech.elonext.ai.language.Translator.parse(original) == null && !WRITE.matcher(norm).matches() && (isQuestion(original, norm) || TELL.matcher(norm).matches() || Intents.KNOWLEDGE.equals(intent));
             if (!question) return needs(req, t0, intent, pred.confidence);
             if (forCentral(original).contains("[removido]")) return unable(req, t0, Answers.Unable.NO_MODEL, "pergunta com dado pessoal", norm, intent, pred.confidence).withText(heardWas(req) + Answers.KEPT);

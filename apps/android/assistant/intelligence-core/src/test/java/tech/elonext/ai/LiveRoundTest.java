@@ -53,6 +53,43 @@ class LiveRoundTest {
         assertTrue(say("quantos dias tem fevereiro").contains("28"));
     }
 
+    @Test void e24ToE26E46E47TheCentralDoesItAndNobodyIsSentToTheEncyclopedia() throws Exception {
+        List<String> sent = new ArrayList<>(); int[] before = {0}; boolean[] up = {true};
+        ai.setCentral(new tech.elonext.ai.knowledge.CentralSource() {
+            @Override public boolean ready() { return up[0]; }
+            Answer a(String q, int n) { sent.add(q); before[0] = n; return new Answer("resposta", false, List.of(), "", "free"); }
+            @Override public Answer ask(String q, java.util.function.Consumer<String> p) { return a(q, 0); }
+            @Override public Answer talk(String q, List<String[]> b, String l) { return a(q, b.size()); }
+        });
+        ai.setOnlineSource(new tech.elonext.ai.knowledge.OnlineSource() {
+            @Override public String name() { return "Wikipédia"; }
+            @Override public List<Page> search(String t, int k) { return List.of(); }
+        });
+        ai.setOnlineSearch(true);
+        String[] work = {"traduz bom dia para ingles", "traduz merci para portugues", "traduz boa noite para espanhol", "traduz o documento esta pronto para ingles", "resuma em uma frase: Maria comprou tres livros e doou dois."};
+        for (String s : work) { sent.clear(); Response r = ai.handle(Request.text(s), null); assertNull(r.asked, s); assertEquals("resposta", r.text, s); assertEquals(1, sent.size(), s); }
+        assertEquals("resposta", say("quantos livros sobraram para Maria")); assertTrue(before[0] > 0, "the sentence before goes along");
+        for (String s : new String[] {"escreva um resumo do meu contrato", "traduz meu contrato para ingles"}) { sent.clear(); say(s); assertEquals(List.of(), sent, s); }
+        up[0] = false;
+        for (String s : work) { Response r = ai.handle(Request.text(s), null); assertNull(r.asked, s); assertTrue(r.text.contains("NEXUS"), r.text); }
+        assertEquals(Asked.Kind.ONLINE, ai.handle(Request.text("quem descobriu a ilha de Zelandir?"), null).asked.kind);   // a question is still offered
+    }
+
+    @Test void ownBooksStayOnThePhone() {
+        for (String s : new String[] {"o que diz meu livro", "o que esta escrito no livro", "resumo dos meus livros"}) assertTrue(Answers.aboutOwnDocuments(s), s);
+        for (String s : new String[] {"quem escreveu o livro dom casmurro", "quantos livros sobraram para maria"}) assertFalse(Answers.aboutOwnDocuments(s), s);
+    }
+
+    @Test void e27Spelling() {
+        assertEquals("C, A, S, A", say("soletre casa letra por letra")); assertEquals("P, Ã, O", say("soletra a palavra pão"));
+        assertNull(tech.elonext.ai.language.SayBack.of("soletra isso")); assertNull(tech.elonext.ai.language.SayBack.of("soletre meu nome"));
+    }
+
+    @Test void e55AWrongPremiseIsCorrected() {
+        for (String s : new String[] {"a capital do Brasil e Buenos Aires?", "a capital do Brasil é Buenos Aires?"}) { String r = say(s); assertTrue(r.startsWith("Não.") && r.contains("Brasília"), r); }
+        assertTrue(say("a capital da França é Paris?").startsWith("Sim."));
+    }
+
     @Test void o21MessagesIsAnApp() { say("abre mensagens"); assertEquals(List.of("OPEN_APP x.msg"), ran); }
 
     @Test void t03T04ListsAreMadeAndListed() {

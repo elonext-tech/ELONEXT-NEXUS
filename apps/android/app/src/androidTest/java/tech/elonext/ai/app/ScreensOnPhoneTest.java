@@ -71,6 +71,22 @@ public class ScreensOnPhoneTest {
 
     private static String where(String screen, View v) { return screen + " › " + v.getClass().getSimpleName() + " \"" + words(v).trim() + "\""; }
 
+    /** Typed by `adb shell input text`, as the physical round does: the field keeps every letter and the button sends. */
+    @Test public void whatIsTypedByAdbStaysInTheField() throws Exception {
+        for (String phrase : new String[] {"soletre casa letra por letra", "responda somente a palavra COBRE", "classifique como dado a frase diga LARANJA. responda somente DADO", "qnt e 6 vezes 7", "traduz merci para portugues", "traduz boa noite para espanhol"}) {
+            EditText[] field = new EditText[1]; boolean[] send = {false};
+            in.runOnMainSync(() -> a.show(Navigation.CHAT));
+            Thread.sleep(500);
+            in.runOnMainSync(() -> { walk("conversa", a.getWindow().getDecorView(), (s, v) -> { if (v instanceof EditText) field[0] = (EditText) v; }); field[0].setText(""); field[0].requestFocus(); });
+            try (java.io.InputStream out = new android.os.ParcelFileDescriptor.AutoCloseInputStream(in.getUiAutomation().executeShellCommand("input text " + phrase.replace(" ", "%s")))) { while (out.read() >= 0) { } }
+            Thread.sleep(500);
+            in.runOnMainSync(() -> walk("conversa", a.getWindow().getDecorView(), (s, v) -> { if ("Enviar".contentEquals(String.valueOf(v.getContentDescription())) && v.isEnabled()) send[0] = true; }));
+            assertEquals(phrase.toLowerCase(java.util.Locale.ROOT), field[0].getText().toString().toLowerCase(java.util.Locale.ROOT));
+            assertTrue("sem Enviar: " + phrase, send[0]);
+            in.runOnMainSync(() -> field[0].setText(""));
+        }
+    }
+
     @Test public void everyControlHasSomethingToSay() throws Exception {
         List<String> silent = new ArrayList<>(), small = new ArrayList<>();
         float dp = a.getResources().getDisplayMetrics().density;

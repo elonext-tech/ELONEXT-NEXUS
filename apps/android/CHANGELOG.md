@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.8
+
+Correções achadas no reteste da 0.23.7 no celular. Conferidas em teste automático; falta repetir no celular.
+
+- Traduzir, resumir e escrever vão direto para a central. Com a busca na internet ligada, o aplicativo pedia antes para procurar o pedido na Wikipédia, com Confirmar e Cancelar.
+- Falar de livros em geral ("quem escreveu...", "quantos livros sobraram") não é mais tomado como pergunta sobre os seus documentos. "Meu livro" e "no livro" continuam só no celular.
+- "Quantos sobraram?" leva junto a frase de antes.
+- "Soletre casa" responde na hora, sem internet.
+- "A capital do Brasil é Buenos Aires?" é corrigida na hora, sem internet.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.7
 
 Correções do que falhou nos testes feitos no celular com a 0.23.4. Conferidas em teste automático; falta repetir no celular.

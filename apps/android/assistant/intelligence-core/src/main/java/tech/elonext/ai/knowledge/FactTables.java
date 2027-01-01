@@ -92,6 +92,7 @@ public final class FactTables {
     private static final Pattern EITHER = Pattern.compile("^(.+?) (?:fica|ficam|e|pertence) (?:na|da|a) (europa|asia|africa|oceania|america)(?: do sul| do norte| central)?(?: ou .+)?$");
     private static final Pattern CAPITAL_OF_WHAT = Pattern.compile("^(.+?) e (?:a )?capital (?:de|do|da)(?: que| qual| onde)(?: pais| estado| lugar| nacao)?$|^(?:de )?(?:que|qual)(?: e o)? (?:pais|estado) (.+?) e (?:a )?capital$|^(?:que|qual)(?: e o)? (?:pais|estado) (?:tem|com|que tem|cuja)(?: a| como| por)* capital(?: e| em)? (.+)$");
     private static final Pattern IS_CAPITAL = Pattern.compile("^(.+?) e (?:a )?capital ((?:do|da|de|dos|das) .+)$");
+    private static final Pattern CAPITAL_IS = Pattern.compile("^(?:a )?capital ((?:do|da|de|dos|das) .+?) (?:e|seria|fica em) (.+)$");
     private static final Pattern UF = Pattern.compile("^(?:que|qual)(?: e)?(?: o)? estado(?: e| tem| com| da| de)*(?: a)?(?: sigla)? ([a-z]{2})$|^([a-z]{2}) e (?:a )?(?:sigla de )?(?:que|qual)(?: estado)?$");
     private static final Pattern SYMBOL = Pattern.compile("^(?:(?:qual|que)(?: e)? )?(?:o )?(simbolo(?: quimico)?|numero atomico) (?:do|da|de) (?:elemento )?(?:quimico )?(.+)$");
     private static final Pattern ELEMENT = Pattern.compile("^(?:(?:que|qual)(?: e)?(?: o)? )?elemento(?: quimico)?(?: que)?(?: tem| e| com| de| do| representado por)*(?: o| a)?( simbolo| numero atomico| sigla)? ([a-z]{1,2}|\\d{1,3})$|^([a-z]{1,2}) e (?:o )?simbolo de (?:que|qual)(?: elemento)?(?: quimico)?$");
@@ -110,7 +111,12 @@ public final class FactTables {
         String q = clean(question);
         if (q.length() < 4 || q.length() > 120 || MINE.matcher(q).matches()) return null;
         Tables t = tables();
-        Matcher m = OF.matcher(q);
+        Matcher m = CAPITAL_IS.matcher(q);
+        if (m.matches()) {   // "a capital do Brasil é Buenos Aires?"
+            Place p = place(t, m.group(1)), of = t.capitals.get(m.group(2));
+            if (p != null && of != null && !t.places.containsKey(m.group(2))) return (p == of ? "Sim. " : "Não. ") + attribute(p, "capital");
+        }
+        m = OF.matcher(q);
         if (m.matches()) {
             Place p = place(t, m.group(3));
             String first = p == null ? null : attribute(p, m.group(1));

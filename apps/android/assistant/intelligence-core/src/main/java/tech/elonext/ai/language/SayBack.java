@@ -3,7 +3,7 @@ package tech.elonext.ai.language;
 import tech.elonext.ai.util.Text;
 import java.util.regex.*;
 
-/** "responda apenas COBRE", "repita a palavra calcular": the words to say are in the request itself, so nothing has to be thought or opened. */
+/** "responda apenas COBRE", "repita a palavra calcular", "soletre casa": the words to say are in the request itself, so nothing has to be thought or opened. */
 public final class SayBack {
     private SayBack() {}
 
@@ -13,11 +13,14 @@ public final class SayBack {
     /** These point to something else: "responda apenas isso", "diga só quando". */
     private static final Pattern POINTS = Pattern.compile("isso|isto|aquilo|ele|ela|eles|elas|dele|dela|uma?|o|a|quando|onde|como|quem|que|qual|depois|agora|hoje|amanha|voce|eu|mim|certo|resposta|resultado|numero|numeros|texto|nome|data|hora|codigo");
 
+    private static final Pattern SPELL = Pattern.compile("^(?:me |por favor )?soletr(?:a|e|ar)(?: (?:para|pra) mim)?(?: a palavra)? [\"']?([a-z]{2,30})[\"']?(?: letra (?:por|a) letra)?[ .!]*$");
+
     /** What to say, as it was written, or null. */
     public static String of(String said) {
         String t = Text.foldSameLength(said);
         Matcher m = REPEAT.matcher(t);
         if (m.matches()) return said.substring(m.start(1), m.end(1));
+        if ((m = SPELL.matcher(t)).matches() && !POINTS.matcher(m.group(1)).matches()) return said.substring(m.start(1), m.end(1)).toUpperCase(java.util.Locale.ROOT).replaceAll("(?<=.)(?=.)", ", ");
         if ((m = ONLY.matcher(t)).matches()) {
             String before = m.group(1), word = m.group(4);
             if (m.group(3) == null && POINTS.matcher(word).matches() || before != null && (before.indexOf('?') >= 0 || !before.startsWith("nao ") && !has(before, word))) return null;
