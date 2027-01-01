@@ -33,5 +33,6 @@ export const rank = (list: Candidate[], hard: boolean, skill: Skill | null, s: M
 
 export function skillOf(question: string, o: { image?: boolean; sources?: boolean; creative?: boolean } = {}): Skill | null {
   if (o.image) return 'image'; if (/```|\b(?:c[oó]digo|programa(?:r|[cç][aã]o)|fun[cç][aã]o em|javascript|typescript|python|java|sql|html|css|regex|script|bug|compilar)\b/i.test(question)) return 'code';
+  if (/\bquant[oa]s?\b/i.test(question) && (question.match(/\d+/g)?.length ?? 0) > 1) return 'reason';
   if (/\b(?:por ?qu[eê]|compar\w+|diferen[cç]a|vantage\w+|analis\w+|calcul\w+|prov[ae]|passo a passo|planej\w+)\b/i.test(question)) return 'reason'; return o.sources ? 'sources' : o.creative ? 'write' : null;
 }

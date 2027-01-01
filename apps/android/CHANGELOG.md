@@ -5,6 +5,9 @@
 - WhatsApp: "abre o zap e manda mensagem pro João perguntando se ele já dormiu" vale como um pedido só.
 - "no zap" depois do nome não entra mais no nome da pessoa.
 - A agenda é procurada também pelo som e pelo começo do nome: "Polly" acha Poli, Poly e Pollyana. O nome achado aparece antes do seu sim.
+- "mais", "mais ainda" e "menos" logo depois de mexer no volume ou no brilho continuam o ajuste. Antes, "mais" cancelava.
+- Um emoji sozinho não vira pergunta. "Que dia você foi criado" e "q é seu dono" são respondidos sobre o próprio assistente.
+- Conta que não fecha, como vender 3 tendo 1, é avisada em vez de ganhar um resultado inventado.
 
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.4
 

@@ -864,6 +864,11 @@ public final class Intelligence implements AutoCloseable {
             original = tech.elonext.ai.language.Casual.core(original);
             if (!tech.elonext.ai.language.SaidOrders.skips(original) || openTasks.unfinished().isEmpty()) original = tech.elonext.ai.language.SaidOrders.canonical(original);
         }
+        if (req.owner()) {
+            Response more = aside(req, t0, original);
+            if (more != null) return more;
+            if (MORE.matcher(Text.fold(original).replaceAll("[^a-z0-9 ]", "").trim()).matches()) original = "fala mais sobre isso";     // never a "cancela"
+        }
         OutputForm form = OutputForm.of(original);
         if (form != null && form.kind == OutputForm.Kind.WORDS) {   // only a fact of ours is shortened; the model gets the whole request
             String fact = req.can(Request.KNOWLEDGE_READ) ? FactTables.answer(normalizer.normalize(form.core)) : null, brief = fact == null ? null : form.apply(fact);
@@ -1465,6 +1470,27 @@ public final class Intelligence implements AutoCloseable {
         if (h.ready()) audit.record("home", req.client, c.describe() + (r.confirmed ? ": conferido" : r.ok ? ": pedido aceito, sem confirmação" : ": não confirmado"));
         return new Response(req.id, r.ask || !h.ready() ? Response.Route.CLARIFY : r.ok ? Response.Route.TOOL : Response.Route.ERROR, r.text, Intents.DEVICE, 1, null,
             Collections.singletonList("device:home"), null, null, clock.getAsLong() - t0, r.detail);
+    }
+
+    /** "mais", "menos ainda": about the volume or the brightness that has just changed. */
+    private static final Pattern MORE = Pattern.compile("^(?:e |ainda |um pouco |so )*(mais|menos)(?: (?:ainda|um pouco|um pouquinho|mais|menos|alto|baixo))*$");
+    private static final long LEVEL_MS = 60_000L;
+    private volatile Object[] level;     // the command and until when
+
+    /** What is neither a question nor an order by itself: more of the last level, a lone emoji, when and by whom this assistant was made. */
+    private Response aside(Request req, long t0, String original) {
+        Object[] l = level;
+        Matcher m = MORE.matcher(Text.fold(original).replaceAll("[^a-z0-9 ]", "").trim());
+        if (m.matches() && l != null && deviceExec != null && clock.getAsLong() <= (Long) l[1]) {
+            DeviceCommands.Command c = (DeviceCommands.Command) l[0];
+            return runDevice(req, t0, deviceExec, m.group(1).equals("mais") ? c : c.with(c.kind == DeviceCommands.Kind.VOLUME ? "direction" : "level", "down"));
+        }
+        if (original.codePoints().noneMatch(Character::isLetterOrDigit) && original.codePoints().anyMatch(c -> Character.getType(c) == Character.OTHER_SYMBOL)) {
+            boolean sad = original.codePoints().anyMatch(c -> c >= 0x1F612 && c <= 0x1F616 || c >= 0x1F61E && c <= 0x1F62D || c == 0x1F494 || c == 0x1F641 || c == 0x1F97A || c == 0x2639);
+            return reply(req, t0, Response.Route.RULE, sad ? "Poxa. Quer me contar o que houve?" : "Tô por aqui. É só pedir.", Intents.CHAT, 1, null, null);
+        }
+        Identity.Query q = Identity.resolve(original, true);
+        return q != null && q.aspect == Identity.Aspect.MADE ? identity(req, t0, q, Intents.IDENTITY, 1) : null;
     }
 
     /** The app's executor of device commands (§25); null leaves every device request to authorized clients. */
@@ -2251,6 +2277,8 @@ public final class Intelligence implements AutoCloseable {
             if (c.arg("ask") != null) pendingAsk.put(req.client, new Object[] {c.arg("ask"), null, clock.getAsLong() + 60_000L});
             return reply(req, t0, c.arg("ask") != null ? Response.Route.CLARIFY : Response.Route.RULE, c.arg("text"), Intents.DEVICE, 1, null, null);
         }
+        String way = c.arg(c.kind == DeviceCommands.Kind.VOLUME ? "direction" : "level");
+        level = req.owner() && ("up".equals(way) || "down".equals(way)) ? new Object[] {c, clock.getAsLong() + LEVEL_MS} : null;
         String pkg = null, more = "", label = null;
         if (c.kind == DeviceCommands.Kind.OPEN_APP || c.kind == DeviceCommands.Kind.TOUCH && c.arg("app") != null) {
             Map<String, String> installed = dx.launchableApps();
@@ -3215,7 +3243,8 @@ public final class Intelligence implements AutoCloseable {
         String tag = "identity." + q.toString().toLowerCase(Locale.ROOT);
         if (q.target == Identity.Target.ASSISTANT) {
             Identity.AssistantProfile a = assistantProfile();
-            String text = q.aspect == Identity.Aspect.NAME ? "Meu nome é " + a.name + "." : a.description;
+            String text = q.aspect == Identity.Aspect.NAME ? "Meu nome é " + a.name + "."
+                : q.aspect == Identity.Aspect.MADE ? "Fui criado pela ELONEXT. O projeto começou em dezembro de 2026." : a.description;
             return reply(req, t0, Response.Route.RULE, text, Intents.IDENTITY, 1, null, Collections.singletonList(tag));
         }
         if (!req.can(Request.MEMORY_READ)) return denied(req, t0, "ler memórias");

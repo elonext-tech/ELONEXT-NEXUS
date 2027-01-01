@@ -45,7 +45,10 @@ class IdentityTest {
     };
     static final String[] ASSISTANT_WHO = {
         "Quem é você?", "quem e vc?", "quem és tu?", "o que é você?", "você é uma IA?", "vc é um robô?", "fale sobre você",
-        "se apresenta", "quem te criou?",
+        "se apresenta",
+    };
+    static final String[] ASSISTANT_MADE = {
+        "quem te criou?", "Q dia vc foi criado", "quando você nasceu?", "quantos anos vc tem?", "quem é seu criador?", "quem criou você?",
     };
     /** Not identity: someone else's name, statements, ordinary recall and unrelated questions must not be captured. */
     static final String[] NOT_IDENTITY = {
@@ -65,6 +68,8 @@ class IdentityTest {
 
     @Test void assistantQuestionsStayWithTheAssistant() {
         for (String s : ASSISTANT_NAME) { Identity.Query r = q(s); assertNotNull(r, s); assertEquals("ASSISTANT_NAME", r.toString(), s); }
+        for (String s : ASSISTANT_MADE) { Identity.Query r = q(s); assertNotNull(r, s); assertEquals("ASSISTANT_MADE", r.toString(), s); }
+        assertEquals("USER_WHO", q("Q é seu dono ?").toString()); assertNull(q("que dia é hoje?")); assertNull(q("quando o Brasil foi criado?"));
         for (String s : ASSISTANT_WHO) { Identity.Query r = q(s); assertNotNull(r, s); assertEquals("ASSISTANT_WHO", r.toString(), s); }
     }
 

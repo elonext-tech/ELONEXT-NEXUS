@@ -209,20 +209,26 @@ final class LedgerMath {
             : money(bd(m.group(1)).multiply(bd(m.group(2))).divide(HUNDRED), m.group(1) + "% de " + MathSolver.money(bd(m.group(2))));
     }
 
-    private static final Pattern MOVE = Pattern.compile("\\b(?:(tinha|tenho|comecei com|havia|ficaram com)|(ganhei|comprei|recebi|achei|chegaram|entraram|nasceram|coloquei|botei|peguei)|(dei|perdi|gastei|vendi|usei|comi|emprestei|morreram|sairam|quebraram|quebrei|tirei|doei|paguei))(?: (?:mais|so|outros|outras|de volta))? " + N);
+    private static final Pattern MOVE = Pattern.compile("\\b(?:(tinha|tenho|comecei com|havia|ficaram com)|(ganhei|ganho|comprei|compro|recebi|recebo|achei|chegaram|entraram|nasceram|coloquei|botei|peguei)|(dei|dou|perdi|perco|gastei|gasto|vendi|vendo|vendeu|usei|comi|emprestei|morreram|sairam|quebraram|quebrei|tirei|doei|paguei))(?: (?:mais|so|outros|outras|de volta))? " + N);
 
     /** "tinha 50 figurinhas, dei 13 e ganhei 8, fiquei com quantas". */
     private static Answer stock(String t, List<BigDecimal> all) {
-        if (!has(t, "(?:fiquei|fico|tenho agora|ficou|ficaram)") || !has(t, "quant[oa]s?|qual") || all.size() < 3) return null;
+        if (!has(t, "(?:fiquei|fico|tenho agora|ficou|ficaram)|quant[oa]s (?:[a-z]+ )?(?:eu )?tenho") || !has(t, "quant[oa]s?|qual")) return null;
+        String one = t.replaceAll("\\b(tinha|tenho) uma? ", "$1 1 ");     // "tenho um carro"
+        int count = all.size() + (one.equals(t) ? 0 : 1);
+        if (count < 3) return null;
+        t = one;
         Matcher m = MOVE.matcher(t);
-        BigDecimal v = null; StringBuilder how = new StringBuilder(); int used = 0;
+        BigDecimal v = null, short_ = null, had = null; StringBuilder how = new StringBuilder(); int used = 0;
         while (m.find()) {
             BigDecimal n = bd(m.group(4));
             if (m.group(1) != null) { if (v != null) return null; v = n; how.append(f(n)); }
             else if (v == null) return null;
-            else { boolean in = m.group(2) != null; v = in ? v.add(n) : v.subtract(n); how.append(in ? " + " : " − ").append(f(n)); }
+            else { boolean in = m.group(2) != null; if (!in && short_ == null && v.compareTo(n) < 0) { had = v; short_ = n; } v = in ? v.add(n) : v.subtract(n); how.append(in ? " + " : " − ").append(f(n)); }
             used++;
         }
-        return v == null || used != all.size() || v.signum() < 0 ? null : say("Fica com ", v, "", how.toString());
+        if (short_ != null && used == count)
+            return new Answer("conta", "Essa conta não fecha: com " + f(had) + ", não dá para tirar " + f(short_) + ". Confira os números e me diga de novo.", null);
+        return v == null || used != count || v.signum() < 0 ? null : say("Fica com ", v, "", how.toString());
     }
 }
