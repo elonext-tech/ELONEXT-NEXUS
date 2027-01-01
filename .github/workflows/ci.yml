@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run secrets
@@ -44,7 +44,7 @@ jobs:
           alvo="-L package-lock.json $(find apps/android sdk -name gradle.lockfile -not -path '*/build/*' | sed 's/^/-L /' | tr '\n' ' ')"
           "$(go env GOPATH)/bin/osv-scanner" scan source $alvo --all-packages --format cyclonedx-1-5 --output-file sbom.json || [ $? -eq 1 ]
           test "$(jq '.components | length' sbom.json)" -gt 50
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: sbom, path: sbom.json, retention-days: 30, if-no-files-found: error }
       # O inventário acima traz também o que só compila e testa (lint do Android, miniflare). Aqui barra só o que vai no aplicativo; o site e a central já passam pelo npm audit.
       - name: Falhas conhecidas no que vai no aplicativo
