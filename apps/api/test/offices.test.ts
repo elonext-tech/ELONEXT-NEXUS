@@ -53,5 +53,7 @@ test('o teste do Gemini chama o Gemini de verdade e conta o que aconteceu', asyn
   expect((await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token: t })).status).toBe(200);
   n.net = (u) => (u.hostname === 'generativelanguage.googleapis.com' ? { json: { choices: [{ message: { content: '42' }, finish_reason: 'stop' }] } } : { status: 503 });
   expect((await n.ask(t, 'testar gemini')).json.text).toMatch(/^O Gemini está funcionando: respondeu agora/); expect(n.calls).toEqual(['generativelanguage.googleapis.com']);
+  await n.sql("INSERT INTO flags(key,value) VALUES('limits.models_per_account','0')"); expect((await n.ask(t, 'o gemini está respondendo?')).json.text).toMatch(/^O Gemini está funcionando/);   // o teto da conta não é cota do Gemini
   n.net = () => ({ status: 403 }); expect((await n.ask(t, 'testar o gemini')).json.text).toMatch(/^O Gemini não respondeu agora/);
+  await n.sql("UPDATE breakers SET open_until=open_until+9000,last_error='HTTP 429 por dia' WHERE provider='gemini'"); expect((await n.ask(t, 'status do gemini')).json.text).toMatch(/^O Google recusou: a cota gratuita por dia acabou/);
 });

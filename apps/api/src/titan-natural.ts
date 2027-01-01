@@ -20,7 +20,7 @@ export function naturalUnavailable(reason: string, original: string, unknownName
   switch (reason) {
     case 'realtime': return 'Essa informação muda rápido. Não consegui confirmá-la em tempo real.';
     case 'not_found': return 'Ainda não consegui confirmar essa informação com segurança.';
-    case 'quota_exhausted': return 'A cota de respostas novas de hoje acabou. Ainda posso ajudar com comandos e informações que já tenho.';
+    case 'quota_exhausted': return original; // de quem é o limite e quando volta;
     case 'provider_failed': return 'Não consegui obter a resposta agora. Tente de novo daqui a pouco.';
     default: return image ? original : 'Não consegui obter essa resposta agora. Posso tentar novamente quando o serviço estiver disponível.';
   }

@@ -1,10 +1,11 @@
 /** Os números do painel por janela de tempo, por provedor e por conta. Tudo vem do que a central já guarda; o que ela não mede volta nulo, nunca zero. */
 import { AGENTS } from './agents.ts';
+import { HOMOLOGATION_ENDS, modelCeiling, ownerUid } from './auth.ts';
 import { db, now, today, type Env, type Param } from './env.ts';
 import { ApiError } from './http.ts';
 import { limitOf, measured, percentile, used, windowOf } from './limits.ts';
 import { ownerPacks } from './packs.ts';
-import { modelOf } from './providers.ts';
+import { modelOf, usable } from './providers.ts';
 import { FREE_NEURONS, PROVIDERS, type Provider } from './registry.ts';
 import type { Hop } from './live.ts';
 
@@ -20,7 +21,7 @@ export function judge(e: Env, f: Record<string, string>, p: Provider, s: Seen): 
   if (!(p.edge ? e.AI : p.secret && e[p.secret])) return out('no_credential', 'Sem chave configurada');
   if (f['models.enabled'] === 'off') return out('disabled', 'Todos os modelos estão desligados'); if ((f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) !== 'on') return out('disabled', 'Desligado no painel');
   if (!modelOf(f, p)) return out('disabled', 'Modelo fora da lista');
-  if (s.breaker && s.breaker.open_until > now()) return out(s.breaker.last_error === 'HTTP 429' ? 'limit' : 'failed', `${s.breaker.last_error}. Nova tentativa em ${Math.max(1, Math.ceil((s.breaker.open_until - now()) / 60))} min`);
+  if (s.breaker && s.breaker.open_until > now()) return out(s.breaker.last_error.startsWith('HTTP 429') ? 'limit' : 'failed', `${s.breaker.last_error}. Nova tentativa em ${Math.max(1, Math.ceil((s.breaker.open_until - now()) / 60))} min`);
   if (spent >= limit) return out('limit', 'A cota do dia acabou'); if (p.edge && s.spent('neurons') >= Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day'))) return out('limit', 'A cota de IA do dia acabou');
   // A última hora diz mais do que o dia; sem chamada nela, vale o dia.
   const slot = windowOf(), near = (k: string): number => s.n(`now.${p.id}.${slot}.${k}`) + (slot ? s.n(`now.${p.id}.${slot - 1}.${k}`) : 0), hour = near('ok') + near('fail') > 0, ok = hour ? near('ok') : s.n(`provider.${p.id}.ok`), fail = hour ? near('fail') : s.n(`provider.${p.id}.fail`), when = hour ? 'na última hora' : 'hoje';
@@ -44,6 +45,23 @@ export async function providerStates(e: Env, f: Record<string, string>) {
     const c = checks.find((x) => x.service === serviceOf(p.id)), j = judge(e, f, p, { n: (k) => m.get(k) ?? 0, spent: (k) => spent.get(k) ?? 0, breaker: breakers.find((x) => x.provider === p.id), check: c && c.at >= d * 86_400 ? c.error : null }), answer = c?.answer ? JSON.parse(c.answer) as { right: boolean } : null;
     return [p.id, { ...j, enabled: p.billing === 'free' && (f[`provider.${p.id}.enabled`] ?? (p.defaultOn ? 'on' : 'off')) === 'on', last_call: last.get('p-' + p.id) ?? null, last_check: c ? { at: c.at * 1000, simulated: !!c.simulated, connected: !!c.connected, tested: !!c.tested, right: answer ? answer.right : null, error: c.error } : null, consents: p.trains ? people?.n ?? 0 : null }];
   }));
+}
+
+// ---- limites e últimas respostas
+/** Folga por chamada da borda ao contar o que ainda cabe: perto da maior reserva de uma resposta comum. */
+const EDGE_CALL = 25;
+/** O teto da conta proprietária, o de todos e o que a cota gratuita ainda comporta. Nunca diz o e-mail nem o UID. */
+export async function limitsView(e: Env, f: Record<string, string>) {
+  const all = limitOf(f, 'models_per_account'), uid = await ownerUid(e, f), [who, spent] = await Promise.all([uid ? db.one<{ id: string; trains: number | null }>(e, "SELECT id,json_extract(settings,'$.allow_training_providers') trains FROM accounts WHERE firebase_uid=?", uid) : null, db.all<{ bucket: string; used: number }>(e, 'SELECT bucket,used FROM quota WHERE win=?', today())]);
+  const n = new Map(spent.map((x) => [x.bucket, x.used])), took = (k: string): number => n.get(k) ?? 0, room = (p: Provider): number => Math.max(0, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests)) - took('provider:' + p.id)), on = PROVIDERS.filter((p) => usable(e, f, p) && modelOf(f, p));
+  const neurons = Math.max(0, Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day')) - took('neurons')), left = on.filter((p) => !p.edge && (!p.trains || who?.trains)).reduce((a, p) => a + room(p), 0) + Math.min(on.filter((p) => p.edge).reduce((a, p) => a + room(p), 0), Math.floor(neurons / EDGE_CALL));
+  const set = await modelCeiling(e, f, uid || null), used_ = who ? took('models:' + who.id) : 0;
+  return { everyone: all, free_calls_left: left, neurons_left: neurons, owner: { recognised: !!uid, has_account: !!who, homologation: set > all, ends_at: HOMOLOGATION_ENDS, set, /** O menor entre o teto e o que a cota gratuita ainda comporta. */ effective: Math.min(set, used_ + left), used: used_ } };
+}
+/** Quem respondeu às últimas perguntas, em quanto tempo, e por que outro ficou de fora. Sem conta, sem pergunta e sem resposta. */
+export async function lastModels(e: Env) {
+  const rows = await db.all<{ at: number; platform: string; hops: string }>(e, "SELECT at,platform,hops FROM (SELECT seq,at,platform,hops FROM traces ORDER BY seq DESC LIMIT 200) WHERE hops LIKE '%\"p-%' ORDER BY seq DESC LIMIT 20");
+  return rows.map((r) => ({ at: r.at, platform: r.platform, calls: (JSON.parse(r.hops) as Hop[]).filter((h) => h.node.startsWith('p-')).map((h) => ({ provider: h.node.slice(2), model: h.model ?? null, ms: h.ms, ok: h.state === 'done', why: h.why ?? null })) }));
 }
 
 // ---- janelas de tempo

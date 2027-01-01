@@ -1,5 +1,5 @@
 import { db, now, type Env } from './env.ts';
-import { note } from './ledger.ts';
+import { note, refund } from './ledger.ts';
 import { count, incident, latencyBucket, limitOf, setFlag } from './limits.ts';
 import { egress } from './http.ts';
 import { maskCredentials, protectJob, protectedStream, secretValues } from './dlp.ts';
@@ -8,10 +8,18 @@ import { rank, signals, windowOf, type Skill } from './router.ts';
 import { FREE_NEURONS, PROVIDERS, type Model, type Provider } from './registry.ts';
 
 export interface Message { role: 'system' | 'user' | 'assistant'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }> }
-export interface Job { /** O pedido leva trechos de fonte pública: endereço de museu ou nome de autor neles não torna o pedido privado. A pergunta é classificada por quem chama. */ sourced?: boolean; /** De quem é o pedido: vale o teto de chamadas por conta. */ account?: string; /** Só este provedor: para conferir se ele responde. */ only?: string; messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
+export interface Job { /** O pedido leva trechos de fonte pública: endereço de museu ou nome de autor neles não torna o pedido privado. A pergunta é classificada por quem chama. */ sourced?: boolean; /** De quem é o pedido e quantas chamadas por dia ela pode: conta cada uma que sai, e não a que foi cancelada antes. */ account?: { id: string; limit: number }; /** Recebe por que cada provedor ficou de fora. */ steps?: string[]; /** Só este provedor: para conferir se ele responde. */ only?: string; messages: Message[]; maxTokens: number; needs: 'text' | 'image'; privateData: boolean; allowTraining: boolean; hard: boolean; /** Para que serve: só desempata. */ skill?: Skill | null; /** Só modelos cuja licença deixa guardar o texto no conhecimento coletivo. */ reusable?: boolean; signal?: AbortSignal; onDelta?: (text: string) => void; onReset?: () => void; trace?: Trace }
 export interface Generated { text: string; provider: string; model: string; reusable: boolean; /** Informado pelo provedor; zero quando ele não informa. */ tokens: number }
 export type NoModel = 'no_provider' | 'quota_exhausted' | 'provider_failed';
-class ProviderError extends Error { readonly status: number; readonly retryAfter: number; /** A cota é de todos os modelos da borda, não só deste. */ readonly shared: boolean; constructor(status: number, retryAfter = 0, shared = false) { super('provedor ' + status); this.status = status; this.retryAfter = retryAfter; this.shared = shared; } }
+class ProviderError extends Error { readonly status: number; readonly retryAfter: number; /** A cota é de todos os modelos da borda, não só deste. */ readonly shared: boolean; /** Qual cota acabou, quando o provedor diz. */ readonly per: string; constructor(status: number, retryAfter = 0, shared = false, per = '') { super('provedor ' + status); this.status = status; this.retryAfter = retryAfter; this.shared = shared; this.per = per; } }
+/** Segundos até a cota diária do Google voltar: meia-noite na Califórnia. */
+const untilPacific = (): number => { const [h, m, s] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now() * 1000).split(':').map(Number); return 86_400 - (h! * 3600 + m! * 60 + s!); };
+/** O Google diz qual cota acabou e quanto esperar só no corpo do erro, sem cabeçalho. Lê o nome da cota e o prazo; o resto do texto não sai daqui. */
+export function refused(status: number, body: string, retryAfter = 0): ProviderError {
+  if (status !== 429) return new ProviderError(status, retryAfter);
+  if (/PerDay|free-models-per-day/i.test(body)) return new ProviderError(429, Math.max(retryAfter, /PerDay/.test(body) ? untilPacific() : 86_400 - (now() % 86_400)), false, ' por dia');
+  const wait = Number(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body)?.[1] ?? 0); return new ProviderError(429, retryAfter || Math.min(3600, wait), false, /PerMinute/i.test(body) ? ' por minuto' : '');
+}
 
 export interface Usage { cost?: unknown; total_tokens?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown }
 /** Consumo informado pelo provedor. O raciocínio do modelo só aparece no total, então conta como saída. Sem divisão informada, nada é estimado. */
@@ -50,17 +58,17 @@ const busy = (p: Provider): boolean => !p.edge && (flying.get(p.id) ?? 0) >= AT_
 /** Pausa depois de recusa: o tempo que o provedor pediu ou, sem isso, cada vez mais longa. */
 const pause = (status: number, retry: number, failures: number): number => (retry ? Math.max(5, Math.ceil(retry)) : SETUP.has(status) ? (failures > 1 ? 86_400 : 3600) : Math.min(3600, 60 * 4 ** Math.min(3, failures - 1)));
 
-interface Budget { room: boolean; open: Map<string, { open_until: number; failures: number }>; used: Map<string, number> }
+interface Budget { room: boolean; /** O dia da reserva. */ win: number; open: Map<string, { open_until: number; failures: number; last_error: string | null }>; used: Map<string, number> }
 /** Reserva tudo o que a chamada gasta ou nada, e só se o provedor não estiver em pausa neste instante. Na mesma ida vem o estado dos outros. */
 async function reserve(e: Env, p: Provider, costs: Array<[bucket: string, amount: number, limit: number]>, watch: string[]): Promise<Budget> {
   const win = Math.floor(now() / 86_400), j = JSON.stringify(costs), F = (n: number, from = 'value'): string => `json_extract(${from},'$[${n}]')`;
   const r = await e.DB.batch<any>([
-    db.st(e, 'SELECT provider,open_until,failures FROM breakers'), db.st(e, 'SELECT bucket,used FROM quota WHERE bucket IN (SELECT value FROM json_each(?)) AND win=?', JSON.stringify(watch), win),
+    db.st(e, 'SELECT provider,open_until,failures,last_error FROM breakers'), db.st(e, 'SELECT bucket,used FROM quota WHERE bucket IN (SELECT value FROM json_each(?)) AND win=?', JSON.stringify(watch), win),
     db.st(e, `INSERT INTO quota(bucket,win,used,expires_at) SELECT ${F(0)},?2,${F(1)},?3 FROM json_each(?1)
       WHERE NOT EXISTS(SELECT 1 FROM json_each(?1) j LEFT JOIN quota q ON q.bucket=${F(0, 'j.value')} AND q.win=?2 WHERE COALESCE(q.used,0)+${F(1, 'j.value')}>${F(2, 'j.value')}) AND NOT EXISTS(SELECT 1 FROM breakers WHERE provider=?4 AND open_until>?5)
       ON CONFLICT(bucket,win) DO UPDATE SET used=used+excluded.used RETURNING bucket`, j, win, (win + 2) * 86_400, p.id, now()),
   ]);
-  return { room: r[2]!.results.length > 0, open: new Map(r[0]!.results.map((b) => [b.provider, b])), used: new Map(r[1]!.results.map((q) => [q.bucket, q.used])) };
+  return { win, room: r[2]!.results.length > 0, open: new Map(r[0]!.results.map((b) => [b.provider, b])), used: new Map(r[1]!.results.map((q) => [q.bucket, q.used])) };
 }
 /** Provider Router + Recovery Agent: um provedor por vez, no máximo três tentativas, sempre dentro da cota gratuita. Falhou, passa ao seguinte; só repete o mesmo se não houver outro. */
 export async function generate(e: Env, f: Record<string, string>, job: Job): Promise<Generated | NoModel> {
@@ -73,8 +81,10 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
   if (!line.length) return 'no_provider';
   const start = Date.now(), left = (): number => start + TOTAL - Date.now(), costs = (p: Provider, m: Model): Array<[string, number, number]> => [
     ...(m.neurons ? [['neurons', Math.ceil((size(job.messages) * m.neurons[0] + job.maxTokens * m.neurons[1]) / 1e6), Math.min(FREE_NEURONS, limitOf(f, 'neurons_per_day'))] as [string, number, number]] : []), [`provider:${p.id}`, 1, Math.min(p.dailyRequests, Number(f[`provider.${p.id}.daily_requests`] ?? p.dailyRequests))],
-    ...(job.account ? [['models:' + job.account, 1, limitOf(f, 'models_per_account')] as [string, number, number]] : [])];
-  const watch = ['neurons', ...(job.account ? ['models:' + job.account] : []), ...line.map((x) => 'provider:' + x.p.id)]; let why: NoModel = 'quota_exhausted', attempts = 0;
+    ...(job.account ? [['models:' + job.account.id, 1, job.account.limit] as [string, number, number]] : [])];
+  const watch = ['neurons', ...(job.account ? ['models:' + job.account.id] : []), ...line.map((x) => 'provider:' + x.p.id)]; let why: NoModel = 'quota_exhausted', attempts = 0;
+  /** Quem ficou de fora e por quê, para o painel. Diz se o limite é da NEXUS ou do provedor. */
+  const out: string[] = [], skip = (x: { p: Provider; m: Model }, b: Budget): void => { const o = b.open.get(x.p.id), full = costs(x.p, x.m).find(([k, n, max]) => (b.used.get(k) ?? 0) + n > max)?.[0] ?? '', [code, text] = o && o.open_until > now() ? ['pausa', `em pausa depois de ${o.last_error ?? 'falha'}`] : full === 'neurons' ? ['neuronios', 'limite diário de neurônios da NEXUS'] : full.startsWith('models:') ? ['conta', 'limite diário desta conta na NEXUS'] : ['provedor', 'limite diário da NEXUS para este provedor']; if (!out.some((t) => t.startsWith(x.p.id + ':'))) { out.push(`${x.p.id}: ${text}`); note(e, [`provider.${x.p.id}.skip.${code}`]); job.steps?.push(`limite:${code}:${x.p.id}`); } };
   while (line.length && attempts < 3 && left() > LEAST) {
     let at = line.findIndex((x) => !busy(x.p)); if (at < 0) { if (left() > TOTAL - 6000) { await sleep(100); if (job.signal?.aborted) throw job.signal.reason; continue; } at = 0; }   // só resta quem está ocupado: espera a vez
     const { p, m, again } = line.splice(at, 1)[0]!; flying.set(p.id, (flying.get(p.id) ?? 0) + 1);
@@ -82,30 +92,36 @@ export async function generate(e: Env, f: Record<string, string>, job: Job): Pro
       const b = await reserve(e, p, costs(p, m), watch);
       if (!b.room) {
         // Quem está em pausa ou sem cota sai da fila agora, sem gastar uma ida cada.
-        if ((b.open.get(p.id)?.open_until ?? 0) > now()) why = 'provider_failed';
-        for (let i = line.length; i--;) { const x = line[i]!; if ((b.open.get(x.p.id)?.open_until ?? 0) > now()) { why = 'provider_failed'; line.splice(i, 1); } else if (costs(x.p, x.m).some(([k, n, max]) => (b.used.get(k) ?? 0) + n > max)) line.splice(i, 1); }
+        skip({ p, m }, b); if ((b.open.get(p.id)?.open_until ?? 0) > now()) why = 'provider_failed';
+        for (let i = line.length; i--;) { const x = line[i]!; if ((b.open.get(x.p.id)?.open_until ?? 0) > now()) why = 'provider_failed'; else if (!costs(x.p, x.m).some(([k, n, max]) => (b.used.get(k) ?? 0) + n > max)) continue; skip(x, b); line.splice(i, 1); }
         continue;
       }
+      // Cancelado entre a reserva e o envio: nada saiu daqui, então nada foi gasto.
+      if (job.signal?.aborted) { refund(e, b.win, costs(p, m).map(([k, n]) => [k, n])); throw job.signal.reason; }
       attempts++;
-      const t0 = Date.now(), end = job.trace?.hop('p-' + p.id), wait = Math.min(PATIENCE(job.maxTokens), left(), job.onDelta && line.length ? (p.prefer ? 2000 : FIRST) : TOTAL); let sent = false, first = 0, over = false, usage: Usage | undefined; const spent = (u: Usage | undefined): void => { usage = u ?? usage; };
+      const t0 = Date.now(), end = job.trace?.hop('p-' + p.id, m.id), wait = Math.min(PATIENCE(job.maxTokens), left(), job.onDelta && line.length ? (p.prefer ? 3000 : FIRST) : TOTAL); let sent = false, first = 0, over = false, usage: Usage | undefined; const spent = (u: Usage | undefined): void => { usage = u ?? usage; };
       const guard = job.onDelta && protectedStream(protectedValues, (t) => { if (over) return; first ||= Math.max(1, Date.now() - t0); sent = true; job.onDelta!(t); }, job.onReset);
       const delta = guard && ((t: string) => { if (!over) guard.push(t); });   // o que chega depois da desistência não se mistura à próxima resposta
       try {
         const raw = (p.edge ? await workersAi(e, m, job, wait, spent, delta) : await openAiStyle(e, p, m, job, wait, spent, delta)).trim();
         const text = guard ? guard.finish(raw) : maskCredentials(raw, protectedValues);
-        if (!text) throw new ProviderError(502); end?.();
+        if (!text) throw new ProviderError(502); end?.(true, out.join('; '));
         // A contagem é de falhas seguidas: um acerto a zera, mesmo que a falha seja de outro pedido que corria junto. Pausa em vigor fica: outro pode ter levado um 429 enquanto este esperava.
         if (b.open.has(p.id) || failing.has(p.id)) { failing.delete(p.id); await db.run(e, 'DELETE FROM breakers WHERE provider=? AND open_until<=?', p.id, now()); }
+        // A reserva é pelo pior caso; o que o modelo não gastou volta para os próximos.
+        const real = tokensIn(usage); if (m.neurons && real.in && real.out) refund(e, b.win, [['neurons', costs(p, m)[0]![1] - Math.ceil((real.in * m.neurons[0] + real.out * m.neurons[1]) / 1e6)]]);
         note(e, ...used(p.id, true, usage, [`model.${m.id}`, `provider.${p.id}.ms.${Math.min(60_000, Math.ceil((Date.now() - t0) / 500) * 500)}`, ...(first ? [`provider.${p.id}.first.${latencyBucket(first)}`] : [])]));
         return { text, provider: p.id, model: m.id, reusable: m.reusable, tokens: tokensIn(usage).total };
       } catch (x) {
-        over = true; end?.(false); if (job.signal?.aborted) throw x;
+        over = true; if (job.signal?.aborted) { end?.(false, 'cancelado pela pessoa'); note(e, [`provider.${p.id}.cancelled`]); throw x; }
         if (sent) job.onReset?.();
-        const known = x instanceof ProviderError ? x : null, status = known?.status ?? (/timeout/i.test((x as Error)?.name ?? '') ? 504 : 0); why = 'provider_failed'; note(e, ...used(p.id, false, usage));
+        const known = x instanceof ProviderError ? x : null, status = known?.status ?? (/timeout/i.test((x as Error)?.name ?? '') ? 504 : 0), said = status === 504 ? 'demorou demais' : status ? `HTTP ${status}${known?.per ?? ''}` : 'sem resposta'; why = 'provider_failed'; end?.(false, said); out.push(`${p.id}: ${said}`); job.steps?.push(`falha:${p.id}:${said}`); note(e, ...used(p.id, false, usage, [`provider.${p.id}.error.${said}`]));
+        // A borda recusou antes de rodar o modelo: nenhum neurônio foi gasto.
+        if (m.neurons && (status === 429 || status === 404)) refund(e, b.win, [['neurons', costs(p, m)[0]![1]]]);
         if (status === 413) continue;   // o texto não cabe neste modelo: o defeito é do pedido, e os outros continuam podendo usá-lo
         failing.add(p.id); const failures = (b.open.get(p.id)?.failures ?? 0) + 1, trip = status === 429 || SETUP.has(status), whole = known?.shared ? PROVIDERS.filter((o) => o.edge).map((o) => o.id) : [p.id];
         await db.run(e, `INSERT INTO breakers(provider,failures,open_until,last_error) SELECT value,1,?2,?4 FROM json_each(?1) WHERE true
-          ON CONFLICT(provider) DO UPDATE SET failures=failures+1,open_until=max(open_until,CASE WHEN ?2=0 AND failures+1>=${OPEN_AFTER} THEN ?3 ELSE ?2 END),last_error=?4`, JSON.stringify(whole), trip ? now() + pause(status, known?.retryAfter ?? 0, failures) : 0, now() + REST, status ? `HTTP ${status}` : 'sem resposta');
+          ON CONFLICT(provider) DO UPDATE SET failures=failures+1,open_until=max(open_until,CASE WHEN ?2=0 AND failures+1>=${OPEN_AFTER} THEN ?3 ELSE ?2 END),last_error=?4`, JSON.stringify(whole), trip ? now() + pause(status, known?.retryAfter ?? 0, failures) : 0, now() + REST, said);
         if (known?.shared) for (let i = line.length; i--;) if (line[i]!.p.edge) line.splice(i, 1);
         // Falha passageira merece outra chance, depois dos demais. Quem demorou demais, não: a pessoa já esperou.
         if (!trip && !again && status !== 504 && !(status >= 400 && status < 500)) { if (!line.length) await sleep(150 + Math.random() * 350); line.push({ p, m, again: true }); }
@@ -140,7 +156,7 @@ async function openAiStyle(e: Env, p: Provider, m: Model, job: Job, wait: number
       method: 'POST', timeoutMs: 90_000, signal: job.signal ? AbortSignal.any([job.signal, stop.signal]) : stop.signal, headers: { authorization: 'Bearer ' + String(e[p.secret!]), 'content-type': 'application/json' },
       body: JSON.stringify(payload(p, m, job.messages, job.maxTokens, !!delta)),
     });
-    if (!r.ok) { await r.body?.cancel(); throw new ProviderError(r.status, Math.min(86_400, Number(r.headers.get('retry-after')) || 0)); }
+    if (!r.ok) throw refused(r.status, r.status === 429 ? (await r.text().catch(() => '')).slice(0, 8000) : (await r.body?.cancel(), ''), Math.min(86_400, Number(r.headers.get('retry-after')) || 0));
     if (delta && r.body && /event-stream/.test(r.headers.get('content-type') ?? '')) return await readSse(r.body, (t) => { arm(IDLE); delta(t); }, (u) => { spent(u); return charged(e, p, u); });
     const j = await r.json() as { choices?: Array<{ message?: { content?: string } }>; usage?: Usage }; spent(j.usage); await charged(e, p, j.usage); return j.choices?.[0]?.message?.content ?? '';
   } finally { clearTimeout(timer); }
@@ -154,7 +170,7 @@ export async function readSse(body: ReadableStream<Uint8Array>, delta: (t: strin
     for (const l of lines) {
       if (!l.startsWith('data:')) continue; const d = l.slice(5).trim(); if (d === '[DONE]') ended = true; if (!d || d === '[DONE]') continue;
       let j: any; try { j = JSON.parse(d); } catch { continue; }
-      if (j.error) throw new ProviderError(Number(j.error.code) || 502);
+      if (j.error) throw refused(Number(j.error.code) || 502, d.slice(0, 8000));
       const why = j.choices?.[0]?.finish_reason; if (why) { ended = true; cut = why === 'length'; }
       const spent = j.usage ?? j.x_groq?.usage; if (spent && usage) await usage(spent);
       const t = j.choices?.[0]?.delta?.content ?? j.response; if (typeof t === 'string' && t) { out += t; delta(t); if (out.length > 20_000) { await reader.cancel(); return out; } }

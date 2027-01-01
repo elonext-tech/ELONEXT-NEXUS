@@ -9,7 +9,7 @@ import { pending } from './builds.ts';
 import { PROVIDERS } from './registry.ts';
 
 export type HopState = 'running' | 'done' | 'failed';
-export interface Hop { node: string; at: number; ms: number | null; state: HopState }
+export interface Hop { node: string; at: number; ms: number | null; state: HopState; /** Modelo que respondeu. */ model?: string; /** Por que não serviu, ou quem ficou de fora antes dele. Código e frase pronta, nunca conteúdo. */ why?: string }
 export interface TraceRow { seq: number; id: string; at: number; ended: number | null; platform: string; route: string | null; state: HopState; hops: Hop[] }
 
 /** Quem está com o painel aberto renova este aviso. Sem ninguém olhando, cada pedido grava uma linha só, no fim. */
@@ -25,10 +25,10 @@ export class Trace {
   private seq = 0; private line: Promise<unknown> = Promise.resolve(); private readonly e: Env; private readonly who: Promise<string>; private readonly platform: string;
   constructor(e: Env, account: string, platform: string) { this.e = e; this.platform = platform; this.hops.push({ node: 'user', at: 0, ms: 0, state: 'done' }); this.who = sha256(`${today()}|${account}`).then((h) => h.slice(0, 12)); }
   /** Marca o começo de um passo e devolve como terminá-lo. */
-  hop(node: string): (ok?: boolean) => void {
-    const h: Hop = { node, at: Date.now() - this.at, ms: null, state: 'running' }; if (this.hops.length < 24) this.hops.push(h);
+  hop(node: string, model?: string): (ok?: boolean, why?: string) => void {
+    const h: Hop = { node, at: Date.now() - this.at, ms: null, state: 'running', ...(model ? { model } : {}) }; if (this.hops.length < 24) this.hops.push(h);
     if (SLOW.test(node)) this.push('running', null);
-    return (ok = true) => { if (h.state !== 'running') return; h.ms = Date.now() - this.at - h.at; h.state = ok ? 'done' : 'failed'; };
+    return (ok = true, why) => { if (h.state !== 'running') return; if (why) h.why = why.slice(0, 200); h.ms = Date.now() - this.at - h.at; h.state = ok ? 'done' : 'failed'; };
   }
   async run<T>(node: string, what: () => Promise<T>, good: (x: T) => boolean = () => true): Promise<T> { const end = this.hop(node); try { const r = await what(); end(good(r)); return r; } catch (x) { end(false); throw x; } }
   /** {@code at}: quando a resposta saiu. O que é gravado depois dela não conta como espera. */
