@@ -61,7 +61,7 @@ public final class TestEntry extends Activity {
         File to = new File(getCacheDir(), "copia-aberta.db"), part = new File(to.getPath() + ".parte"); to.delete(); part.delete();
         Core.get(this).ioThread.execute(() -> {
             try {
-                net.zetetic.database.sqlcipher.SQLiteDatabase d = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(getDatabasePath("elonext.db").getPath(), CipherDb.key(this), null, net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE, null, null);
+                net.zetetic.database.sqlcipher.SQLiteDatabase d = net.zetetic.database.sqlcipher.SQLiteDatabase.openDatabase(getDatabasePath("elonext.db").getPath(), CipherDb.key(this), null, net.zetetic.database.sqlcipher.SQLiteDatabase.OPEN_READWRITE | net.zetetic.database.sqlcipher.SQLiteDatabase.CREATE_IF_NECESSARY, null, null);
                 try {
                     d.execSQL("ATTACH DATABASE ? AS aberto KEY ''", new Object[] {part.getPath()});
                     d.rawExecSQL("SELECT sqlcipher_export('aberto')"); d.rawExecSQL("PRAGMA aberto.user_version = " + d.getVersion()); d.execSQL("DETACH DATABASE aberto");

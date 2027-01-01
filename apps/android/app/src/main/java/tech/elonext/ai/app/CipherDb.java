@@ -45,7 +45,9 @@ final class CipherDb implements LocalDb {
         }
         if (key == null) return plain(file);
         byte[] k = key;
-        DbSeal.State state = DbSeal.prepare(file, (from, to) -> copy(from, to, k));
+        DbSeal.State state = DbSeal.prepare(file, (from, to) -> {
+            try { copy(from, to, k); } catch (IOException | RuntimeException e) { android.util.Log.w(TAG, "the database was not encrypted", e); throw e; }
+        });
         if (state == DbSeal.State.PLAIN) return plain(file);
         DbRescue.Opened<LocalDb> o = DbRescue.open(file, f -> new CipherDb(f, k), LocalDb::close, System::currentTimeMillis, true);
         if (o.rescued()) {
@@ -90,7 +92,7 @@ final class CipherDb implements LocalDb {
 
     /** sqlcipher_export as in SQLCipher's own test of a plain database, and then every table compared both ways. */
     static void copy(File from, File to, byte[] key) throws IOException {
-        SQLiteDatabase d = SQLiteDatabase.openDatabase(from.getPath(), new byte[0], null, SQLiteDatabase.OPEN_READWRITE, (damaged, e) -> { }, null);
+        SQLiteDatabase d = SQLiteDatabase.openDatabase(from.getPath(), new byte[0], null, SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.CREATE_IF_NECESSARY, (damaged, e) -> { }, null);   // ATTACH takes this right too, and has a file to create
         try {
             one(d, "PRAGMA journal_mode = DELETE");   // what was still in the journal goes into the file
             d.execSQL("ATTACH DATABASE ? AS cifrado KEY ?", new Object[] {to.getPath(), new String(key, StandardCharsets.US_ASCII)});
