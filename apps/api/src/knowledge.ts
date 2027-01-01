@@ -1,5 +1,6 @@
 import { clip, detectLanguage, fits, fold, isAbout, namesake, normalize, singular, stripInjection, suspicious, tokens } from '@nexus/core';
 import { db, now, type Env, type Param } from './env.ts';
+import { note } from './ledger.ts';
 import { incident, limitOf, take } from './limits.ts';
 import { sha256 } from './crypto.ts';
 import { exposed, redact } from './privacy.ts';
@@ -7,7 +8,7 @@ import { licenseOk, trust } from './sources.ts';
 
 export interface Item {
   id: number; title: string; body: string; lang: string; topic: string; source: string; url: string; license: string; author: string | null; published_at: string | null;
-  confidence: number; status: string; version: number; verified_at: number; expires_at: number | null;
+  confidence: number; status: string; version: number; verified_at: number; expires_at: number | null; created_at: number;
 }
 export interface Hit extends Item { score: number; coverage: number; stale: boolean }
 export interface NewItem { title: string; body: string; source: string; license: string; url?: string; author?: string; topic?: string; language?: string; published_at?: string; ttl?: number; edge?: { subject: string; predicate: string; object: string } }
@@ -38,21 +39,23 @@ export async function ingest(e: Env, items: NewItem[], actor: string): Promise<{
   }
   if (!rows.length) return { added: 0, rejected, items: [] };
   const j = JSON.stringify(rows), F = (k: string) => `json_extract(value,'$.${k}')`;
+  // A fonte adulterada não derruba o que era bom: o texto isolado só entra onde não há um ativo.
+  const safe = `(${F('status')}='active' OR k.status<>'active')`;
   // CROSS JOIN fixa a ordem: do que chegou para o acervo, pela chave. Sem isso, o SQLite percorria todo o conhecimento a cada pesquisa.
   const r = await e.DB.batch<any>([
     // Texto diferente: guarda a versão anterior, sobe a versão e invalida respostas prontas que usavam o texto velho.
-    db.st(e, `INSERT INTO knowledge_history(knowledge_id,version,body,status,actor,reason,at) SELECT k.id,k.version,k.body,k.status,?2,'texto novo na fonte',?3 FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} WHERE k.body<>${F('body')} AND k.status IN ('active','archived')`, j, actor, t),
-    db.st(e, `DELETE FROM answers WHERE id IN (SELECT a.answer_id FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} JOIN answer_refs a ON a.knowledge_id=k.id WHERE k.body<>${F('body')}) RETURNING key`, j),
+    db.st(e, `INSERT INTO knowledge_history(knowledge_id,version,body,status,actor,reason,at) SELECT k.id,k.version,k.body,k.status,?2,'texto novo na fonte',?3 FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} WHERE k.body<>${F('body')} AND k.status IN ('active','archived') AND ${safe}`, j, actor, t),
+    db.st(e, `DELETE FROM answers WHERE id IN (SELECT a.answer_id FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} JOIN answer_refs a ON a.knowledge_id=k.id WHERE k.body<>${F('body')} AND ${safe}) RETURNING key`, j),
     db.st(e, `INSERT INTO knowledge(hash,title,body,lang,topic,source,url,license,author,published_at,confidence,status,reason,verified_at,expires_at,created_at)
       SELECT ${['hash', 'title', 'body', 'lang', 'topic', 'source', 'url', 'license', 'author', 'published_at', 'confidence', 'status', 'reason'].map(F).join(',')},?2,${F('expires_at')},?2 FROM json_each(?1) WHERE true
       ON CONFLICT(hash) DO UPDATE SET version=version+(body<>excluded.body), title=excluded.title, body=excluded.body, published_at=excluded.published_at, verified_at=excluded.verified_at, expires_at=excluded.expires_at, status=excluded.status, reason=excluded.reason
-      WHERE knowledge.status IN ('active','archived')`, j, t),   // o que o administrador rejeitou ou isolou não volta sozinho
-    db.st(e, `INSERT INTO edges(subject,predicate,object,knowledge_id) SELECT json_extract(value,'$.edge.subject'),json_extract(value,'$.edge.predicate'),json_extract(value,'$.edge.object'),k.id FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} WHERE ${F('edge')} IS NOT NULL
+      WHERE knowledge.status IN ('active','archived') AND (excluded.status='active' OR knowledge.status<>'active')`, j, t),   // o que o administrador rejeitou ou isolou não volta sozinho
+    db.st(e, `INSERT INTO edges(subject,predicate,object,knowledge_id) SELECT json_extract(value,'$.edge.subject'),json_extract(value,'$.edge.predicate'),json_extract(value,'$.edge.object'),k.id FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} WHERE ${F('edge')} IS NOT NULL AND ${F('status')}='active'
       ON CONFLICT(subject,predicate) DO UPDATE SET object=excluded.object, knowledge_id=excluded.knowledge_id`, j),
     db.st(e, `SELECT k.* FROM json_each(?1) CROSS JOIN knowledge k ON k.hash=${F('hash')} ORDER BY json_each.key`, j),
   ]);
   await forget(e, r[1]!.results.map((x: any) => x.key));
-  const saved = r[4]!.results as Item[];
+  const saved = (r[4]!.results as Item[]).map((x, i) => (rows[i]!.status === 'active' ? x : { ...x, status: 'quarantine' }));   // o que chegou foi recusado, mesmo que o guardado siga valendo
   const bad = rows.filter((x) => x.status === 'quarantine'); if (bad.length) await incident(e, 'quarentena', bad.map((x) => `${redact(String(x.title), true)}: ${x.reason}`).join('; '));
   await indexVectors(e, saved.filter((x) => x.status === 'active'));
   return { added: saved.length, rejected, items: saved };
@@ -96,12 +99,15 @@ export async function search(e: Env, f: Record<string, string>, q: string, k: nu
   // Título e texto em separado, com teto: uma palavra que está em milhares de itens não faz o banco ler todos, e o item que a tem no título não se perde.
   const wide = !!(o.offset || o.after), size = Math.max(k * 3, 12), inner = `SELECT rowid id,bm25(knowledge_fts, 6.0, 1.0) b FROM knowledge_fts WHERE knowledge_fts MATCH ? LIMIT ${wide ? 5000 : 400}`;
   const text = !match ? [] : await db.all<Item>(e, `SELECT k.* FROM (SELECT id,MIN(b) b FROM (SELECT * FROM (${inner}) UNION ALL SELECT * FROM (${inner})) GROUP BY id ORDER BY b ${wide ? '' : `LIMIT ${size * 4}`}) h JOIN knowledge k ON k.id=h.id WHERE ${where} ORDER BY h.b LIMIT ? OFFSET ?`, `title : (${match})`, ...p, size, o.offset ?? 0);
-  const near = o.offset ? [] : await nearest(e, f, q, 12), rows = new Map(text.map((r) => [r.id, r]));
+  const all = tokens(q), topic = all.filter((w) => !HOW.test(w)), want = topic.length ? topic : all;
+  // O texto já trouxe o assunto: a busca por sentido não acrescenta nada e gastaria a cota de IA.
+  const enough = text.some((r) => isAbout(q, r.title) && fits(q, r.title) && coverage(want, r.title + ' ' + r.body) >= 0.6); if (enough && !o.offset && semantic(e, f)) note(e, ['saved.embed'], { 'saved.neurons': embedCost([q]) });
+  const near = o.offset || enough ? [] : await nearest(e, f, q, 12), rows = new Map(text.map((r) => [r.id, r]));
   const missing = near.filter((id) => !rows.has(id));
   if (missing.length) for (const r of await db.all<Item>(e, `SELECT k.* FROM json_each(?) JOIN knowledge k ON k.id=json_each.value WHERE k.status='active'`, JSON.stringify(missing))) rows.set(r.id, r);
-  const score = rrf([text.map((r) => r.id), near]), all = tokens(q), topic = all.filter((w) => !HOW.test(w)), want = topic.length ? topic : all, t = now(), semantic = new Set(near.slice(0, 3));
+  const score = rrf([text.map((r) => r.id), near]), t = now(), close = new Set(near.slice(0, 3));
   const list = [...rows.values()].map((r) => ({ ...r, score: score.get(r.id) ?? 0, coverage: coverage(want, r.title + ' ' + r.body), stale: r.expires_at !== null && r.expires_at < t }))
-    .filter((r) => o.after === 'any' || (r.coverage >= 0.6 || semantic.has(r.id) && r.coverage >= 0.3) && fits(q, r.title)).sort((a, b) => b.score * (0.5 + b.coverage) - a.score * (0.5 + a.coverage));
+    .filter((r) => o.after === 'any' || (r.coverage >= 0.6 || close.has(r.id) && r.coverage >= 0.3) && fits(q, r.title)).sort((a, b) => b.score * (0.5 + b.coverage) - a.score * (0.5 + a.coverage));
   return (list.some((r) => isAbout(q, r.title)) ? list.filter((r) => !namesake(q, r.title)) : list).slice(0, k);
 }
 /** Texto seguro para virar evidência: sem as frases que tentam dar ordens. */
@@ -109,10 +115,12 @@ export const safeBody = (i: Item): string => stripInjection(i.body);
 
 // ---- vetores: opcionais. Sem Vectorize ou sem cota, a busca textual segue sozinha.
 export const EMBEDDING = { model: '@cf/baai/bge-m3', neurons: 1075, dimensions: 1024 };
+const semantic = (e: Env, f: Record<string, string>): boolean => !!e.AI && !!e.VECTORS && f['vectors.enabled'] !== 'off';
+const embedCost = (texts: string[]): number => Math.max(1, Math.ceil(texts.join('').length / 3 * EMBEDDING.neurons / 1e6));
 export async function embed(e: Env, f: Record<string, string>, texts: string[]): Promise<number[][] | null> {
-  if (!e.AI || !e.VECTORS || f['vectors.enabled'] === 'off' || !texts.length) return null;
-  if (!(await take(e, 'neurons', limitOf(f, 'neurons_per_day') || 8000, Math.max(1, Math.ceil(texts.join('').length / 3 * EMBEDDING.neurons / 1e6))))) return null;
-  try { const r = await e.AI.run(EMBEDDING.model, { text: texts.map((t) => t.slice(0, 2000)) }); return Array.isArray(r?.data) ? r.data : null; } catch { return null; }
+  if (!semantic(e, f) || !texts.length) return null;
+  if (!(await take(e, 'neurons', limitOf(f, 'neurons_per_day') || 8000, embedCost(texts)))) return null;
+  try { const r = await e.AI!.run(EMBEDDING.model, { text: texts.map((t) => t.slice(0, 2000)) }); return Array.isArray(r?.data) ? r.data : null; } catch { return null; }
 }
 async function nearest(e: Env, f: Record<string, string>, q: string, k: number): Promise<number[]> {
   const v = await embed(e, f, [q]); if (!v?.[0]) return [];

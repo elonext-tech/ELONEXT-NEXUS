@@ -30,7 +30,10 @@ const BARE = /^(?:(?:e|entao) )?(?:que (?:horas?|dia)|as horas|a (?:hora|data))$
  * ("pesquisa de mercado"), então só saem quando o que vem depois é mesmo a pergunta.
  */
 const LOOK = /^(?:(?:elonext|it|por favor|voc[eê]|vc),? )*(?:(?:pode|consegue) )?(?:(?:me )?(?:pesquise|pesquisar|procure|procurar?|busque|buscar)(?: (?:(?:para|pra) mim|na internet|na web|na net))*(?: (?:sobre|por))?|(?:pesquisa|busca)(?: (?:(?:para|pra) mim|na internet|na web|na net))*(?:(?: (?:sobre|por))|(?= (?:o que|que|qual|quais|quem|quando|onde|como|por que|quant[oa]s?|[oa]s?) )))[:,]? (?=\S)/iu;
-export const topicOfSearch = (q: string): string => q.trim().replace(LOOK, '');
+/** "Fala um pouco sobre X", "explique X pra mim": o pedido é X. O que aponta para a conversa ("explica melhor", "fala sobre isso") fica como foi dito. */
+const TALKS = /(?:(?:(?:pra|para) )?mim|n[oó]s|voc[eê]s?|si|ele|ela|eles|elas|iss[oa]|ist[oa]|ess[ea]s?|est[ea]s?|aquil[oa]|aquel[ea]s?|melhor|mais|menos|de novo|outra vez|direito|tudo|com|em|passo)(?!\p{L})/u.source;
+const FRAME = new RegExp(`^(?:(?:me )?(?:fal[ae]|dig[ao]|diz|cont[ae]|expli(?:ca|que)|ensin[ae])(?: (?:me|(?:pra|para) mim))?|(?:eu )?(?:quero|queria|gostaria de) (?:saber|aprender))(?: (?:um (?:pouco|pouquinho)|mais|tudo|algo|alguma coisa))*(?: um pouco)? sobre (?!(?:[oa]s? )?${TALKS})(?=\\S)|^(?:me )?(?:expli(?:ca|que)|defin[ae])(?: (?:pra|para) mim)? (?!${TALKS})(?=\\S)`, 'iu');
+export const topicOfSearch = (q: string): string => { const said = q.trim().replace(LOOK, ''), bare = said.replace(FRAME, ''); return bare === said ? said : bare.replace(/ (?:pra|para) mim(?=[?.! ]*$)/i, ''); };
 
 /** "Pesquisa X no Google" abre o Google com X, no navegador de quem pediu. A central não lê o Google. */
 const VERB = '(?:pesquis[ae]r?|busc[ae]r?|busque|procur[ae]r?)', GOOGLE = new RegExp(`^(?:(?:abr[ea]|abrir) (?:o )?google e ${VERB} (?:por |sobre )?(.{2,200})|${VERB} no google (?:por |sobre )?(.{2,200})|${VERB} (?:por |sobre )?(.{2,200}?) no google)$`, 'i');
