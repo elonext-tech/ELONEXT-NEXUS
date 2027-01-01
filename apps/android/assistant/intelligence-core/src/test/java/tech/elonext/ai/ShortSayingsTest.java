@@ -49,6 +49,10 @@ class ShortSayingsTest {
         assertEquals("Tudo bem, não vou fazer isso.", say("não liga pra Ana").text);
     }
 
+    @Test void capitalsAfterASmallWordStillNameTheApp() {
+        for (String s : new String[] {"agora TOCA DJAVAN NO SPOTIFY", "TOCA DJAVAN NO SPOTIFY"}) { say(s); assertEquals("spotify", ran.get(ran.size() - 1).arg("app"), s); }
+    }
+
     @Test void namesAndTextsStayAsWritten() {
         say("manda no whatsapp dizendo volumee bateriaa do Celullar"); assertTrue(ran.get(ran.size() - 1).arg("text").contains("Celullar"));
     }

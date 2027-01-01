@@ -41,7 +41,7 @@ public final class Reread {
     /** {@code known}: 0 when the app would have to guess, more the surer it is. It must only look, never act. */
     public static String of(String typed, ToIntFunction<String> known) {
         if (typed.length() > 200 || typed.indexOf('\n') >= 0) return typed;
-        if (typed.indexOf(' ') > 0 && typed.chars().filter(Character::isUpperCase).count() * 10 > typed.chars().filter(Character::isLetter).count() * 8) typed = typed.toLowerCase(Locale.ROOT);     // capitals mark no name when everything is in capitals
+        if (typed.indexOf(' ') > 0 && typed.chars().filter(Character::isUpperCase).count() * 10 > typed.chars().filter(Character::isLetter).count() * 7) typed = typed.toLowerCase(Locale.ROOT);     // capitals mark no name when everything is in capitals
         String tidy = unslip(stretched(typed).trim().replaceAll("[ \\t\\u00a0]+", " "), APPS);
         String bare = cut(tidy, HEAD, true);
         if (!bare.equals(tidy) && ORDER.matcher(Text.foldSameLength(bare)).matches()) tidy = bare;
