@@ -1,4 +1,4 @@
-# Ensaio único: o que o Windows PowerShell 5.1 põe no corpo enviado à API da rotina. Dados falsos, servidor local.
+# Ensaio do enviador no Windows PowerShell 5.1, com dados falsos e sem chamar a API.
 name: Ensaio PowerShell 5.1
 on:
   push:
@@ -7,30 +7,28 @@ on:
 permissions:
   contents: read
 jobs:
-  corpo:
+  enviador:
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
       - shell: powershell
         run: |
-          "versao $($PSVersionTable.PSVersion)"
-          $f="$env:TEMP\r.json"; [ordered]@{schema=1;kind='DANTE_QA_RESULT';counts=[ordered]@{APROVADO=1};tests=@([pscustomobject]@{id='E17';status='APROVADO'})} | ConvertTo-Json -Depth 12 -Compress | Set-Content -LiteralPath $f -Encoding UTF8
-          $antigo=Get-Content -LiteralPath $f -Raw -Encoding UTF8; $a=@{text=$antigo}|ConvertTo-Json -Compress
-          $novo=[IO.File]::ReadAllText($f).Trim(); $b=@{text=$novo}|ConvertTo-Json -Compress
-          "ANTIGO inicio: $($a.Substring(0,60)) | tipo de text: $((ConvertFrom-Json $a).text.GetType().Name)"
-          "NOVO inicio: $($b.Substring(0,60)) | tipo de text: $((ConvertFrom-Json $b).text.GetType().Name)"
-          if((ConvertFrom-Json $b).text -isnot [string]){throw 'o corpo novo nao e texto'}
-          if(((ConvertFrom-Json $b).text | ConvertFrom-Json).tests[0].id -ne 'E17'){throw 'conteudo mudou'}
-          # Servidor com a regra da API: text tem de ser texto, senao 400 com a explicacao no corpo.
-          $j=Start-Job { $l=New-Object Net.HttpListener; $l.Prefixes.Add('http://localhost:8765/'); $l.Start()
-            foreach($i in 1..2){ $c=$l.GetContext(); $t=(New-Object IO.StreamReader($c.Request.InputStream,[Text.Encoding]::UTF8)).ReadToEnd()|ConvertFrom-Json
-              if($t.text -is [string]){$s=200;$r='{"claude_code_session_id":"cse_1"}'}else{$s=400;$r='{"type":"error","error":{"type":"invalid_request_error","message":"text: Input should be a valid string"}}'}
-              $x=[Text.Encoding]::UTF8.GetBytes($r); $c.Response.StatusCode=$s; $c.Response.ContentType='application/json'; $c.Response.OutputStream.Write($x,0,$x.Length); $c.Response.Close() } }
-          Start-Sleep 4
-          foreach($corpo in @($a,$b)){
-            try{ $r=Invoke-RestMethod -Method Post -Uri 'http://localhost:8765/' -MaximumRedirection 0 -TimeoutSec 45 -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)); "ACEITO $($r.claude_code_session_id)" }
-            catch{ $code=0; try{$code=[int]$_.Exception.Response.StatusCode}catch{}
-              $m=[string]$_.ErrorDetails.Message; if(!$m){try{$s=$_.Exception.Response.GetResponseStream();$s.Position=0;$m=(New-Object IO.StreamReader($s)).ReadToEnd()}catch{}}
-              try{$m=[string]($m|ConvertFrom-Json).error.message}catch{}
-              "RECUSADO HTTP $code $m" }
-          }
+          $r='C:\DANTE-QA\AUTO'; $st="$r\STATE-LOCAL-AUTO"; $null=New-Item -ItemType Directory -Force $st,"$r\RESULTS-LOCAL-AUTO"; $id='53179304146-1'; $f="$r\RESULTS-LOCAL-AUTO\QA-$id.json"
+          @{schema=1;kind='DANTE_QA_RESULT';jobId=$id;tests=@(1..39|%{[pscustomobject]@{id="E$_";status='APROVADO'}})}|ConvertTo-Json -Depth 9 -Compress|Set-Content $f -Encoding UTF8
+          @{reportSha=(Get-FileHash $f).Hash.ToLowerInvariant()}|ConvertTo-Json|Set-Content "$st\$id.ready.json" -Encoding UTF8
+          '{"fireUrl":"https://api.anthropic.com/v1/claude_code/routines/trig_AAA/fire"}'|Set-Content "$r\CONFIG-LOCAL-AUTO.json" -Encoding UTF8
+          ConvertTo-SecureString 'falso-falso-falso' -AsPlainText -Force|ConvertFrom-SecureString|Set-Content "$r\CLAUDE_TOKEN.dpapi" -Encoding ASCII
+          $antes=(Get-FileHash $f).Hash; $global:n=0; $global:modo='recusa'
+          function global:Invoke-RestMethod{ param($Method,$Uri,$MaximumRedirection,$TimeoutSec,$Headers,$ContentType,$Body)
+            $global:n++; $j=[Text.Encoding]::UTF8.GetString($Body)|ConvertFrom-Json
+            if($j.text -isnot [string] -or @(($j.text|ConvertFrom-Json).tests).Count -ne 39){throw 'CORPO ERRADO'}
+            if($Headers.Authorization -ne 'Bearer falso-falso-falso'){throw 'TOKEN ERRADO'}
+            if($global:modo -eq 'recusa'){ Microsoft.PowerShell.Utility\Invoke-RestMethod -Uri 'https://api.github.com/repos/nao/existe-dante' -UserAgent x }
+            [pscustomobject]@{claude_code_session_id='cse_9';claude_code_session_url='https://claude.ai/code/cse_9'} }
+          $e='qa\DANTE-ENVIAR-RELATORIO.ps1'
+          '1 recusa'; & $e; if((Test-Path "$st\$id.sent.json") -or (Test-Path "$st\$id.sending.json")){throw 'sobrou marca'}
+          $global:modo='aceita'; '2 aceita'; & $e; if((Get-Content "$st\$id.sent.json" -Raw|ConvertFrom-Json).sessionId -ne 'cse_9' -or (Test-Path "$st\$id.sending.json")){throw 'recibo'}
+          '3 repetido'; & $e; if($global:n -ne 2){throw "chamadas $global:n"}
+          if((Get-FileHash $f).Hash -ne $antes){throw 'relatorio mudou'}; "TUDO CERTO $($PSVersionTable.PSVersion)"
