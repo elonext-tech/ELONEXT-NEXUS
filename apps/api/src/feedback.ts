@@ -20,6 +20,8 @@ export async function feedback(e: Env, who: Principal, b: { answer_id: string; v
   }
   const refs = (await db.all<{ knowledge_id: number }>(e, 'SELECT knowledge_id FROM answer_refs WHERE answer_id=?', b.answer_id)).map((r) => r.knowledge_id);
   const kept = await db.one<{ key: string; question: string | null; response: string }>(e, 'DELETE FROM answers WHERE id=? RETURNING key,question,response', b.answer_id); if (kept) await forget(e, [kept.key]);
+  // O mesmo texto pode estar servindo a perguntas equivalentes: sai de todas.
+  if (kept && refs.length) await forget(e, (await db.all<{ key: string }>(e, `DELETE FROM answers WHERE id IN (SELECT answer_id FROM answer_refs WHERE knowledge_id IN (SELECT value FROM json_each(?1))) AND json_extract(response,'$.text')=json_extract(?2,'$.text') RETURNING key`, JSON.stringify(refs), kept.response)).map((x) => x.key));
   // Resposta sem fonte não fica guardada: ela só vai para a revisão se o aplicativo mandar a pergunta junto, e sem dado pessoal.
   const said = b.question && shareable(b.question) ? await questionKey(b.question, detectLanguage(b.question)) : null, key = kept?.key ?? said;
   // A pergunta do aplicativo só vale se for a da resposta guardada: trocada, a correção do administrador cairia em outro assunto.

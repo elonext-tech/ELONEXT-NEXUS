@@ -38,7 +38,7 @@ describe('estado de cada provedor', () => {
     await count(d, { 'provider.groq.ok': 6, 'provider.groq.fail': 4 }); expect(await state('groq')).toMatchObject({ state: 'degraded', detail: '4 de 10 chamadas falharam hoje' }); expect((await map('groq')).state).toBe('degraded');
     await count(d, { 'provider.groq.fail': 2 }); expect((await state('groq')).state).toBe('failed'); expect((await map('groq')).state).toBe('unavailable');
     const slot = Math.floor(Date.now() % DAY / 1_800_000); await count(d, { 'provider.groq.ok': 5, 'provider.groq.fail': 50, [`now.groq.${slot}.ok`]: 5 }); expect((await state('groq')).state).toBe('available');   // voltou: a última hora vale mais que o dia
-    await n.sql("INSERT INTO quota(bucket,win,used,expires_at) VALUES('provider:groq',?,90,?)", d, (d + 2) * 86_400); expect(await state('groq')).toMatchObject({ state: 'limit', used: 90, limit: 90 });
+    await n.sql("INSERT INTO quota(bucket,win,used,expires_at) VALUES('provider:groq',?,270,?)", d, (d + 2) * 86_400); expect(await state('groq')).toMatchObject({ state: 'limit', used: 270, limit: 270 });
     await n.sql("INSERT INTO breakers(provider,failures,open_until,last_error) VALUES('groq',2,?,'HTTP 401')", Math.floor(Date.now() / 1000) + 3600); expect((await state('groq')).state).toBe('failed');
     expect((await n.call('GET', '/admin/v1/overview', undefined, { headers: h })).text).not.toContain('valor-secreto');
   });
@@ -47,7 +47,7 @@ describe('estado de cada provedor', () => {
     expect((await state('gemini')).state).toBe('unknown'); await n.call('POST', '/admin/v1/flags', { key: 'provider.gemini.enabled', value: 'off' }, { headers: h });
     expect((await test()).status).toBe(200); expect(await state('gemini')).toMatchObject({ state: 'disabled', enabled: false, last_check: { connected: true, tested: false }, last_call: null, consents: 0 });   // a chave é aceita, mas nada foi gerado
     expect((await n.call('POST', '/admin/v1/flags', { key: 'provider.gemini.enabled', value: 'on' }, { headers: h })).status).toBe(200); expect((await state('gemini')).state).toBe('unknown');
-    await test(); expect(await state('gemini')).toMatchObject({ state: 'available', last_check: { tested: true, right: true, simulated: false }, last_call: null, used: 1, limit: 200 });
+    await test(); expect(await state('gemini')).toMatchObject({ state: 'available', last_check: { tested: true, right: true, simulated: false }, last_call: null, used: 1, limit: 400 });
     const { token } = await n.device(); await n.call('PATCH', '/v1/account', { allow_training_providers: true }, { token }); said = 'Ondas vão e voltam.'; expect((await n.ask(token, 'escreve um poema sobre o mar')).json.route).toBe('model'); let g: any; for (let i = 0; i < 40 && !g?.last_call; i++) { await new Promise((r) => setTimeout(r, 50)); g = await state('gemini'); }
     expect(g).toMatchObject({ state: 'available', consents: 1, last_call: { ok: true } });
   });

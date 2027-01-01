@@ -1,0 +1,27 @@
+# Tarefa nova em qa/fila.json acorda quem responde por ela. Sem concurrency: cada envio compara só o próprio antes e depois, e execução cancelada seria aviso perdido. Nada daqui compila, assina ou publica.
+name: DANTE QA fila
+on:
+  push:
+    branches: [claude/dante-qa-auto]
+    paths: [qa/fila.json]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  avisar:
+    # Rodar de novo à mão repetiria o aviso.
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - run: python3 -B -m unittest discover -s qa -p 'test_recado.py'
+      - run: |
+          git show "$ANTES:qa/fila.json" > "$RUNNER_TEMP/antes.json" 2> /dev/null || echo '[]' > "$RUNNER_TEMP/antes.json"
+          python3 -B qa/avisar.py "$RUNNER_TEMP/antes.json" qa/fila.json
+        env:
+          ANTES: ${{ github.event.before }}
+          GITHUB_TOKEN: ${{ github.token }}
+          DANTE_ROTINA_ID: ${{ secrets.DANTE_ROTINA_ID }}
+          DANTE_ROTINA_TOKEN: ${{ secrets.DANTE_ROTINA_TOKEN }}

@@ -1,0 +1,32 @@
+[
+ {
+  "id": "53179304146-1/FISICO",
+  "jobId": "53179304146-1",
+  "commit": "80e93bbd945ccf9f4119f240a2662c56ce9549c4",
+  "versionCode": 2310,
+  "de": "QA",
+  "para": "NOTEBOOK",
+  "tarefa": "Assinar com a chave de teste, instalar e rodar os 39 testes depois da rodada física atual.",
+  "estado": "ABERTA"
+ },
+ {
+  "id": "53179304146-1/CENTRAL",
+  "jobId": "53179304146-1",
+  "commit": "80e93bbd945ccf9f4119f240a2662c56ce9549c4",
+  "versionCode": 2310,
+  "de": "QA",
+  "para": "PROPRIETARIO",
+  "tarefa": "Autorizar a publicação da central compatível: sem ela, 12 dos 39 testes não homologam nada.",
+  "estado": "ABERTA"
+ },
+ {
+  "id": "53179304146-1/E2E_SELETOR",
+  "jobId": "53179304146-1",
+  "commit": "80e93bbd945ccf9f4119f240a2662c56ce9549c4",
+  "versionCode": 2310,
+  "de": "QA",
+  "para": "PR58",
+  "tarefa": "Levar ao PR 58 o seletor por nome de apps/web/test/e2e.mjs: o primeiro summary do cartão é Modelos, não Soma de 90 dias.",
+  "estado": "ABERTA"
+ }
+]

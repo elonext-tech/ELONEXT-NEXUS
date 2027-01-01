@@ -5,7 +5,7 @@ import type { Job, Message } from './providers.ts';
 
 const MASK = '[dado protegido]';
 // Apenas valores de segredos do servidor. Identificadores públicos do Firebase e chaves de configuração não entram aqui.
-const KEYS = ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET', 'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'SUPABASE_SERVICE_KEY', 'TURSO_TOKEN'] as const;
+const KEYS = ['INVITE_CODE', 'ADMIN_TOKEN', 'ADMIN_TOTP_SECRET', 'GROQ_API_KEY', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'NVIDIA_API_KEY', 'SUPABASE_SERVICE_KEY', 'TURSO_TOKEN'] as const;
 // Endereços não são senha: saem do que vai a modelo ou relatório, mas a pessoa pode perguntar com o dela e guardá-lo nas próprias notas.
 const PEOPLE = ['ADMIN_EMAIL', 'BETA_EMAIL'] as const;
 const valuesOf = (e: Env, keys: readonly (typeof KEYS[number] | typeof PEOPLE[number])[]): string[] => [...new Set(keys.map((k) => e[k]?.trim()).filter((v): v is string => !!v && v.length >= 8))].sort((a, b) => b.length - a.length);

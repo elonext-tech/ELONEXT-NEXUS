@@ -9,9 +9,19 @@ Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho
 5. `python3 qa/registro.py RESULTADO.json JOB.json SAIDA.json` confere o resultado com o candidato e junta versão, somas, commit do aplicativo, commit da central, horas e cada teste. A saída é privada (pasta `DANTE-QA-AUDITORIA` do Drive); em `STATUS.md` entra só o resumo.
 6. Depois de tratar o resultado, a rotina grava `AUTO_ACK.json` neste ramo, como última ação. Sem ele o notebook não instala outra versão.
 
+## Quem escreve onde
+
+- Ramo do PR 58: só a sessão de desenvolvimento. Ramo `claude/dante-qa-auto`: o escritor indicado em `STATUS.md`. A exceção é ordem direta do proprietário.
+- A trava é o próprio git: busque o ramo antes de escrever e nunca force o envio. Envio recusado quer dizer que outro escreveu: junte e confira de novo.
+- Cada sessão lê `STATUS.md` e `fila.json` ao começar. 
+- Tarefa que passa a `ABERTA` acorda quem responde por ela, por `.github/workflows/dante-fila.yml`: `QA` e `DESENVOLVIMENTO` abrem **uma** sessão da rotina; `PR58` recebe um comentário no PR. Resultado físico continua vindo do notebook direto para a rotina: não crie tarefa `QA` para o mesmo resultado.
+- Antes de trabalhar, mude a tarefa para `EM_CURSO` e envie. Se o envio for recusado, busque de novo: outra sessão pode ter pegado a tarefa, e então pare. Tarefa `EM_CURSO` sem commit no ramo há 6 horas pode ser retomada.
+- Não abra tarefa por falha que já tem tarefa aberta, nem reabra a mesma sem código novo.
+
 ## Quando um APROVADO vale
 
 - Só na rodada que terminou, com a versão do candidato instalada.
+- Só com o APK comprovado: o resultado traz `sourceApkSha256` (o baixado, igual ao `apkSha256` do `job.json`), `signedApkSha256` (o assinado no notebook) e `installedApkSha256` (o `base.apk` lido do aparelho), e os dois últimos são iguais. Senão fica `APK_NAO_COMPROVADO`.
 - Teste que usa a central só vale se a central no ar tinha o mesmo código do commit do candidato, do começo ao fim. Senão fica `CENTRAL_DIFERENTE` ou `CENTRAL_DESCONHECIDA`, e é refeito depois que a central certa estiver no ar.
 - A central no ar diz o próprio commit em `/v1/capabilities`, em `update.version`.
 
@@ -28,8 +38,10 @@ Ciclo de testes do **ELONEXT TESTE** (`tech.elonext.ai.homologacao`) em aparelho
 | `apps/android/app/src/androidTest/.../homologacao/qa/` | Os testes de aparelho: IDs, frases e critérios |
 | `DANTE_QA_WORKER.ps1` | Executor anterior, por ADB. O `DANTE-QA-AUTO-LOCAL.ps1` não o usa; os códigos abaixo são dele. Contém a matriz de IDs, frases e critérios; do `job.json` só aproveita IDs. Mudou, precisa de nova revisão e novo hash no notebook |
 | `job.py` | Confere o marcador e escreve o `job.json` |
+| `avisar.py` | Acorda quem tem tarefa nova na fila |
 | `registro.py` | Registro completo de um resultado recebido, e quais aprovados valem |
 | `jobs/NEXT.json` | `schema`, `objetivo` e `testIds`. Reteste sem mudança de código diz o motivo no objetivo |
+| `fila.json` | Recados entre as sessões, que não compartilham memória. Cada item tem `id` único (`jobId/ASSUNTO`), commit e versão. Quem recebe muda o `estado` para `FEITA` no mesmo commit que resolve; item não se apaga nem se repete |
 | `STATUS.md` | Em que pé está o ciclo |
 | `AUTO_ACK.json` | Só existe depois de um `DANTE_QA_RESULT` processado |
 | `LIVE_ACK.json` | Só existe depois de um `DANTE_QA_LIVE_SNAPSHOT` processado |

@@ -3,7 +3,7 @@ import { databaseSize, db, now, today, type Env } from './env.ts';
 import { ApiError } from './http.ts';
 import { audit, limitOf, measured, percentile } from './limits.ts';
 import { trail } from './ledger.ts';
-import { judge, serviceOf, type ProviderState } from './panel.ts';
+import { judge, serviceOf, type ProviderState, restOf, shortOf } from './panel.ts';
 import { modelOf, usable } from './providers.ts';
 import { pending } from './builds.ts';
 import { PROVIDERS } from './registry.ts';
@@ -69,7 +69,7 @@ type NodeState = 'available' | 'processing' | 'waiting' | 'limit' | 'degraded' |
 const ON_MAP: Record<ProviderState, NodeState> = { blocked: 'disconnected', no_credential: 'disconnected', disabled: 'disconnected', limit: 'limit', failed: 'unavailable', degraded: 'degraded', unknown: 'unknown', available: 'available' };
 interface LiveNode { id: string; kind: 'core' | 'user' | 'provider' | 'service'; label: string; state: NodeState; detail: string | null; ok: number; fail: number; p95_ms: number | null; used: number | null; limit: number | null; running: number; last_at: number | null; tokens: number }
 /** Nome que cabe num cartão do mapa. */
-const SHORT: Record<string, string> = { cloudflare: 'Llama', gemma: 'Gemma', openrouter: 'OpenRouter', gemini: 'Gemini', anthropic: 'Claude', openai: 'OpenAI', xai: 'Grok' };
+const SHORT: Record<string, string> = { cloudflare: 'Llama', gemma: 'Gemma', openrouter: 'OpenRouter', gemini: 'Gemini', nvidia: 'NVIDIA', anthropic: 'Claude', openai: 'OpenAI', xai: 'Grok' };
 /** Gravações por dia no D1 gratuito. Conferido em https://developers.cloudflare.com/d1/platform/pricing/ */
 const D1_WRITES = 100_000, D1_READS = 5_000_000, D1_SIZE = 500_000_000;
 
@@ -106,7 +106,7 @@ async function board(e: Env, f: Record<string, string>) {
   };
   const routes = ['local', 'cache', 'semantic_cache', 'knowledge', 'research', 'model', 'none'], asks = routes.reduce((a, r) => a + n('route.' + r), 0), errors = n('error.internal') + n('error.unavailable');
   const providers = PROVIDERS.map((p) => {
-    const id = `p-${p.id}`, t = (k: string): number => n(`provider.${p.id}.${k}`), j = judge(e, f, p, { n, spent: (k) => spent.get(k) ?? 0, breaker: breakers.find((x) => x.provider === p.id), check: checks.find((x) => x.service === serviceOf(p.id))?.error });
+    const id = `p-${p.id}`, t = (k: string): number => n(`provider.${p.id}.${k}`), j = judge(e, f, p, { n, spent: (k) => spent.get(k) ?? 0, breaker: restOf(f, p, breakers), short: shortOf(p, breakers), check: checks.find((x) => x.service === serviceOf(p.id))?.error });
     const x = make(id, 'provider', SHORT[p.id] ?? p.label, { state: ON_MAP[j.state], detail: j.detail ?? modelOf(f, p)?.id ?? null, ok: t('ok'), fail: t('fail'), p95_ms: slow(`provider.${p.id}.ms.`), used: j.used, limit: j.limit, tokens: t('tokens_in') + t('tokens_out') + t('tokens_undivided') });
     if (x.running && (x.state === 'unknown' || x.state === 'degraded')) x.state = 'processing'; return x;
   });

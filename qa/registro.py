@@ -36,6 +36,9 @@ def registrar(r, job, agora, iguais):
         if not job.get(k) or r.get(k) != job[k]: raise ValueError(k + " não é o do candidato")
     feito = r.get("physicalTestsObserved") is True and r.get("installedVerified") is True and r.get("roundStatus") == "ROUND_FINISHED"
     if feito and (r.get("versionName") != job["versionName"] or str(r.get("versionCode")) != str(job["versionCode"])): raise ValueError("versão instalada não é a do candidato")
+    instalado = texto(r.get("installedApkSha256"), SOMA)
+    # A assinatura muda a soma: o elo é baixado = candidato, e instalado = assinado.
+    apk = r.get("sourceApkSha256") == job["apkSha256"] and instalado is not None and instalado == r.get("signedApkSha256")
     vistos = {}
     for t in r.get("tests") or []:
         i, s = t.get("id"), t.get("status")
@@ -44,10 +47,10 @@ def registrar(r, job, agora, iguais):
     commit, origem = central_do_teste(r, agora); serve = bool(commit) and iguais(commit, job["commit"])
     def um(i):
         s, motivo = vistos.get(i, ("PENDENTE", "SEM_EVIDENCIA")); usa = i not in SEM_CENTRAL
-        nao = None if s == "APROVADO" and feito and (serve or not usa) else s if s != "APROVADO" else "RODADA_INCOMPLETA" if not feito else "CENTRAL_DESCONHECIDA" if not commit else "CENTRAL_DIFERENTE"
+        nao = None if s == "APROVADO" and feito and apk and (serve or not usa) else s if s != "APROVADO" else "RODADA_INCOMPLETA" if not feito else "APK_NAO_COMPROVADO" if not apk else "CENTRAL_DESCONHECIDA" if not commit else "CENTRAL_DIFERENTE"
         return {"id": i, "status": s, "reasonCode": motivo, "usaCentral": usa, "vale": nao is None, **({"naoValePor": nao} if nao else {})}
     testes = [um(i) for i in job["testIds"]]
-    return {"schema": 1, "jobId": job["jobId"], "aplicativo": {"commit": job["commit"], "versionName": job["versionName"], "versionCode": job["versionCode"], "apkSha256": job["apkSha256"], "apkInstaladoSha256": texto(r.get("installedApkSha256"), SOMA)},
+    return {"schema": 1, "jobId": job["jobId"], "aplicativo": {"commit": job["commit"], "versionName": job["versionName"], "versionCode": job["versionCode"], "apkSha256": job["apkSha256"], "apkInstaladoSha256": instalado, "apkComprovado": apk},
             "central": {"commit": commit, "origem": origem, "mesmoCodigoDoAplicativo": serve}, "inicioUtc": h.isoformat() if (h := hora(r.get("startedUtc"))) else None, "fimUtc": h.isoformat() if (h := hora(r.get("finishedUtc"))) else None,
             "rodada": texto(r.get("roundStatus"), r"[A-Z][A-Z0-9_]{0,63}"), "fisico": feito, "contagem": {s: sum(t["status"] == s for t in testes) for s in sorted(ESTADOS)}, "valem": sum(t["vale"] for t in testes), "testes": testes}
 

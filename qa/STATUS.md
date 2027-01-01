@@ -5,4 +5,5 @@
 - **Central no ar:** `f8f0f0e`, de 31/12/2026, com código diferente do candidato. Nesta rodada, os 12 testes que usam a central (E24, E25, E26, E35, E37, E39, E46, E47, E54, Q19, Q23 e QA_NEXUS) não homologam nada, mesmo aprovados. Os outros 27 valem. A central nova está pronta no PR 58 e depende de autorização do proprietário.
 - **Contrato em vigor:** o de `README.md`, que segue o `DANTE-QA-AUTO-LOCAL.ps1`: três arquivos, testes instrumentados e `AUTO_ACK.json` como última ação depois de cada resultado. Onde a instrução da rotina disser outra coisa (dois arquivos, APK já assinado, `DANTE_QA_WORKER.ps1`), vale o `README.md`.
 - **Escritor:** a sessão que montou o circuito, até o primeiro `DANTE_QA_RESULT` chegar. A partir dele, só a rotina DANTE QA AUTO escreve neste ramo.
+- **Código novo neste ramo, ainda fora de candidato:** as melhorias da central do PR 58 até `31fb4cc`. O marcador não mudou, então nenhum APK novo saiu e o candidato acima continua o mesmo.
 - **Snapshots e resultados recebidos:** nenhum.

@@ -24,6 +24,11 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npx vitest run
+      - run: npm install --no-save --no-audit --no-fund playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: node apps/web/test/e2e.mjs
+      - run: node apps/web/test/entrar.mjs
+      - run: node apps/web/test/vidro.mjs
+      - run: node apps/web/test/dia.mjs
   # O executor roda no Windows PowerShell 5.1 do notebook: aqui é o mesmo PowerShell, com um ADB simulado.
   executor:
     runs-on: windows-latest

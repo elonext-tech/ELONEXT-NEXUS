@@ -14,6 +14,12 @@ class Job(unittest.TestCase):
         for x in ({"testIds": []}, {"testIds": ids + ids[:1]}, {"testIds": ids[1:]}, {"testIds": ids + ["NAO_EXISTE"]}, {"testIds": [["E43"]]}, {"schema": True}, {"comando": "x"}, {"objetivo": ""}):
             with self.assertRaises(ValueError): job.marcador({**self.certo, **x})
 
+    def test_fila(self):
+        fila = json.load(open(os.path.join(job.AQUI, "fila.json"), encoding="utf-8")); self.assertEqual(len({x["id"] for x in fila}), len(fila)); quem = ("QA", "DESENVOLVIMENTO", "PR58", "NOTEBOOK", "PROPRIETARIO")
+        for x in fila:
+            self.assertEqual(set(x), {"id", "jobId", "commit", "versionCode", "de", "para", "tarefa", "estado"}); self.assertRegex(x["id"], "^" + x["jobId"] + "/[A-Z0-9_]+$"); self.assertRegex(x["jobId"], r"^\d+-\d+$")
+            self.assertRegex(x["commit"], "^[0-9a-f]{40}$"); self.assertIs(type(x["versionCode"]), int); self.assertIn(x["de"], quem); self.assertIn(x["para"], quem); self.assertIn(x["estado"], ("ABERTA", "EM_CURSO", "FEITA"))
+
     def test_job(self):
         j = job.montar(["E43"], b"apk", b"testes", BADGING % job.PACOTE, TESTES, ENV)
         self.assertEqual([j["jobId"], j["commit"], j["versionCode"], j["versionName"], j["testPackage"]], ["77-2", "c" * 40, 2310, "0.23.10-homologacao", job.PACOTE + ".test"])
