@@ -13,10 +13,14 @@ public final class BackedOutput implements SpokenOutput {
     private final Consumer<String> onHandedOver;
     private volatile SpokenOutput spare;
     private boolean watching;
-    private long current = -1, handed = -1, spareGen;
+    private volatile long current = -1;
+    private long handed = -1, spareGen;
 
     /** Longer than this without a sound looks like no answer at all. */
     static final int PATIENCE_MS = 5000, PER_CHAR_MS = 40;
+    /** Once the own voice was heard in this answer, a pause is better than someone else finishing the sentence. */
+    static final int STARTED = 4;
+    private volatile long heard = -1;
     /** The reason given when the own voice works but is slow now: not a failure. */
     public static final String LATE = "demorou demais";
     private final int patienceMs;
@@ -29,17 +33,19 @@ public final class BackedOutput implements SpokenOutput {
         own = new SpeechOutput(tts, player, new SpeechOutput.Listener() {
             @Override public void onSpeaking(boolean on) { l.onSpeaking(on); }
             @Override public void onMade(int waitedMs, int soundMs) { l.onMade(waitedMs, soundMs); }
-            @Override public void onChunk(String text) { l.onChunk(text); }
+            @Override public void onChunk(String text) { heard = current; l.onChunk(text); }
             @Override public void onError(String message) { l.onError(message); }
             @Override public void onUnsaid(long gen, SpeechPlanner.Chunk c, String why) { handOver(gen, false, why); }
         });
     }
 
+    private int patience() { return heard == current ? patienceMs * STARTED : patienceMs; }
+
     private void handOver(long gen, boolean onlyIfLate, String why) {
         SpokenOutput o = other.get();     // without the lock: whoever makes it may hold one that a caller of this voice also takes
         synchronized (this) {
             if (gen != current || handed == gen) return;
-            java.util.List<SpeechPlanner.Chunk> rest = own.handOver(gen, onlyIfLate ? patienceMs : -1, PER_CHAR_MS);
+            java.util.List<SpeechPlanner.Chunk> rest = own.handOver(gen, onlyIfLate ? patience() : -1, PER_CHAR_MS);
             if (rest.isEmpty()) return;     // the sound came while the other voice was being fetched
             spare = o;
             spareGen = o.begin();
@@ -59,7 +65,7 @@ public final class BackedOutput implements SpokenOutput {
                 long gen; boolean late;
                 synchronized (this) {
                     gen = current;
-                    late = own.late(patienceMs, PER_CHAR_MS);
+                    late = own.late(patience(), PER_CHAR_MS);
                     if (!late && !own.speaking()) { watching = false; return; }
                 }
                 if (late) handOver(gen, true, LATE);

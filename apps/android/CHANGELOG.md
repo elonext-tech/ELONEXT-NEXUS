@@ -1,13 +1,20 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.6
+
+- A voz TITAN mantém o tom. O motor sorteava a melodia de cada frase, e uma em cada três saía longe do tom e parecia outra pessoa. Agora cada frase é medida antes de tocar e refeita se fugir. Medido no computador; no celular ainda falta ouvir.
+- Depois que a TITAN começa uma resposta, a voz do celular só assume se ela falhar de verdade ou ficar muito tempo parada.
+- Segunda leitura do pedido: "ei", "aí", "pra mim", letras esticadas, tudo em maiúsculas e dedo que escorrega ("liga a latnerna") não atrapalham mais. Nomes e textos para enviar ficam como você escreveu.
+- "Cancela o alarme" abre o Relógio e diz que o alarme continua marcado. Antes respondia "cancelado" sem cancelar.
+- "mais", "mais ainda" e "menos" logo depois de mexer no volume ou no brilho continuam o ajuste. Antes, "mais" cancelava.
+- Um emoji sozinho não vira pergunta. "Que dia você foi criado" e "q é seu dono" são respondidos sobre o próprio assistente.
+- Conta que não fecha, como vender 3 tendo 1, é avisada em vez de ganhar um resultado inventado.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.5
 
 - WhatsApp: "abre o zap e manda mensagem pro João perguntando se ele já dormiu" vale como um pedido só.
 - "no zap" depois do nome não entra mais no nome da pessoa.
 - A agenda é procurada também pelo som e pelo começo do nome: "Polly" acha Poli, Poly e Pollyana. O nome achado aparece antes do seu sim.
-- "mais", "mais ainda" e "menos" logo depois de mexer no volume ou no brilho continuam o ajuste. Antes, "mais" cancelava.
-- Um emoji sozinho não vira pergunta. "Que dia você foi criado" e "q é seu dono" são respondidos sobre o próprio assistente.
-- Conta que não fecha, como vender 3 tendo 1, é avisada em vez de ganhar um resultado inventado.
 
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.4
 

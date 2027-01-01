@@ -39,6 +39,20 @@ class ShortSayingsTest {
         assertTrue(say("2+2").text.contains("4"));
     }
 
+    @Test void whatContinuesTheQuestionBeforeIsNotCut() {
+        say("quanto é 15% de 300"); assertTrue(say("e vezes 2").text.contains("90"));
+        assertTrue(say("ei quanto é 7 vezes 8 aí").text.contains("56"));
+    }
+
+    @Test void anAlarmIsNeverSaidCancelledWhileItStays() {
+        for (String s : new String[] {"cancela o alarme", "ei, apaga o despertador aí", "cancela o timer"}) { String r = say(s).text; assertFalse(r.startsWith("Tudo bem"), s + " → " + r); assertTrue(r.contains("Relógio"), s + " → " + r); }
+        assertEquals("Tudo bem, não vou fazer isso.", say("não liga pra Ana").text);
+    }
+
+    @Test void namesAndTextsStayAsWritten() {
+        say("manda no whatsapp dizendo volumee bateriaa do Celullar"); assertTrue(ran.get(ran.size() - 1).arg("text").contains("Celullar"));
+    }
+
     @Test void aboutItself() {
         assertTrue(say("Q dia vc foi criado").text.contains("dezembro de 2026"));
         assertFalse(say("Q é seu dono ?").text.contains("Google"));

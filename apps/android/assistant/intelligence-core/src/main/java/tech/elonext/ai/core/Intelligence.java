@@ -852,6 +852,7 @@ public final class Intelligence implements AutoCloseable {
         // IA PRO 0.8.0: "IT, abre o zap" typed or heard with the name: the name calls the assistant, it is not part of the request.
         String called = withoutName(names, original);
         if (called != null) original = called;
+        if (req.owner()) original = tech.elonext.ai.language.Reread.of(original, this::sure);
         Response again = redraft(req, t0, original);
         if (again == null && req.owner()) again = chat.handle(req, t0, original);
         if (again != null) return again;
@@ -1472,6 +1473,24 @@ public final class Intelligence implements AutoCloseable {
             Collections.singletonList("device:home"), null, null, clock.getAsLong() - t0, r.detail);
     }
 
+    /** Courtesy, reminders and memory, in the forms their own rules read further on. */
+    private static final Pattern PLAIN_ACT = Pattern.compile("(?:muito )?obrigad[oa]|valeu|bom dia|boa tarde|boa noite|tudo bem|tchau|ate (?:mais|logo|amanha)|(?:me lembra|lembra que|esquece (?:minha|meu|que)|anota) \\S.*|quais (?:sao )?(?:os )?meus lembretes");
+
+    /** An alarm already set belongs to the clock of the phone: Android gives no way to take it out from here, and saying "cancelado" would make someone trust it. */
+    private static final Pattern ALARM_OFF = Pattern.compile("(?:cancela|cancelar|cancele|desmarca|desmarcar|tira|tirar|remove|remover|exclui|excluir|apaga|apagar) (?:o |os |meu |meus |esse |todos os )?(?:alarmes?|despertador|timer|temporizador)(?: (?:de|das|da|do) [a-z0-9 :]{1,24})?");
+
+    /** How exactly this text is known, without doing anything: 2 by one of the rules, 1 as an app to open whose name may be wrong, 0 when it would be a guess. */
+    private int sure(String said) {
+        String norm = normalizer.normalize(normalizer.expandKeepingCase(tech.elonext.ai.language.Casual.core(said)));
+        DeviceCommands.Command c = DeviceCommands.parse(norm);
+        if (c != null && c.kind != DeviceCommands.Kind.OPEN_APP) return 2;
+        if (tech.elonext.ai.language.SaidOrders.forms().containsKey(tech.elonext.ai.language.SaidOrders.key(said))) return 2;
+        if (c != null) return AppRoles.of(c.arg("app")) == null ? 1 : 2;
+        if (Identity.resolve(norm, said.trim().endsWith("?")) != null || DateReasoner.exact(norm, ZonedDateTime.ofInstant(Instant.ofEpochMilli(clock.getAsLong()), zone.get())) != null || FactTables.answer(norm) != null) return 2;
+        return MathSolver.solve(norm) != null || SpeechActs.direct(said) != null || PLAIN_ACT.matcher(norm.replaceAll("[ ?!.]+$", "")).matches() || ALARM_OFF.matcher(norm.replaceAll("[ ?!.]+$", "")).matches()
+            || MathEngine.toExpression(normalizer.normalize(MathSolver.readable(said))) != null ? 2 : 0;
+    }
+
     /** "mais", "menos ainda": about the volume or the brightness that has just changed. */
     private static final Pattern MORE = Pattern.compile("^(?:e |ainda |um pouco |so )*(mais|menos)(?: (?:ainda|um pouco|um pouquinho|mais|menos|alto|baixo))*$");
     private static final long LEVEL_MS = 60_000L;
@@ -1489,12 +1508,20 @@ public final class Intelligence implements AutoCloseable {
             boolean sad = original.codePoints().anyMatch(c -> c >= 0x1F612 && c <= 0x1F616 || c >= 0x1F61E && c <= 0x1F62D || c == 0x1F494 || c == 0x1F641 || c == 0x1F97A || c == 0x2639);
             return reply(req, t0, Response.Route.RULE, sad ? "Poxa. Quer me contar o que houve?" : "Tô por aqui. É só pedir.", Intents.CHAT, 1, null, null);
         }
+        if (ALARM_OFF.matcher(normalizer.normalize(original).replaceAll("[ ?!.]+$", "")).matches() && deviceExec != null) {
+            boolean open = runDevice(req, t0, deviceExec, DeviceCommands.openApp("alarme")).route == Response.Route.TOOL;
+            return reply(req, t0, Response.Route.RULE, open ? "Abri o Relógio: o Android só deixa apagar alarme e timer por lá. Ainda não foi cancelado." : "Não consigo apagar alarme por aqui. Abra o Relógio do celular e desligue por lá: ele continua marcado.", Intents.DEVICE, 1, null, null);
+        }
         Identity.Query q = Identity.resolve(original, true);
         return q != null && q.aspect == Identity.Aspect.MADE ? identity(req, t0, q, Intents.IDENTITY, 1) : null;
     }
 
     /** The app's executor of device commands (§25); null leaves every device request to authorized clients. */
     public void setDeviceExecutor(DeviceCommands.Executor e) { deviceExec = e; }
+
+    /** Names what to cancel, or what not to do: "cancelado" would tell something that did not happen. */
+    private static final Pattern CANCEL_ONE = Pattern.compile("(?:cancela|cancelar|cancele|desmarca|desmarque) (?:o|a|os|as|meu|minha|meus|minhas) (?!(?:pedido|acao|comando|resposta|que)\\b).+"),
+        NOT_THAT = Pattern.compile("nao (?!precisa|quero|era|e\\b|obrigad).+ .+");
 
     /** Asked to be quiet: said in one breath, without pretending that something was undone. */
     private static String cancelled(String said) {
@@ -2734,7 +2761,8 @@ public final class Intelligence implements AutoCloseable {
         if (DROP_IT.matcher(norm).matches() || Intents.CANCEL.equals(intent) && conf >= 0.5 && norm.split(" ").length <= 4) {
             pendingDevice.remove(req.client);   // a later "confirmo" must not run what was just cancelled
             pendingForget.remove(req.client);
-            return reply(req, t0, Response.Route.RULE, DROP_IT.matcher(norm).matches() ? "Tudo bem, deixei pra lá." : cancelled(req.text), Intents.CANCEL, Math.max(conf, 0.5), null, null);
+            if (CANCEL_ONE.matcher(norm).matches()) return reply(req, t0, Response.Route.CLARIFY, "Não tenho isso em andamento para cancelar. O que você quer cancelar?", Intents.CANCEL, 1, null, null);
+            return reply(req, t0, Response.Route.RULE, DROP_IT.matcher(norm).matches() ? "Tudo bem, deixei pra lá." : NOT_THAT.matcher(norm).matches() ? "Tudo bem, não vou fazer isso." : cancelled(req.text), Intents.CANCEL, Math.max(conf, 0.5), null, null);
         }
 
         // A device command that asked for confirmation (§25) runs only on an explicit "confirmo" within two minutes.

@@ -18,6 +18,7 @@ describe('gravações juntas', () => {
   });
   test('uma linha por conta guarda o minuto e o dia; o limite do minuto não deixa passar a mais, nem em paralelo', async () => {
     n = await Nexus.start(); const a = await n.device(), b = await n.device(); await flag('limits.ask_per_minute', '5');
+    const left = 60_000 - Date.now() % 60_000; if (left < 5_000) await new Promise((r) => setTimeout(r, left + 50));   // o minuto não pode virar no meio
     const all = await Promise.all(Array.from({ length: 12 }, () => n.ask(a.token, 'liga a lanterna'))); expect(all.filter((r) => r.status === 200)).toHaveLength(5); expect(all.filter((r) => r.json.code === 'rate_limited')).toHaveLength(7);
     expect(await n.sql(ASKS)).toEqual([{ account_id: a.account_id, minute_used: 5, day_used: 5 }]); expect((await n.sql("SELECT used FROM quota WHERE bucket='global'"))[0].used).toBe(5); expect((await n.ask(b.token, 'liga a lanterna')).status).toBe(200);
   });
