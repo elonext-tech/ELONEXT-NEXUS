@@ -37,6 +37,7 @@ class CaptureQualityTest {
     @Test void saysThatAPageIsOutOfFocusAndLeavesSharpAndSmoothPicturesAlone() {
         assertEquals("none", page(0, false));
         assertEquals("none", page(1, false), "a light blur is still read");
+        assertEquals("blurry", page(5, false), "a page that is hard to read");
         assertEquals("blurry", page(30, false));
         assertEquals("not_assessed", page(30, true));
         assertEquals("none", grey(384, 288, x -> x * 255 / 383).issue, "a smooth sky is not a blur");

@@ -15,8 +15,8 @@ export function inspectRgba(pixels:Uint8Array|Uint8ClampedArray,width:number,hei
   }
   return sharpness(metrics(n,sum,squares,dark,bright,width,height),pixels,width,height);
 }
-/** Variance of the 4-neighbour Laplacian in one pass (Welford), adapted from iZenrix/blur-check, MIT: see THIRD_PARTY_NOTICES.md.
- * The same rule and limits as CaptureQuality.java: no real edge, no verdict. */
+/** blur_effect of scikit-image (BSD-3-Clause) with the variance of the Laplacian (Welford) of iZenrix/blur-check (MIT): see
+ * THIRD_PARTY_NOTICES.md. The same rule and limits as CaptureQuality.java: no real edge, no verdict. */
 function sharpness(q:VisionQuality,pixels:Uint8Array|Uint8ClampedArray,width:number,height:number):VisionQuality{
   const k=Math.min(1,384/Math.max(width,height)),w=Math.round(width*k),h=Math.round(height*k);
   if(q.state!=='assessed'||q.issues.some(i=>i!=='small_image')||w<64||h<64)return q;
@@ -36,8 +36,19 @@ function sharpness(q:VisionQuality,pixels:Uint8Array|Uint8ClampedArray,width:num
     mean+=d/++n;m2+=d*(l-mean);
     if(Math.hypot(g[p+1]!-g[p-1]!,g[p+w]!-g[p-w]!)>=16)edges++;
   }
-  if(n>=(w-2)*(h-2)/2&&edges>=n*.002&&m2/n<15)q.issues.push('blurry');
+  if(n<(w-2)*(h-2)/2||edges<n*.002)return q;
+  const left=Math.max(spread(g,w,h,1,w),spread(g,w,h,w,1));
+  if(left>=.6||left>=.45&&m2/n<300)q.issues.push('blurry');
   return q;
+}
+/** The share of the edges along one axis that is still there after a mean of 11 along it. */
+function spread(g:Float32Array,w:number,h:number,along:number,across:number):number{
+  const soft=new Float32Array(g.length);
+  for(let y=5;y<h-5;y++)for(let x=5;x<w-5;x++){const p=y*w+x;let t=0;for(let i=-5;i<=5;i++)t+=g[p+i*along]!;soft[p]=t/11;}
+  const sobel=(v:Float32Array,p:number)=>Math.abs(v[p+along-across]!-v[p-along-across]!+2*(v[p+along]!-v[p-along]!)+v[p+along+across]!-v[p-along+across]!);
+  let all=0,left=0;
+  for(let y=6;y<h-6;y++)for(let x=6;x<w-6;x++){const p=y*w+x,a=sobel(g,p),b=sobel(soft,p);if(Number.isNaN(a+b))continue;all+=a;left+=Math.min(a,b);}
+  return all?left/all:0;
 }
 /** Shared with the native reference implementation; thresholds are advisory and must be calibrated on devices. */
 function metrics(n:number,sum:number,squares:number,dark:number,bright:number,w:number,h:number):VisionQuality{
