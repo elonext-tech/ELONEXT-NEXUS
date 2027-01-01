@@ -1,5 +1,6 @@
 package tech.elonext.ai.app;
 
+import android.content.Context;
 import android.app.Activity;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -77,7 +78,7 @@ final class GoogleSheet {
     }
 
     /** What identifies this app to Google: both are public and are the ones registered in the project. */
-    static Map<String, String> identity(Activity a) {
+    static Map<String, String> identity(Context a) {
         Map<String, String> m = new LinkedHashMap<>();
         m.put("X-Android-Package", a.getPackageName());
         try {
@@ -91,7 +92,7 @@ final class GoogleSheet {
         return m;
     }
 
-    private static Signature signature(Activity a) throws PackageManager.NameNotFoundException {
+    private static Signature signature(Context a) throws PackageManager.NameNotFoundException {
         PackageManager pm = a.getPackageManager();
         if (Build.VERSION.SDK_INT >= 28) {
             PackageInfo p = pm.getPackageInfo(a.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);

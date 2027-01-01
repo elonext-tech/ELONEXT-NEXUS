@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.4
+
+- Ao falar com a NEXUS, o celular pede ao Google uma confirmação de que o aplicativo é o original. Nada do que você diz ou guarda vai junto, e ninguém é bloqueado: por enquanto a central só conta.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.3
 
 - Conversas, memórias, lembretes e anotações ficam num banco cifrado pelo próprio aplicativo, além da criptografia do Android. A passagem acontece sozinha na primeira abertura: o banco cifrado é conferido linha por linha antes de valer, e o antigo só sai depois que o novo abre de novo.

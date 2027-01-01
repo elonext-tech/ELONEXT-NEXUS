@@ -61,7 +61,7 @@ final class Nexus {
         this.core = core;
         tokens = new NexusTokenStore(c);
         answers = new AnswerCache(new File(c.getNoBackupFilesDir(), "nexus"), ANSWERS);
-        client = new NexusClient(BuildConfig.NEXUS_URL, tokens, answers, System::currentTimeMillis).timeouts(CONNECT_MS, READ_MS);
+        client = new NexusClient(BuildConfig.NEXUS_URL, tokens, answers, System::currentTimeMillis).timeouts(CONNECT_MS, READ_MS).proof(AppProof.of(c));
         sync = new NexusSync(core.ai);
         central = new NexusCentral(client, () -> core.prefs.getBoolean(ON, false), e -> { confirmed = false; quietUntil = System.currentTimeMillis() + AGAIN_MS; problem = words(e); });
     }

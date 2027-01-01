@@ -31,7 +31,7 @@ public final class GoogleEntry {
         this.central = checked(central); this.identity = checked(identity); this.app = new LinkedHashMap<>(app);
     }
 
-    private static String checked(String u) {
+    static String checked(String u) {
         URI x = URI.create(u);
         if (!"https".equals(x.getScheme()) && !("http".equals(x.getScheme()) && "127.0.0.1".equals(x.getHost()))) throw new IllegalArgumentException("a entrada com Google exige https");
         return u.replaceAll("/+$", "");
@@ -74,7 +74,7 @@ public final class GoogleEntry {
 
     private String at(String method, String key) throws IOException { return identity + "/v1/" + method + "?key=" + URLEncoder.encode(key, "UTF-8"); }
 
-    private static Map<String, Object> call(String method, String url, Map<String, Object> body, Map<String, String> headers) throws IOException {
+    static Map<String, Object> call(String method, String url, Map<String, Object> body, Map<String, String> headers) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setConnectTimeout(5000); c.setReadTimeout(15_000); c.setInstanceFollowRedirects(false); c.setUseCaches(false);

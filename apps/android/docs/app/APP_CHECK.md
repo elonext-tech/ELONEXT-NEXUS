@@ -1,16 +1,12 @@
 # App Check com Play Integrity
 
-**Situação: preparado, não ligado.** O APK não tem biblioteca do Firebase, e a central apenas mede. Desde a 0.17.0 há as bibliotecas do login Google (Credential Manager), que não fazem App Check. Nada bloqueia o aplicativo.
+**Situação: o aplicativo oficial envia a prova desde a 0.23.4, e a central apenas mede.** Nada bloqueia o aplicativo.
 
-## Por que ainda não está no APK
+O APK não leva biblioteca do Firebase. `AppCheck.java` faz os mesmos três passos dela pela API pública (desafio, Play Integrity, troca) e `AppProof.java` usa só a biblioteca Play Integrity do Google. A chave pública do projeto vem da central, não do APK. Sem Play Services, sem rede ou sem a prova, o pedido segue sem ela; a espera é de no máximo 1,5 s, e um celular que não conseguiu só tenta de novo depois de 10 minutos.
 
-1. Faltam dados que só o proprietário tem: o aplicativo Android cadastrado no projeto Firebase, com o certificado de assinatura.
-2. O SDK do NEXUS já aceita a prova (`client.proof(...)`, revisão `a44a987`); o aplicativo ainda não a envia.
-3. Uma regra em `tests/policy` impede biblioteca do Firebase no APK. Mudá-la é decisão do proprietário.
+O que vai ao Google: o pedido de verificação do aparelho e do aplicativo. Nada do que a pessoa escreve, diz ou guarda.
 
-O conector do aplicativo também está pronto: [`AppProof.java`](app-check/AppProof.java). Sem Play Services, sem rede ou sem a prova, devolve vazio e o app segue normalmente.
-
-Verificado no computador: o conector compila com `firebase-appcheck-playintegrity` 20.1.1; o SDK com a mudança cadastrou e perguntou na central local, pedindo a prova só nesses dois casos. **Nenhuma prova real foi emitida.**
+Verificado: a troca em teste com servidor local; o cadastro do aplicativo, porque o Firebase respondeu ao pedido de desafio. **Nenhuma prova real foi emitida**: só um celular com o APK assinado consegue.
 
 ## Configuração para um app instalado fora da Google Play
 
@@ -25,10 +21,9 @@ Fonte: [documentação do Firebase](https://firebase.google.com/docs/app-check/a
 
 ## Ordem para ligar
 
-1. Proprietário: cadastrar no Firebase `tech.elonext.ai.homologacao` (certificado de teste) e `tech.elonext.ai` (certificado oficial), com os SHA-256 de `reports/app/BUILD.md`, e aplicar a tabela acima.
-2. Feito: o SDK aceita a prova e a cópia do aplicativo está atualizada.
-3. POCO: autorizar a biblioteca, acrescentar `firebase-appcheck-playintegrity`, copiar `AppProof.java` e ligar `client.proof(...)` em `Nexus.java`. Só identificadores públicos do projeto entram no app.
-4. Usar no POCO X8 Pro e olhar as contagens `ok`, `missing` e `invalid` da central.
-5. Só com os aparelhos reais em `ok`, o proprietário liga a exigência no painel (`appcheck.android`). Se algo falhar, desligar lá vale na hora.
+1. Feito pelo proprietário: cadastro de `tech.elonext.ai` no Firebase com o certificado oficial e Play Integrity.
+2. Gravar o ID público do aplicativo em `FIREBASE_ANDROID_APP_IDS`, nos segredos do repositório, e publicar a central.
+3. Usar no POCO X8 Pro e olhar as contagens `ok`, `missing` e `invalid` da central.
+4. Só com os aparelhos reais em `ok`, o proprietário liga a exigência no painel (`appcheck.android`). Se algo falhar, desligar lá vale na hora.
 
-A conta gratuita cobre 10.000 verificações por dia; a biblioteca reaproveita a prova até ela vencer.
+A edição de teste (`tech.elonext.ai.homologacao`) não envia prova.
