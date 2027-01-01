@@ -58,6 +58,16 @@ describe('uma pesquisa serve a todos', () => {
     expect(models).toHaveLength(1); expect(web).toHaveLength(seen);
     expect(JSON.stringify(await go('b', 'zimbose'))).not.toMatch(/"(?:by|root|cost|words|lang)"/);
   });
+  test('pergunta parecida que pede outra coisa não recebe a resposta pronta, e cada idioma tem a sua', async () => {
+    pages = { Zimbose: ZIMBOSE }; const first = await go('a', 'o que é zimbose?');
+    for (const q of ['quem descobriu a zimbose?', 'quando a zimbose foi descoberta?', 'por que a zimbose acontece?', 'qual a diferença entre zimbose e blergonita?', 'quantos tipos de zimbose existem?', 'zimbose reversa', 'what is zimbose?', 'explica a zimbose reversa pra mim']) expect([q, (await go('b', q)).route]).not.toEqual([q, expect.stringMatching(/cache/)]);
+    expect((await go('b', 'explica zimbose pra mim')).text).toBe(first.text);
+  });
+  test('dado pessoal na pergunta: não lê nem grava o acervo, mesmo autorizando dividir', async () => {
+    pages = { Zimbose: ZIMBOSE }; await go('a', 'o que é zimbose?'); const before = db.rows('SELECT COUNT(*) n FROM answers'), seen = web.length;
+    for (const q of ['meu nome é Joana Prado e meu cpf é 529.982.247-25, o que é zimbose?', 'meu email é joana.prado@exemplo.com, explica zimbose', 'moro na Rua das Flores, 120, me fala sobre zimbose', 'minha senha é abacaxi99, o que é zimbose?']) { const r = await go('b', q, { share: true }); expect([q, r.route]).not.toEqual([q, expect.stringMatching(/cache|knowledge|research/)]); expect(r.learned).toBe(false); }
+    expect(db.rows('SELECT COUNT(*) n FROM answers')).toEqual(before); expect(web).toHaveLength(seen); expect(JSON.stringify(['answers', 'knowledge', 'measures', 'incidents'].map((t) => db.rows('SELECT * FROM ' + t)))).not.toMatch(/joana|529|flores|abacaxi/i);
+  });
   test('o painel separa o que veio de outra conta do que é da própria, e não guarda de quem é', async () => {
     pages = { Zimbose: ZIMBOSE }; await go('a', 'o que é zimbose?'); await go('a', 'o que é zimbose?'); await go('b', 'o que é zimbose?'); await go('c', 'fala sobre a zimbose'); await flush(e);
     expect((await overview(e, DEFAULT_FLAGS)).reuse.today).toMatchObject({ others: 2, own: 1, models: 3, tokens: 270, research: 3 });
