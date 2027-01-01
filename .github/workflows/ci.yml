@@ -42,10 +42,13 @@ jobs:
       - name: Inventário
         run: |
           alvo="-L package-lock.json $(find apps/android sdk -name gradle.lockfile -not -path '*/build/*' | sed 's/^/-L /' | tr '\n' ' ')"
-          echo "ALVO=$alvo" >> "$GITHUB_ENV"
           "$(go env GOPATH)/bin/osv-scanner" scan source $alvo --all-packages --format cyclonedx-1-5 --output-file sbom.json || [ $? -eq 1 ]
           test "$(jq '.components | length' sbom.json)" -gt 50
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with: { name: sbom, path: sbom.json, retention-days: 30, if-no-files-found: error }
-      - name: Falhas conhecidas
-        run: '"$(go env GOPATH)/bin/osv-scanner" scan source $ALVO --format table'
+      # O inventário acima traz também o que só compila e testa (lint do Android, miniflare). Aqui barra só o que vai no aplicativo; o site e a central já passam pelo npm audit.
+      - name: Falhas conhecidas no que vai no aplicativo
+        run: |
+          find apps/android sdk -name gradle.lockfile -not -path '*/build/*' -print0 | xargs -0 grep -hE '[=,](releaseRuntimeClasspath|runtimeClasspath)(,|$)' | sort -u > gradle.lockfile
+          wc -l gradle.lockfile; grep -q 'androidx.credentials:credentials:' gradle.lockfile
+          "$(go env GOPATH)/bin/osv-scanner" scan source -L gradle.lockfile --format table
