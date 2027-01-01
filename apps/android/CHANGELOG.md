@@ -1,5 +1,18 @@
 # Histórico de versões
 
+## Aplicativo ELONEXT AI UNIVERSAL 0.23.9
+
+Achadas por um laboratório que inventa frases e confere o sentido. Conferidas em teste automático; falta repetir no celular.
+
+- Ordem dita de qualquer jeito: "preciso que você abaixe o som, tá?", "dá um jeito de desligar a lanterna", "aumenta o volume que não tô ouvindo", com erro de digitação, e as mais comuns em espanhol e inglês.
+- "Abre a câmera, aliás, a calculadora" faz o que foi dito por último.
+- Contar que alguém ligou a lanterna, ou perguntar sobre isso, não executa nada.
+- "Resuma: ...", "corrige: ..." e "repita: ..." trabalham o texto e nunca executam o que está nele.
+- Contas contadas em história: quem tinha, ganhou, perdeu, desceu, subiu; troco, divisão e idade. Dão o passo a passo, sem internet.
+- "Se hoje é quinta, que dia é daqui a 10 dias?" responde pela hipótese, não pelo relógio.
+- SMS pode levar o texto pronto. O envio continua sendo o seu toque.
+- Telefone com DDD, sem o +55, também é retirado antes de qualquer pedido sair do celular.
+
 ## Aplicativo ELONEXT AI UNIVERSAL 0.23.8
 
 Correções achadas no reteste da 0.23.7 no celular. Conferidas em teste automático; falta repetir no celular.

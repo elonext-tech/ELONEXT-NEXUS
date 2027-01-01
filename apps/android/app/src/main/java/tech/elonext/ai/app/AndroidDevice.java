@@ -369,7 +369,8 @@ final class AndroidDevice implements DeviceCommands.Executor {
                 break;
             case SMS:
                 i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + c.arg("number")));
-                done = "Abri a mensagem para " + c.arg("number") + ". Escreva e toque em enviar; eu não envio nada sozinho.";
+                if (c.arg("text") != null) i.putExtra("sms_body", c.arg("text"));
+                done = "Abri a mensagem para " + c.arg("number") + (c.arg("text") == null ? ". Escreva e toque em enviar; eu não envio nada sozinho." : " com o texto pronto. Confira e toque em enviar; eu não envio nada sozinho.");
                 break;
             case EVENT:   // T50: the calendar app's own editor, filled in; the owner saves it there
                 try {

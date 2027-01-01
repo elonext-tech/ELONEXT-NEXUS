@@ -28,6 +28,7 @@ class LedgerMathTest {
             {"tenho 3 caixas com 24 garrafas cada e já vendi 30 garrafas, quantas faltam?", "Faltam 42."},
             {"a conta deu 200 reais mais 10% de serviço, dividido por 4 pessoas, quanto cada um paga?", "Cada um paga R$ 55,00."},
             {"comissão de 5% sobre uma venda de R$ 12.000,00: qual é o valor?", "Dá R$ 600,00."},
+            {"tinha 100, gastei 20 e ganhei 30, quanto sobrou", "Fica com 110."},
             {"eu tinha 40 bolinhas, perdi 12 e ganhei 5, fiquei com quantas?", "Fica com 33."},
             {"quantos anos se passaram entre a Independência, em 1822, e a Abolição, em 1888?", "Foram 66 anos."},
             {"fiz 4 provas e tirei 5, 6,5, 8 e 9, qual foi a média?", "A média é cerca de 7,13."},

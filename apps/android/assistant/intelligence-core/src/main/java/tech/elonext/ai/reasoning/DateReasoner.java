@@ -14,8 +14,28 @@ public final class DateReasoner {
 
     /** Intervals, ages, moved dates and leap years only: forms no other part of the request can be confused with. */
     public static String exact(String normalized, ZonedDateTime now) {
+        String supposed = supposed(normalized);
+        if (supposed != null) return supposed;
         String a = DateMath.answer(normalized, now.toLocalDate());
         return a != null || !COUNTDOWN.matcher(normalized).matches() ? a : answer(normalized, now);
+    }
+    /** "se hoje é quinta, que dia é daqui a 10 dias": the day is the one supposed, not the one of the clock. */
+    private static final java.util.regex.Pattern SUPPOSED = java.util.regex.Pattern.compile("se (?:hoje|ontem) (?:e|eh|for|fosse|foi|era) (?:uma? )?(segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:[ -]feira)?[ ,]+(?:entao )?(?:que|qual) dia (?:da semana )?(?:e|eh|sera|seria|vai ser|cai|foi)?(?: o)? ?(?:(daqui a|ha|em|faz) (\\d{1,4}) (dias?|semanas?)|(amanha|depois de amanha|ontem|anteontem)) ?(?:atras)?[ ?.]*");
+    private static final java.util.regex.Pattern CLOCK = java.util.regex.Pattern.compile("que horas? (?:serao|sera|vao ser|vai ser|sao|e|eram) (daqui a|ha) (\\d{1,4}) (min(?:utos?)?|h(?:oras?)?)[ ,]+se (?:agora )?(?:sao|for|forem|fossem|e|fosse) (?:agora )?(\\d{1,2})(?:[:h](\\d{2})| horas?| e (?=\\d))?(?: agora)?[ ?.]*");
+    private static String supposed(String normalized) {
+        java.util.regex.Matcher m = CLOCK.matcher(Entities.digits(normalized).trim());
+        if (m.matches()) {
+            int min = Integer.parseInt(m.group(4)) * 60 + (m.group(5) == null ? 0 : Integer.parseInt(m.group(5))), move = Integer.parseInt(m.group(2)) * (m.group(3).startsWith("h") ? 60 : 1) * (m.group(1).equals("ha") ? -1 : 1);
+            if (min >= 1440) return null;
+            int then = min + move, day = Math.floorDiv(then, 1440); then = Math.floorMod(then, 1440);
+            return String.format(Locale.ROOT, "%02d:%02d%s.", then / 60, then % 60, day == 0 ? "" : day == 1 ? " do dia seguinte" : day == -1 ? " do dia anterior" : ", " + Math.abs(day) + " dias " + (day > 0 ? "depois" : "antes"));
+        }
+        m = SUPPOSED.matcher(Entities.digits(normalized).trim());
+        if (!m.matches()) return null;
+        int day = java.util.Arrays.asList("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo").indexOf(m.group(1)) + (normalized.startsWith("se ontem") ? 1 : 0);
+        int move = m.group(5) != null ? m.group(5).equals("amanha") ? 1 : m.group(5).startsWith("depois") ? 2 : m.group(5).equals("ontem") ? -1 : -2
+            : Integer.parseInt(m.group(3)) * (m.group(4).startsWith("semana") ? 7 : 1) * (m.group(2).matches("ha|faz") || normalized.contains(" atras") ? -1 : 1);
+        return "Será " + DayOfWeek.of(Math.floorMod(day + move, 7) + 1).getDisplayName(TextStyle.FULL, PT) + ".";
     }
     /** "falta quantos dias pro natal", with nothing else in the sentence. */
     private static final java.util.regex.Pattern COUNTDOWN = java.util.regex.Pattern.compile("(?:e |mas |entao )?(?:faltam?|quantos dias (?:ainda )?faltam?)(?: quantos dias)? (?:para|pra|pro|ate)(?: o| a)? (?:natal|ano novo)(?: (?:ainda|mesmo|agora))?\\W*");

@@ -73,7 +73,7 @@ public final class DeviceTools {
         add(Kind.EVENT, "Agenda", Risk.SENSITIVE, "Preenche um evento; você salva", "marca uma reunião amanhã às 15h", "", false,
             ArgSpec.text("title", true, 80), ArgSpec.text("when", true, 80), ArgSpec.integer("begin", false, 0, 4_102_444_800_000L), ArgSpec.text("begin_label", false, 40));
         add(Kind.DIAL, "Ligar para um número", Risk.SENSITIVE, "Preenche o discador; você toca em ligar", "liga para 11 98765-4321", "", false, dialed);
-        add(Kind.SMS, "Mensagem para um número", Risk.SENSITIVE, "Abre a mensagem; você escreve e envia", "manda mensagem para 11 98765-4321", "", false, number);
+        add(Kind.SMS, "Mensagem para um número", Risk.SENSITIVE, "Abre a mensagem; você escreve e envia", "manda mensagem para 11 98765-4321", "", false, number, ArgSpec.text("text", false, 300));
         add(Kind.CONTACT, "Ligar ou escrever para um contato", Risk.SENSITIVE, "Você escolhe o contato na lista do Android; o ELONEXT não lê a agenda", "liga para a Ana", "", false,
             ArgSpec.oneOf("action", true, "dial", "sms", "whatsapp"), ArgSpec.text("name", true, 60), ArgSpec.text("text", false, 300));
         add(Kind.SETTINGS, "Ajustes do celular", Risk.REVERSIBLE, "Ajusta o brilho e o Não perturbe, se você autorizou, ou abre a tela de ajustes certa", "aumenta o brilho", "", true, ArgSpec.text("panel", true, 24),

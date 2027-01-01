@@ -19,5 +19,6 @@ export function smallTalk(text: string): string | null {
   // Quem diz o próprio nome está falando de si, não do assistente.
   const name = text.trim().match(/^(?:o? ?meu nome (?:é|e|eh)|(?:eu )?me chamo|pode me chamar de) ((?:\p{L}+[ .'’-]?){1,3})[.!]*$/iu)?.[1]?.trim();
   if (name) return `Prazer, ${name}! Se quiser que eu lembre, diga: guarde que meu nome é ${name}.`;
-  return null;
+  const rest = text.replace(/^\s*(?:oi|ol[aá]|opa|ei)[\s,!.]+(?=\p{L})/iu, '');   // "oi, bom dia!": dois cumprimentos são um só
+  return rest === text ? null : smallTalk(rest);
 }

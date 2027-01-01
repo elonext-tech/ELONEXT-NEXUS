@@ -863,6 +863,10 @@ public final class Intelligence implements AutoCloseable {
         }
         if (req.owner()) {
             original = tech.elonext.ai.language.Casual.core(original);
+            Response given = given(req, sink, t0, original);
+            if (given != null) return given;
+            String order = tech.elonext.ai.language.PlainOrder.of(original);
+            if (order != null) original = order;
             if (!tech.elonext.ai.language.SaidOrders.skips(original) || openTasks.unfinished().isEmpty()) original = tech.elonext.ai.language.SaidOrders.canonical(original);
         }
         if (req.owner()) {
@@ -1187,7 +1191,8 @@ public final class Intelligence implements AutoCloseable {
 
         // 5. Device actions are delegated (ELONEXT has no Android control; an authorized client executes and reports back).
         // "o modo avião desliga o quê" asks what a topic answers; it is not an order.
-        if (Intents.DEVICE.equals(intent) && pred.confidence >= 0.45 && pred.margin >= 0.1 && !HOW_TO.matcher(norm).matches() && !(ASKS_INSIDE.matcher(norm).matches() && settledByTopic(req, norm)) && (req.owner() || req.can(Request.DEVICE))) {
+        boolean chatting = canTalk(req) && TOLD.matcher(norm).matches();     // "eu adoro aumentar o volume", "já liguei a lanterna": talk about the phone is conversation
+        if (Intents.DEVICE.equals(intent) && !chatting && pred.confidence >= 0.45 && pred.margin >= 0.1 && !HOW_TO.matcher(norm).matches() && !(ASKS_INSIDE.matcher(norm).matches() && settledByTopic(req, norm)) && (req.owner() || req.can(Request.DEVICE))) {
             DeviceCommands.Command heard = dx != null && req.owner() ? DeviceCommands.misheardOpen(original) : null;
             if (heard != null) return runDevice(req, t0, dx, heard);
             Map<String, Object> action = new LinkedHashMap<>();
@@ -1561,9 +1566,11 @@ public final class Intelligence implements AutoCloseable {
     private Response directDevice(Request req, long t0, String original) {
         DeviceCommands.Executor dx = deviceExec;
         String norm = normalizer.normalize(normalizer.expandKeepingCase(original));
+        if (norm.contains(" e ") || original.indexOf(',') > 0) { Response both = twoCommands(req, t0, normalizer.normalize(tech.elonext.ai.language.PlainOrder.bare(original).replaceAll("\\s*[,;]\\s*(?:e )?", " e "))); if (both != null) { pendingAsk.remove(req.client); return both; } }     // "abre o youtube e …" is not an app of that name
         Object[] ask = pendingAsk.remove(req.client);
         tech.elonext.ai.learning.PreferencePredictor.Slot vague = tech.elonext.ai.learning.PreferencePredictor.vague(norm);
         DeviceCommands.Command c = DeviceCommands.parse(norm);
+        if (dx != null && c != null && c.kind == DeviceCommands.Kind.OPEN_APP && Planner.split(norm).size() > 1 && !DeviceCommands.matchApp(c.arg("app"), dx.launchableApps()).found()) return null;     // two orders, for the plan
         if (dx != null && (c == null && ask == null || c != null && c.kind == DeviceCommands.Kind.OPEN_APP)) {
             // T67: "abri o WhatsApp" is how "abre o WhatsApp" is often written down, and "What's App" is expanded by the normalizer.
             Map<String, String> apps = dx.launchableApps();
@@ -1784,13 +1791,15 @@ public final class Intelligence implements AutoCloseable {
         DeviceCommands.Executor dx = deviceExec;
         // Spoken, there are no commas: "abre o zap aumenta o volume e liga a lanterna" also breaks before each order.
         String[] parts = dx == null ? new String[0] : norm.split(",? (?:e depois|e tambem|e) |, | (?=(?:abre|abra|aumenta|aumente|diminui|diminua|abaixa|abaixe|liga|ligue|desliga|desligue|toca|toque|pausa|pause|silencia|silencie|acende|acenda|apaga|apague) )");
-        if (parts.length < 2 || parts.length > 4) return null;
+        if (parts.length < 2 || parts.length > 4 || parts.length > 2 && norm.contains("depois")) return null;     // three with an order of their own are a plan, shown first
         List<DeviceCommands.Command> all = new ArrayList<>();
         int screens = 0;
         for (String p : parts) {
-            DeviceCommands.Command c = DeviceCommands.parse(p);
+            String order = tech.elonext.ai.language.PlainOrder.of(p);
+            DeviceCommands.Command c = DeviceCommands.parse(order == null ? p : normalizer.normalize(order));
             if (c == null || c.sensitive || !tech.elonext.ai.agent.DeviceTools.automatable(c.kind)
                 || c.kind == DeviceCommands.Kind.OPEN_APP && !DeviceCommands.matchApp(c.arg("app"), dx.launchableApps()).found()) return null;
+            if (c.kind == DeviceCommands.Kind.CAMERA && all.stream().anyMatch(x -> x.kind == DeviceCommands.Kind.CAMERA)) continue;     // "abre a câmera e tira uma foto" is one thing
             if (!inPlace(c)) screens++;
             all.add(c);
         }
@@ -2588,6 +2597,7 @@ public final class Intelligence implements AutoCloseable {
     }
 
     /** "como tirar o passaporte?" asks for an explanation, it is not an order to the phone. */
+    private static final Pattern TOLD = Pattern.compile("^(?:(?:eu|ja|ontem|hoje|amanha|ele|ela|eles|elas|voce|quem|a gente|nos|minha?|meus?|nao|nunca|so|se|quando|sera que|posso|devo|aposto que|acho que|adoro|odeio|gosto de|parece que) .*|[a-z]{3,}(?:ei|ou|ava) .*|[a-z ]{2,40} me [a-z]+(?:ou|eu) .*|[a-z]+[aei]r (?:.* )?(?:faz|e|eh|gasta|estraga|causa|ajuda|atrapalha|pode|vale|da|deixa) .*)");
     private static final Pattern HOW_TO = Pattern.compile("^(?:como|por que|o que|para que serve|quando|quem|onde|expli(?:ca|que|car)(?: me)?) .*");
     private static final Pattern DROP_IT = Pattern.compile("^(?:(?:ah|nao|ok|ta)[ ,]+)*(?:deixa|deixe) (?:para la|quieto|isso|isso para la)(?: entao)?$|^esquece(?: entao)?$|^nao precisa(?: mais)?$");
     private static final Pattern CALL_THEM = Pattern.compile("^(?:liga|ligue|ligar|telefona|telefone|(?:manda|mande|envia|envie|escreve|escreva)(?: uma)? (?:mensagem|sms))(?: de novo)? (?:para|pro) (?:ele|ela)$");
@@ -2726,8 +2736,9 @@ public final class Intelligence implements AutoCloseable {
         // Exact arithmetic and conversions first: they are verifiable and cheap.
         UnitConverter.Result conv = UnitConverter.convert(norm);
         if (conv != null) return reply(req, t0, Response.Route.TOOL, conv.formatted() + ".", Intents.CONVERT, 1, null, Collections.singletonList("units.convert"));
-        if (Intents.MATH.equals(intent) || norm.matches(".*\\d.*[+\\-*/^x].*\\d.*|.*\\b(raiz|elevado|fatorial|por cento|ao cubo|ao quadrado|divid[aeo]\\w*|multipli\\w+|vezes|mais|menos|soma\\w*|subtra\\w+)\\b.*")) {
-            String expr = MathEngine.toExpression(normalizer.normalize(MathSolver.readable(original)));
+        String sums = normalizer.normalize(MathSolver.readable(original));     // "÷" and "×" are lost in norm
+        if (Intents.MATH.equals(intent) || sums.matches(".*\\d.*[+\\-*/^x].*\\d.*|.*\\b(raiz|elevado|fatorial|por cento|ao cubo|ao quadrado|divid[aeo]\\w*|multipli\\w+|vezes|mais|menos|soma\\w*|subtra\\w+)\\b.*")) {
+            String expr = MathEngine.toExpression(sums);
             if (expr == null) { String core = MathSolver.withoutChatter(MathSolver.readable(original)); if (core != null) expr = MathEngine.toExpression(normalizer.normalize(core)); }
             if (expr != null && !expr.matches(".*[+\\-*/^]\\s*$")) {
                 try {
@@ -3122,6 +3133,19 @@ public final class Intelligence implements AutoCloseable {
         tech.elonext.ai.language.Translator.Job t = tech.elonext.ai.language.Translator.parse(original);
         return t != null && (!Answers.aboutOwnDocuments(norm) || t.text.trim().split("\\s+").length > 3);   // "traduz meu contrato" is the document itself
     }
+    /** "repita: …", "resuma esse texto: …": what comes after the colon is a text, whatever it says. */
+    private static final Pattern GIVEN = Pattern.compile("^(?:(?:me|por favor|pfv|pode|voce pode|agora|ai|entao|e),? )*(?:(repit[ae]|repet(?:e|ir))|resum(?:e|a|ir)|corri(?:ge|ja|gir)|melhor(?:a|e|ar)|simplifi(?:ca|que|car)|revis(?:a|e|ar)|reescrev(?:e|a|er)|reformul(?:a|e|ar)|(?:faz|faca|fazer) um resum(?:o|inho)|(?:deixa|deixe|faz|faca)(?= (?:bem )?(?:mais|menos)))"
+        + "(?: (?:isso|isto|aqui|comigo|para mim|pra mim|por favor|(?:(?:ess[ea]|est[ea]|[oa]|meu|minha) )?(?:texto|frase|mensagem|paragrafo|redacao|trecho|recado|e-?mail|ortografia|portugues)|(?:em|de|do|da|com) [^:]{2,40}|(?:bem )?(?:mais|menos) [a-z]{3,15}))*\\s*:\\s*(?=\\S)");
+
+    private Response given(Request req, Sink sink, long t0, String original) throws Exception {
+        Matcher m = GIVEN.matcher(Text.foldSameLength(original));
+        if (!m.find()) return null;
+        String text = original.substring(m.end()).trim();
+        if (m.group(1) != null) return reply(req, t0, Response.Route.RULE, text, Intents.CHAT, 1, null, null);
+        if (tech.elonext.ai.code.CodeAssistant.of(req.text) != null || DevTools.answer(req.text) != null) return null;
+        return generate(req, sink, t0, original, normalizer.normalize(original), Intents.CHAT, new IntentClassifier.Prediction(Intents.CHAT, 1, null, 1, 1), Collections.<KnowledgeBase.Evidence>emptyList(), ZonedDateTime.ofInstant(Instant.ofEpochMilli(clock.getAsLong()), zone.get()));
+    }
+
     private static final Pattern WORK = Pattern.compile("^(?:(?:me|por favor|pode|voce pode) )*(?:resum\\w*|corrig\\w*|corrij\\w*|melhor[ae]\\w*|simplifi\\w*|revis[ae]\\w*)\\b.*");
 
     /** The text to work on came in the request itself after ":", or it is a sentence of its own: then nothing before it is needed. */

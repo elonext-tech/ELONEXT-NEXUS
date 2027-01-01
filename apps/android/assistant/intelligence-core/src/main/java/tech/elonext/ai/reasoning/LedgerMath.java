@@ -18,17 +18,44 @@ final class LedgerMath {
     private static final Pattern BLOCK = Pattern.compile("\\b(?:desconto|juros|entrada|parcelas?|metade|dobro|triplo|terco|quarto|imposto|taxa|frete|vezes)\\b");
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
+    private static final Pattern CHANGE = Pattern.compile("(?:.* )?(?:compr|lev|peg)(?:ei|ou|amos) (\\d+) [a-z]+(?: [a-z]+)? (?:de|a|por) (\\d+(?:\\.\\d+)?)(?: reais| real)?(?: cada(?: uma?)?)?[ ,]+(?:e |ai |depois )?(?:eu )?(?:pag|d)(?:uei|ei|ou|eu|amos)(?: com)?(?: (?:uma|a))?(?: (?:nota|cedula))?(?: de)? (\\d+(?:\\.\\d+)?)(?: reais)?[ ,]+[^0-9]*\\btroco\\b[^0-9]*");
+    /** "comprei 3 cadernos de 12 e paguei com uma nota de 50, quanto volta de troco": price of all, then what comes back. */
+    private static Answer change(String t) {
+        Matcher m = CHANGE.matcher(t.trim());
+        if (!m.matches()) return null;
+        BigDecimal cost = bd(m.group(1)).multiply(bd(m.group(2))), back = bd(m.group(3)).subtract(cost);
+        String how = "\nPasso a passo: " + f(bd(m.group(1))) + " × " + MathSolver.money(bd(m.group(2))) + " = " + MathSolver.money(cost) + "; " + MathSolver.money(bd(m.group(3))) + " − " + MathSolver.money(cost) + ".";
+        return back.signum() < 0 ? new Answer("conta", "Faltam " + MathSolver.money(back.negate()) + " para pagar." + how, null) : new Answer("conta", "O troco é " + MathSolver.money(back) + "." + how, back);
+    }
+
+    private static final Pattern SPLIT = Pattern.compile("(?:.* )?(?:divid|repart|distribu|separ)(?:i|iu|ei|ou|o|e|ir|imos|ar|indo|ando) (?:as |os |minhas |meus )?(\\d+) ([a-z]+)(?: [a-z]+)? (?:entre|para|por|com|em) (?:os |as |meus |minhas )?(\\d+) [a-z]+(?: [a-z]+)?[ ,]+(?:e )?(?:quant[oa]s? (?:[a-z]+ )?(?:(?:para|pra) )?cada|cada [^0-9]*quant[oa]s?)\\b[^0-9]*");
+    private static Answer split(String t) {
+        Matcher m = SPLIT.matcher(t.trim());
+        if (!m.matches() || bd(m.group(3)).signum() == 0) return null;
+        BigDecimal[] q = bd(m.group(1)).divideAndRemainder(bd(m.group(3)));
+        return new Answer("conta", "Dá " + f(q[0]) + " para cada" + (q[1].signum() == 0 ? "." : " e sobram " + f(q[1]) + ".") + "\nPasso a passo: " + m.group(1) + " ÷ " + m.group(3) + ".", q[1].signum() == 0 ? q[0] : null);
+    }
+
+    private static final Pattern AGES = Pattern.compile("(?:eu )?tenho (\\d+) anos a (mais|menos) (?:do )?que (?:o |a |meu |minha )?[a-z]+(?: [a-z]+)?[ ,]+(?:e )?(?:el[ea]|(?:o |a |meu |minha )?[a-z]+) tem (\\d+)(?: anos)?[ ,]+(?:e )?(?:entao )?(?:quantos anos (?:eu )?tenho(?: eu)?|qual (?:e )?(?:a )?minha idade|eu tenho quantos(?: anos)?)[ ,]*");
+    private static Answer ages(String t) {
+        Matcher m = AGES.matcher(t.trim());
+        if (!m.matches()) return null;
+        boolean more = m.group(2).equals("mais");
+        return say("Você tem ", more ? bd(m.group(3)).add(bd(m.group(1))) : bd(m.group(3)).subtract(bd(m.group(1))), " anos", m.group(3) + (more ? " + " : " − ") + m.group(1));
+    }
+
     static Answer solve(String prepared) {
         String t = (" " + prepared + " ").replaceAll("\\br\\$ ?", "").replaceAll("[(),:;?!]|(?<!\\d)\\.|\\.(?!\\d)", " , ").replaceAll("(\\d)(kg|km|m|l|g)\\b", "$1 $2").replaceAll("\\s+", " ");
         List<BigDecimal> all = new ArrayList<>();
         for (Matcher m = Pattern.compile("(?<![\\d.])\\d+(?:\\.\\d+)?").matcher(t); m.find(); ) all.add(new BigDecimal(m.group()));
         if (all.isEmpty() || all.size() > 8) return null;
         Answer a;
+        if ((a = change(t)) != null || (a = split(t)) != null || (a = ages(t)) != null) return a;
         if ((a = shared(t, all)) != null || (a = service(t, all)) != null || (a = rest(t, all)) != null || (a = fee(t, all)) != null) return a;
         if (t.indexOf('%') >= 0 || BLOCK.matcher(t).find()) return null;
         if ((a = grades(t, all)) != null || (a = legs(t, all)) != null || (a = years(t, all)) != null || (a = body(t, all)) != null || (a = area(t, all)) != null || (a = average(t, all)) != null || (a = daily(t, all)) != null || (a = groups(t, all)) != null) return a;
         if ((a = shopping(t, all)) != null || (a = table(t, all)) != null || (a = herd(t, all)) != null || (a = production(t, all)) != null || (a = tank(t, all)) != null) return a;
-        return stock(t, all);
+        return stock(prepared);
     }
 
     private static Answer money(BigDecimal v, String how) { return new Answer("conta", "Dá " + MathSolver.money(v) + ".\nPasso a passo: " + how + ".", v); }
@@ -209,26 +236,34 @@ final class LedgerMath {
             : money(bd(m.group(1)).multiply(bd(m.group(2))).divide(HUNDRED), m.group(1) + "% de " + MathSolver.money(bd(m.group(2))));
     }
 
-    private static final Pattern MOVE = Pattern.compile("\\b(?:(tinha|tenho|comecei com|havia|ficaram com)|(ganhei|ganho|comprei|compro|recebi|recebo|achei|chegaram|entraram|nasceram|coloquei|botei|peguei)|(dei|dou|perdi|perco|gastei|gasto|vendi|vendo|vendeu|usei|comi|emprestei|morreram|sairam|quebraram|quebrei|tirei|doei|paguei))(?: (?:mais|so|outros|outras|de volta))? " + N);
+    private static final String HAD = "tinha|tenho|tem|comecei com|comecou com|havia|ficaram com", IN = "ganhei|ganhou|ganho|comprei|comprou|compro|recebi|recebeu|recebo|achei|achou|chegaram|chegou|entraram|entrou|subiram|subiu|embarcaram|nasceram|coloquei|botei|peguei|pegou|juntei|guardei",
+        OUT = "dei|deu|dou|perdi|perdeu|perco|gastei|gastou|gasto|vendi|vendeu|vendo|usei|usou|comi|comeu|emprestei|emprestou|morreram|morreu|sairam|saiu|desceram|desceu|desembarcaram|quebraram|quebrei|tirei|doei|doou|paguei|joguei fora";
+    private static final Pattern MOVE = Pattern.compile("\\b(?:(" + HAD + ")|(" + IN + ")|(" + OUT + "))(?: (?:mais|so|outros|outras|de volta))? " + N + "(?: (?!(?:" + HAD + "|" + IN + "|" + OUT + ")\\b)([a-z]+))?");
+    private static final Pattern NOT_THING = Pattern.compile("e|de|do|da|para|pra|por|no|na|em|com|ao|que|mais|hoje|ontem|depois|agora|deles|delas|a|o|eu|ele|ela|meu|minha|quantos|quantas|quanto|fiquei|fico|ficou|fica|ficaram|sobrou|sobram|sobraram|restou|restam|restaram");
 
-    /** "tinha 50 figurinhas, dei 13 e ganhei 8, fiquei com quantas". */
-    private static Answer stock(String t, List<BigDecimal> all) {
-        if (!has(t, "(?:fiquei|fico|tenho agora|ficou|ficaram)|quant[oa]s (?:[a-z]+ )?(?:eu )?tenho") || !has(t, "quant[oa]s?|qual")) return null;
-        String one = t.replaceAll("\\b(tinha|tenho) uma? ", "$1 1 ");     // "tenho um carro"
-        int count = all.size() + (one.equals(t) ? 0 : 1);
-        if (count < 3) return null;
-        t = one;
+    /** "tinha 50 figurinhas, dei 13 e ganhei 8, fiquei com quantas": each verb says whether the number comes in or goes out; the question never does. */
+    static Answer stock(String prepared) {
+        String t = (" " + prepared + " ").replaceAll("\\br\\$ ?", "").replaceAll("[(),:;?!]|(?<!\\d)\\.|\\.(?!\\d)", " , ").replaceAll("\\s+", " ");
+        if (t.indexOf('%') >= 0 || BLOCK.matcher(t).find() || !has(t, "(?:fiquei|fico|ficou|fica|ficaram|tenho agora|tem agora|sobrou|sobram|sobraram|resta|restou|restam|restaram)|quant[oa]s? (?:[a-z]+ )?(?:(?:eu|ela|ele) )?(?:tenho|tem)") || !has(t, "quant[oa]s?|qual")) return null;
+        t = t.replaceAll("\\b(tinha|tenho) uma? ", "$1 1 ");     // "tenho um carro"
+        List<BigDecimal> all = new ArrayList<>();
+        for (Matcher m = Pattern.compile("(?<![\\d.])\\d+(?:\\.\\d+)?").matcher(t); m.find(); ) all.add(bd(m.group()));
+        if (all.size() < 2 || all.size() > 12) return null;
         Matcher m = MOVE.matcher(t);
-        BigDecimal v = null, short_ = null, had = null; StringBuilder how = new StringBuilder(); int used = 0;
+        BigDecimal v = null, short_ = null, had = null; StringBuilder how = new StringBuilder(); int used = 0; String thing = null; boolean priced = false;
         while (m.find()) {
             BigDecimal n = bd(m.group(4));
-            if (m.group(1) != null) { if (v != null) return null; v = n; how.append(f(n)); }
-            else if (v == null) return null;
+            String what = m.group(5) == null || NOT_THING.matcher(m.group(5)).matches() ? null : m.group(5).replaceFirst("^(?:real|contos?|pilas?)$", "reais").replaceFirst("s$", "");
+            if (what != null && thing != null && !what.equals(thing)) return null;     // laranjas and reais are not one pile
+            if (thing == null) thing = what;
+            priced |= m.group().matches("(?:compr|vend).*");
+            if (v == null) { if (m.group(3) != null) return null; v = n; how.append(f(n)); }
+            else if (m.group(1) != null) return null;
             else { boolean in = m.group(2) != null; if (!in && short_ == null && v.compareTo(n) < 0) { had = v; short_ = n; } v = in ? v.add(n) : v.subtract(n); how.append(in ? " + " : " − ").append(f(n)); }
             used++;
         }
-        if (short_ != null && used == count)
-            return new Answer("conta", "Essa conta não fecha: com " + f(had) + ", não dá para tirar " + f(short_) + ". Confira os números e me diga de novo.", null);
-        return v == null || used != count || v.signum() < 0 ? null : say("Fica com ", v, "", how.toString());
+        if (used < 2 || used != all.size() || priced && "reai".equals(thing)) return null;     // with money, what is bought goes out: the rule of what is left
+        if (short_ != null) return new Answer("conta", "Essa conta não fecha: com " + f(had) + ", não dá para tirar " + f(short_) + ". Confira os números e me diga de novo.", null);
+        return say("Fica com ", v, "", how.toString());
     }
 }

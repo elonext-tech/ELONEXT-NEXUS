@@ -97,17 +97,26 @@ export function clarify(text: string, talking = false): string | null {
   return `Que tipo de ${text.trim().replace(/[.!]+$/, '').split(/\s+/).at(-1)!.toLowerCase()} você quer, e sobre o quê?`;
 }
 
-export function detectIntent(text: string, talking = false): Intent {
-  const c = command(text); if (c) return c;
+/** Cortesia em volta do pedido: "oi, você pode traduzir…", "preciso que você resuma…". Ela não muda o que foi pedido. */
+const POLITE = /^\s*(?:(?:oi|ei|ol[aá]|opa|mano|cara|ent[aã]o|a[ií]|bom(?=\s*,)|por favor|pfv?|por gentileza|me ajuda|it|elonext|dante)\s*[,:!]?\s+|(?:(?:voc[eê]|vc|c[eê]|tu)\s+)?(?:pode(?:ria)?|consegue|d[aá]\s+(?:pra|para)|tem\s+como)\s+(?:me\s+)?(?=\p{L}+r(?!\p{L}))|(?:eu\s+)?(?:preciso|quero|queria|gostaria)\s+(?:de\s+)?que\s+(?:voc[eê]|vc|c[eê]|tu)\s+(?:me\s+)?|me\s+(?:fal[ae]|diz|diga)\s+(?=quanto))+/iu, THANKS = /[\s,]+(?:por favor|por gentileza|pfv?|valeu|vlw|obrigad[oa]|mano|cara)[\s.!?]*$/iu;
+const bare = (text: string): string => text.replace(/[^\S\n]+/g, ' ').replace(POLITE, '').replace(THANKS, '').trim() || text;
+const TONGUE = '(?:ingles|espanhol|frances|italiano|alemao|japones|chines|mandarim|coreano|russo|arabe|latim|portugues|hebraico|grego|holandes|turco|hindi|polones|ucraniano|sueco)';
+/** O texto veio junto, depois de dois pontos ou entre aspas: é para trabalhar nele, diga ele o que disser. */
+const WORK = /^(?:me )?(?:resum|corri[gj]|reescrev|reformul|parafrase|simplifi|encurt|melhor|revis)\w*(?:\s+\w+){0,6}\s*[:\n"“]\s*\S/, GIVEN = /^(?!o que |que |qual|quais|quem|quando|onde|como|quant|por que |explic|pesquis|procur|busc)[^:?]{2,60}\b(?:textos?|frases?|paragrafos?|redacao|e-?mail|mensagem|portugues|erros|ortografia|lista|topicos|tabela|(?:d|n)?isso|(?:d|n)?isto)\b[^:?]{0,20}:\s*\S/;
+/** Idioma citado com sinal de tradução, em qualquer ordem: "passa pro espanhol", "a tradução de saudade em inglês", "bom dia em francês como é". */
+const SAYS = new RegExp(`^(?:me )?(?:traduz|vert[ea]|translate)|^(?:qual (?:e )?)?(?:a )?traducao (?:de|da|do) .+ (?:em|para|pra|pro) (?:o )?${TONGUE}$|^(?:me )?(?:pass|coloc|coloq|poe|bot|vir|mud)\\w* .*\\b(?:para|pra|pro|para o|em) (?:o )?${TONGUE}\\b|^como (?:e que )?(?:se diz|se fala|se escreve|fica|eu falo|eu digo|falar|dizer) .+ em ${TONGUE}$|^.+ em ${TONGUE} (?:como (?:e|fica|se diz|se fala|que fala)|e como|fica como)$`);
+
+export function detectIntent(said: string, talking = false): Intent {
+  const text = bare(said), c = command(said) ?? (text === said ? null : command(text)); if (c) return c;
   const value = calculate(text); if (value !== null) return { type: 'math', value };
   const exact = solve(text); if (exact) return { type: 'logic', text: exact };
-  if (smallTalk(text)) return { type: 'chat' };
+  if (smallTalk(said)) return { type: 'chat' };
   const ask = clarify(text, talking); if (ask) return { type: 'clarify', ask };
-  if (rewrites(text)) return { type: 'creative' };
   const n = normalize(text);
-  if (/^(?:traduz|traduza|traduzir|como se diz|translate)\b/.test(n)) return { type: 'translate' };
+  if (/^como se diz\b/.test(n) || SAYS.test(n)) return { type: 'translate' };
+  if (rewrites(text) || WORK.test(fold(text)) || GIVEN.test(fold(text))) return { type: 'creative' };
   if (/\b(?:funcao|codigo|script|programa|classe|regex|consulta sql|algoritmo)\b/.test(n) && /\b(?:escrev|cri[ae]|fa[cz]|ger[ae]|corrig|implement)/.test(n)) return { type: 'code' };
-  if (/^(?:escrev|cri[ae]|invent[ae]|fa[cz]a?|compon|ger[ae]|redij)\w*\b.*\b(?:poema|historia|conto|texto|musica|letra|carta|email|mensagem|redacao|legenda|roteiro|piada|frase)/.test(n)) return { type: 'creative' };
+  if (/^(?:me )?(?:escrev|cri[ae]|invent[ae]|fa[cz]a?|compon|ger[ae]|redi[jg]|bol[ae]|mont[ae]|elabor|prepar|suger|sugir)\w*\b.*\b(?:poema|historia|conto|textos?|musica|letra|carta|e ?mail|mensagem|convite|redacao|legendas?|roteiro|piada|frases?|bilhete|titulos?|resumo|discurso|resposta|cardapio|lista)\b/.test(n) || /^(?:eu )?(?:quero|queria|preciso de) (?:um|uma|uns|umas) (?:poema|historia|conto|textos?|carta|e ?mail|mensagem|convite|redacao|legendas?|roteiro|piada|frases?|bilhete|titulos?|discurso)\b/.test(n)) return { type: 'creative' };
   // Desabafo e ideia de presente não afirmam fato, então não há fonte a procurar. A frase inteira precisa caber aqui:
   // qualquer coisa a mais ("estou com dengue, posso tomar...") continua passando pela checagem.
   if (/^(?:(?:hoje|ultimamente) )?(?:eu )?(?:estou|to|ando|fiquei|me sinto) (?:(?:muito|meio|bem|tao|super|um pouco|bastante) )?(?:cansad[oa]|triste|feliz|animad[oa]|desanimad[oa]|ansios[oa]|nervos[oa]|estressad[oa]|entediad[oa]|sozinh[oa]|chatead[oa]|com sono|com tedio|com preguica)(?: (?:hoje|agora|ultimamente|demais))?$/.test(n)

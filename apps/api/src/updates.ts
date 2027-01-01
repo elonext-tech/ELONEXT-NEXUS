@@ -10,7 +10,7 @@ import { holder, officeAsked } from './offices.ts';
 import { generate } from './providers.ts';
 import { forecast, place } from './weather.ts';
 
-export const UPDATE = { id: '2027-01-01.1', resources: ['Quando o limite de respostas novas acaba, a mensagem diz de quem é o limite e a que horas ele volta', 'Quando o Google recusa por cota, a central respeita o prazo dele e outra IA responde', 'O teste do Gemini diz se quem limitou foi o Google ou a própria NEXUS'] };
+export const UPDATE = { id: '2027-01-01.1', resources: ['Quando o limite de respostas novas acaba, a mensagem diz de quem é o limite e a que horas ele volta', 'Quando o Google recusa por cota, a central respeita o prazo dele e outra IA responde', 'O teste do Gemini diz se quem limitou foi o Google ou a própria NEXUS', 'Traduzir, corrigir, resumir e escrever são entendidos com “por favor”, “você pode” e outros começos, sem virar pesquisa na Wikipédia'] };
 const ACTION = 'atualização', name = (e: Env): string => UPDATE.id + (e.DEPLOY_COMMIT ? ' ' + e.DEPLOY_COMMIT.slice(0, 7) : '');
 const CHECKS: Array<[string, (e: Env) => Promise<unknown>]> = [['banco', (e) => db.one(e, 'SELECT 1')], ['previsão do tempo', (e) => forecast(e, place('Brasília')!, false)], ['notícias', (e) => news(e, '')], ['cargos públicos', async (e) => { if (!(await holder(e, officeAsked('presidente do Brasil')!))) throw new Error('sem resposta da Wikidata'); }]];
 /** Chamada real e mínima, uma por publicação, pelo mesmo caminho das respostas: chave guardada não é prova de que responde. */
